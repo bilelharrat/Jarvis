@@ -397,6 +397,37 @@ final class PhoneAPITests: XCTestCase {
         XCTAssertEqual(store.path, [.changes(4)])
     }
 
+    /// The terminal's text: colour codes and titles gone, a carriage return starts the line
+    /// over (a progress bar), a backspace takes a character back.
+    func testTerminalTextIsTheShellsTextWithoutItsCodes() {
+        var t = TerminalText()
+        t.add("\u{1B}]0;title\u{7}\u{1B}[1;32mok\u{1B}[0m\r\n")
+        XCTAssertEqual(t.text, "ok\n")
+        t.add("10%\r50%\r100%\r\n")
+        XCTAssertEqual(t.text, "ok\n100%\n")
+        t.add("lx\u{8}s")
+        XCTAssertEqual(t.text, "ok\n100%\nls")
+        var capped = TerminalText(limit: 10)
+        capped.add(String(repeating: "a", count: 25))
+        XCTAssertEqual(capped.text.count, 10)
+    }
+
+    /// Plan and Bypass are in a session's mode menu (Bypass behind Face ID), once each.
+    func testSessionModesAddPlanAndBypass() {
+        let ids = CodeModes.forSession(CodeModes.phone).map(\.id)
+        XCTAssertEqual(ids, ["ask", "edits", "plan", "auto"])
+        XCTAssertEqual(CodeModes.forSession(CodeModes.phone + [PhoneOptions.Mode(id: "plan", name: "Plan")]).map(\.id).filter { $0 == "plan" }.count, 1)
+    }
+
+    /// An artifact entry decodes to a card; one without an id falls back to a note.
+    func testArtifactEntriesDecode() throws {
+        let json = #"[{"i":4,"role":"artifact","text":"Artifact: Mock (version 2)","aid":"ab12","version":2,"title":"Mock","kind":"html"},{"i":5,"role":"artifact","text":"x"}]"#
+        let entries = try JSONDecoder().decode([PhoneEntry].self, from: Data(json.utf8))
+        XCTAssertEqual(entries[0].artifact, PhoneEntry.Artifact(aid: "ab12", version: 2, title: "Mock", kind: "html"))
+        XCTAssertEqual(entries[1].role, .note)
+        XCTAssertEqual(SessionModel.rows(entries).first?.id, "a4")
+    }
+
     /// The panes' actions reach the Mac as the window's own (companion_code.ACTIONS).
     func testPaneActionsGoToTheMacWindowsActions() async throws {
         let demo = DemoBackend.shared
@@ -419,6 +450,11 @@ actor Recorder: CodeBackend {
         calls.append("action \(name) \(session.map(String.init) ?? "-")")
         return CodeActionResult(["ok": true])
     }
+    func termOpen(id: Int) async throws -> PhoneTermOpened { calls.append("term open \(id)"); return PhoneTermOpened(term: "t", next: 0) }
+    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk { PhoneTermChunk(data: "", next: after, dropped: false, exited: false) }
+    func termWrite(term: String, data: String) async throws { calls.append("term write \(data)") }
+    func termResize(term: String, cols: Int, rows: Int) async throws {}
+    func termClose(term: String) async throws {}
 
     func home() async throws -> PhoneHome { PhoneHome() }
     func options() async throws -> PhoneOptions { PhoneOptions() }

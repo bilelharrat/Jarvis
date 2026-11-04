@@ -122,10 +122,30 @@ final class SessionModel {
     }
 
     func setMode(_ mode: String) async {
+        if CodeModes.beyondPhone.contains(where: { $0.id == mode }) {
+            await setModeLikeTheWindow(mode)
+            return
+        }
         do {
             let ok = try await backend.setMode(id: id, mode: mode)
             said = ok.said.isEmpty ? nil : ok.said
             if ok.ok { view.mode = mode; view.modeLabel = CodeModes.name(mode) }
+        } catch {
+            problem = EdenCodeProblem.describe(error)
+        }
+    }
+
+    /// Plan and Bypass permissions: the window's own mode command (companion_code's mode
+    /// action, task_mode), which the Mac lets the app ask for only after its Face ID: Bypass
+    /// asks for Face ID (or Touch ID) here first, every time it's switched on.
+    func setModeLikeTheWindow(_ mode: String) async {
+        if mode == "auto" {
+            guard await OwnerCheck.confirm("Let this session run anything on your Mac without asking") else { return }
+        }
+        do {
+            let result = try await backend.action("mode", session: id, ["mode": .string(mode)], timeout: 15)
+            said = result.said.isEmpty ? nil : result.said
+            if result.ok { view.mode = mode; view.modeLabel = CodeModes.name(mode) }
         } catch {
             problem = EdenCodeProblem.describe(error)
         }
@@ -160,6 +180,7 @@ final class SessionModel {
         case steps([PhoneEntry])
         case reply(PhoneEntry)
         case note(PhoneEntry)
+        case artifact(PhoneEntry)
 
         var id: String {
             switch self {
@@ -167,6 +188,7 @@ final class SessionModel {
             case .steps(let list): "s\(list.first?.i ?? 0)"
             case .reply(let e): "r\(e.i)"
             case .note(let e): "n\(e.i)"
+            case .artifact(let e): "a\(e.i)"
             }
         }
     }
@@ -183,6 +205,7 @@ final class SessionModel {
             case .user: flush(); rows.append(.user(entry))
             case .assistant: flush(); rows.append(.reply(entry))
             case .note: flush(); rows.append(.note(entry))
+            case .artifact: flush(); rows.append(.artifact(entry))
             }
         }
         flush()

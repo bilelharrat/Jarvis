@@ -400,6 +400,14 @@ struct PhoneOptions: Equatable, Sendable, Decodable {
 /// The permission modes, as the Mac names them, and the two a phone may pick.
 enum CodeModes {
     static let phone = [PhoneOptions.Mode(id: "ask", name: "Manual"), PhoneOptions.Mode(id: "edits", name: "Accept edits")]
+    /// What a running session's mode menu adds to those (2026-11-04): Plan, and Bypass
+    /// permissions behind Face ID (SessionModel.setModeLikeTheWindow).
+    static let beyondPhone = [PhoneOptions.Mode(id: "plan", name: "Plan"), PhoneOptions.Mode(id: "auto", name: "Bypass permissions")]
+
+    /// A session's menu: the phone's modes, then Plan and Bypass.
+    static func forSession(_ base: [PhoneOptions.Mode]) -> [PhoneOptions.Mode] {
+        base + beyondPhone.filter { extra in !base.contains { $0.id == extra.id } }
+    }
 
     static func name(_ id: String) -> String {
         switch id {
@@ -431,13 +439,23 @@ enum CodeModes {
 /// One transcript entry: `{i, role: user | assistant | tool | note, text, at}`.
 struct PhoneEntry: Identifiable, Equatable, Sendable, Decodable {
     enum Role: String, Sendable {
-        case user, assistant, tool, note
+        case user, assistant, tool, note, artifact
+    }
+
+    /// An artifact the session made or changed (a mockup, a page, a diagram): which one and
+    /// which version, for its card.
+    struct Artifact: Equatable, Sendable {
+        var aid: String
+        var version: Int
+        var title: String
+        var kind: String
     }
 
     var i: Int
     var role: Role
     var text: String
     var at: Date?
+    var artifact: Artifact?
     var id: Int { i }
 
     init(i: Int, role: Role, text: String, at: Date? = nil) {
@@ -447,7 +465,7 @@ struct PhoneEntry: Identifiable, Equatable, Sendable, Decodable {
         self.at = at
     }
 
-    private enum Key: String, CodingKey { case i, role, text, at }
+    private enum Key: String, CodingKey { case i, role, text, at, aid, version, title, kind }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -458,6 +476,13 @@ struct PhoneEntry: Identifiable, Equatable, Sendable, Decodable {
         role = Role(rawValue: (c.text(.role) ?? "").lowercased()) ?? .note
         text = c.text(.text) ?? ""
         at = c.date(.at)
+        if role == .artifact {
+            if let aid = c.text(.aid), !aid.isEmpty {
+                artifact = Artifact(aid: aid, version: c.integer(.version) ?? 1, title: c.text(.title) ?? "", kind: c.text(.kind) ?? "")
+            } else {
+                role = .note
+            }
+        }
     }
 
     /// A step's line: "✓ Read file", or "◌ Running tests" while it runs. The Mac sums a step

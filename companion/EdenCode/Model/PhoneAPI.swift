@@ -34,6 +34,28 @@ protocol CodeBackend: Sendable {
     /// stage, commit, push, branch, pr, effort, rename, commands, command, rewind, undo…), as
     /// the iPad's panes use them; the result carries the events the Mac answered with.
     func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult
+    /// The session's terminal on the Mac (the iPad's, /api/code/phone/term/*): open it, read
+    /// its output after a byte (a long poll), type, resize, let it go.
+    func termOpen(id: Int) async throws -> PhoneTermOpened
+    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk
+    func termWrite(term: String, data: String) async throws
+    func termResize(term: String, cols: Int, rows: Int) async throws
+    func termClose(term: String) async throws
+}
+
+struct PhoneTermOpened: Decodable, Sendable, Equatable {
+    var term: String
+    var next: Int
+    var folder: String?
+}
+
+struct PhoneTermChunk: Decodable, Sendable, Equatable {
+    var data: String
+    var next: Int
+    var dropped: Bool
+    var exited: Bool
+
+    var bytes: Data { Data(base64Encoded: data) ?? Data() }
 }
 
 extension CodeBackend {
@@ -129,5 +151,25 @@ struct LiveBackend: CodeBackend {
 
     func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
         try await api.codeAction(name, session: session, fields, timeout: timeout)
+    }
+
+    func termOpen(id: Int) async throws -> PhoneTermOpened {
+        try await post("term/open", ["id": .int(id)], timeout: 20)
+    }
+
+    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk {
+        try await get("term/read", ["term": term, "after": String(after), "wait": String(wait)], timeout: TimeInterval(wait + 15))
+    }
+
+    func termWrite(term: String, data: String) async throws {
+        let _: PhoneOK = try await post("term/write", ["term": .string(term), "data": .string(data)])
+    }
+
+    func termResize(term: String, cols: Int, rows: Int) async throws {
+        let _: PhoneOK = try await post("term/resize", ["term": .string(term), "cols": .int(cols), "rows": .int(rows)])
+    }
+
+    func termClose(term: String) async throws {
+        let _: PhoneOK = try await post("term/close", ["term": .string(term)])
     }
 }

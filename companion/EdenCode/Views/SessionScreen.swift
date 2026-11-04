@@ -259,6 +259,12 @@ struct SessionScreen: View {
                         Button { store.showChanges(id) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
                     }
                 }
+        case .artifact(let entry):
+            if let art = entry.artifact {
+                ArtifactCard(artifact: art) { store.openArtifact(art, session: id) }
+                    .frame(maxWidth: 440, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         case .note(let entry):
             Text(entry.text)
                 .font(.eden(size: 13))
@@ -369,7 +375,7 @@ struct SessionScreen: View {
                 modeLabel: view?.modeLabel ?? "Manual",
                 modelLabel: view?.modelLabel ?? "",
                 modelRef: view?.model ?? "",
-                modes: store.options.modes,
+                modes: CodeModes.forSession(store.options.modes),
                 models: store.options.models,
                 dictating: dictation.listening,
                 talking: speaker.speaking == "last",

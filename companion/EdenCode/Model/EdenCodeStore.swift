@@ -26,14 +26,18 @@ final class EdenCodeStore {
     /// The iPad's pane beside the session, as the Mac window's: its changes, the project's
     /// files, git, and the slash commands.
     enum Pane: String, CaseIterable, Identifiable, Hashable {
-        case changes, files, git, commands
+        case changes, files, git, commands, terminal, artifact
         var id: String { rawValue }
+        /// The panes with a button of their own (an artifact's opens from its card).
+        static let buttons: [Pane] = [.changes, .files, .git, .terminal, .commands]
         var title: String {
             switch self {
             case .changes: "Changes"
             case .files: "Files"
             case .git: "Git"
             case .commands: "Commands"
+            case .terminal: "Terminal"
+            case .artifact: "Artifact"
             }
         }
         var symbol: String {
@@ -42,6 +46,8 @@ final class EdenCodeStore {
             case .files: "folder"
             case .git: "arrow.triangle.branch"
             case .commands: "command"
+            case .terminal: "terminal"
+            case .artifact: "sparkles.rectangle.stack"
             }
         }
     }
@@ -75,6 +81,20 @@ final class EdenCodeStore {
     var split = false
     /// The iPad's pane beside the session (nil: none).
     var pane: Pane?
+    /// The iPad's pane choices now: the fixed ones, and the artifact's once one is open.
+    var panes: [Pane] { Pane.buttons + (artifact == nil ? [] : [.artifact]) }
+
+    /// The artifact on show (its pane on the iPad, a sheet on the iPhone).
+    var artifact: ShownArtifact?
+    /// Sessions whose terminal Face ID unlocked (once per session, until the app quits).
+    var terminalUnlocked: Set<Int> = []
+
+    struct ShownArtifact: Identifiable, Equatable {
+        var session: Int
+        var aid: String
+        var version: Int
+        var id: String { "\(aid)#\(version)" }
+    }
     /// The Inbox, the Queue or Settings, over everything.
     var panel: Panel?
     /// A card with no session to show it in (a session's own cards show inside it, G4).
@@ -290,6 +310,12 @@ final class EdenCodeStore {
     func openChanges(_ id: Int) {
         open(session: id)
         if split { pane = .changes } else { path = [.changes(id)] }
+    }
+
+    /// An artifact's card tapped: its pane beside the session on the iPad, a sheet on the iPhone.
+    func openArtifact(_ art: PhoneEntry.Artifact, session: Int) {
+        artifact = ShownArtifact(session: session, aid: art.aid, version: art.version)
+        if split { pane = .artifact }
     }
 
     /// "See the changes": the pane beside it on the iPad, the pushed page on the iPhone.

@@ -353,6 +353,7 @@
 		C20F76BC97AAAB4783FE954E /* state.json in Resources */ = {isa = PBXBuildFile; fileRef = 1AE1B3C120056BFC73254761 /* state.json */; };
 		C222BCBE15D834A0B9F8FA39 /* RoutinesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D9650589EDEFBCB81F05856 /* RoutinesView.swift */; };
 		C33CB5255A0E287257BD0552 /* SnapshotPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9270FE580E551C3AF5EEEF6C /* SnapshotPublisher.swift */; };
+		C49938D5811D08DA41B86040 /* PhaseTwoPanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 437849013CA2A8EA232B2EDF /* PhaseTwoPanes.swift */; };
 		C4C0454C97C437C1C9516DE8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2B044E543CF5359056ABF45C /* Assets.xcassets */; };
 		C512CDE1801C78CCD0FE1DF0 /* SensorModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DB0E7A6FB559F093710D2E4 /* SensorModels.swift */; };
 		C56EC2022085D89AEE053C4F /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC86D5DE428EECD6B4CA1A05 /* WidgetSnapshot.swift */; };
@@ -639,6 +640,7 @@
 		4260C4EBF01743E48E98095A /* Jarvis.storekit */ = {isa = PBXFileReference; path = Jarvis.storekit; sourceTree = "<group>"; };
 		427EE7363E4456123529776B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		4329AC90D4506354C450578A /* JarvisWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisWatchApp.swift; sourceTree = "<group>"; };
+		437849013CA2A8EA232B2EDF /* PhaseTwoPanes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseTwoPanes.swift; sourceTree = "<group>"; };
 		43AF13DCCF32B738186BDB9A /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		43B03CA7BA60EA37D3543527 /* ask_done.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ask_done.json; sourceTree = "<group>"; };
 		456E25F31FD69808BFAC0626 /* spending.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = spending.json; sourceTree = "<group>"; };
@@ -1335,6 +1337,7 @@
 				5A0DE81EC8A428009D982792 /* NewSessionSheet.swift */,
 				D663DCEF23698299952D93F1 /* PairingView.swift */,
 				601FEF4134D525AFBF6EDA55 /* PairScanner.swift */,
+				437849013CA2A8EA232B2EDF /* PhaseTwoPanes.swift */,
 				9ED4BD8ED80EF7DA3B67D25B /* QueueView.swift */,
 				9AB432C196A5ECDEF1686074 /* RootView.swift */,
 				7C0C6454B29796C4A66496D5 /* SessionScreen.swift */,
@@ -2204,6 +2207,7 @@
 				268946905C80D31908185830 /* PairingStore.swift in Sources */,
 				88A31297085ECEAE3810FB49 /* PairingView.swift in Sources */,
 				7773DF66C2012E8F6C16E7EE /* PendingRequest.swift in Sources */,
+				C49938D5811D08DA41B86040 /* PhaseTwoPanes.swift in Sources */,
 				3790531901905D6F253BB9FB /* PhoneAPI.swift in Sources */,
 				F9DE2B65CB42C2BDC31924EB /* PhoneModels.swift in Sources */,
 				04E7CFB6DBB6A57BBBD25230 /* Pinning.swift in Sources */,

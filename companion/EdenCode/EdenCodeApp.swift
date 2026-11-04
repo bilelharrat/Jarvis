@@ -65,6 +65,10 @@ enum EdenDebugOpen {
         case "pane":  // pane:<session>:<changes|files|git|commands> (the iPad)
             store.open(session: id)
             store.pane = parts.count > 2 ? EdenCodeStore.Pane(rawValue: parts[2]) : .files
+            if store.pane == .terminal { store.terminalUnlocked.insert(id) }  // (screenshots: no Face ID in the simulator)
+            if store.pane == .artifact {
+                store.openArtifact(PhoneEntry.Artifact(aid: "demo", version: 1, title: "Checkout mockup", kind: "html"), session: id)
+            }
         default: break
         }
     }

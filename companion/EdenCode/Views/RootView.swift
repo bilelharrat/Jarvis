@@ -161,6 +161,12 @@ struct GHome: View {
         .sheet(item: $store.panel) { panel in
             PanelSheet(panel: panel)
         }
+        .sheet(item: $store.artifact) { shown in
+            NavigationStack {
+                ArtifactPane(shown: shown)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { store.artifact = nil } } }
+            }
+        }
     }
 
     private var opening: some Gesture {

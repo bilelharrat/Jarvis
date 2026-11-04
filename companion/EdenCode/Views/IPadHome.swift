@@ -64,7 +64,7 @@ struct IPadHome: View {
             Button("New Session") { store.startNew() }.keyboardShortcut("n", modifiers: .command)
             Button("Sessions") { sidebar.toggle() }.keyboardShortcut("s", modifiers: [.command, .control])
             Button("Inbox") { store.show(.inbox) }.keyboardShortcut("i", modifiers: [.command, .shift])
-            ForEach(Array(EdenCodeStore.Pane.allCases.enumerated()), id: \.element) { index, pane in
+            ForEach(Array(EdenCodeStore.Pane.buttons.enumerated()), id: \.element) { index, pane in
                 Button(pane.title) { store.toggle(pane) }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
             }
@@ -84,7 +84,7 @@ struct PaneButtons: View {
             row
             HStack(spacing: 6) {
                 Menu {
-                    ForEach(EdenCodeStore.Pane.allCases) { pane in
+                    ForEach(store.panes) { pane in
                         Button { store.toggle(pane) } label: {
                             Label(pane.title, systemImage: store.pane == pane ? "checkmark" : pane.symbol)
                         }
@@ -105,7 +105,7 @@ struct PaneButtons: View {
 
     private var row: some View {
         HStack(spacing: 6) {
-            ForEach(EdenCodeStore.Pane.allCases) { pane in
+            ForEach(EdenCodeStore.Pane.buttons) { pane in
                 Button { store.toggle(pane) } label: {
                     Image(systemName: pane.symbol)
                         .font(.eden(size: 15, weight: .semibold))
@@ -134,7 +134,7 @@ struct PaneColumn: View {
         VStack(spacing: 0) {
             HStack {
                 Picker("Pane", selection: Binding(get: { pane }, set: { store.pane = $0 })) {
-                    ForEach(EdenCodeStore.Pane.allCases) { Text($0.title).tag($0) }
+                    ForEach(store.panes) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 Button { store.pane = nil } label: {
@@ -154,6 +154,14 @@ struct PaneColumn: View {
                     case .files: NavigationStack { FilesPane(sessionID: id) }.id(id)
                     case .git: NavigationStack { GitPane(sessionID: id) }.id(id)
                     case .commands: CommandsPane(sessionID: id).id(id)
+                    case .terminal: TerminalPane(sessionID: id).id(id)
+                    case .artifact:
+                        if let shown = store.artifact {
+                            ArtifactPane(shown: shown).id(shown.id)
+                        } else {
+                            ContentUnavailableView("No Artifact Open", systemImage: "sparkles.rectangle.stack",
+                                                   description: Text("Tap an artifact’s card in the session to see it here."))
+                        }
                     }
                 } else {
                     ContentUnavailableView("No Session Open", systemImage: "sidebar.right",

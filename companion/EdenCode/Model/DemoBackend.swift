@@ -279,12 +279,37 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
                 ["name": "review", "help": "Review the changes on this branch", "scope": "project"],
                 ["name": "release-notes", "help": "Write release notes from the commits", "scope": "user"],
             ]]])
+        case "artifact":
+            return CodeActionResult(["ok": true, "artifact_content": [
+                "aid": fields["aid"] ?? "demo", "version": 1, "versions": 1, "title": "Checkout mockup", "format": "html",
+                "content": "<!doctype html><html><body style='font:16px -apple-system;padding:24px'><h2>Checkout</h2><p>Your cart is saved for 30 minutes.</p><button style='padding:10px 18px;border-radius:10px;border:0;background:#0a84ff;color:#fff'>Pay</button></body></html>",
+            ]])
         case "commit_message":
             return CodeActionResult(["ok": true, "code_git_message": ["text": "Checkout: keep the cart when the session renews"]])
         default:
             return CodeActionResult(["ok": true, "said": "Done (demo: nothing reached a Mac)."])
         }
     }
+
+    // The terminal: an echo with a prompt, nothing runs.
+    private var demoTerm = Data("demo@mac shop % ".utf8)
+    func termOpen(id: Int) async throws -> PhoneTermOpened { PhoneTermOpened(term: "demo", next: 0, folder: "shop") }
+    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk {
+        let all = lock.withLock { demoTerm }
+        if after >= all.count, wait > 0 { try? await Task.sleep(for: .milliseconds(min(wait, 2) * 500)) }
+        let now = lock.withLock { demoTerm }
+        let tail = after < now.count ? now.subdata(in: after..<now.count) : Data()
+        return PhoneTermChunk(data: tail.base64EncodedString(), next: now.count, dropped: false, exited: false)
+    }
+    func termWrite(term: String, data: String) async throws {
+        lock.withLock {
+            let line = data.replacingOccurrences(of: "\r", with: "\r\n")
+            demoTerm.append(Data(line.utf8))
+            if data.hasSuffix("\r") { demoTerm.append(Data("(demo: nothing runs)\r\ndemo@mac shop % ".utf8)) }
+        }
+    }
+    func termResize(term: String, cols: Int, rows: Int) async throws {}
+    func termClose(term: String) async throws {}
 
     static let demoFiles = [
         "README.md", "package.json", "src/app.ts", "src/checkout/cart.ts", "src/checkout/session.ts",
