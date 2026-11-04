@@ -58,40 +58,76 @@ struct TerminalPane: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// The Mac window's terminal look (the owner's screenshot, 2026-11-04): deep navy, a tab
+    /// chip for the shell, "Send to Eden Code" on the right, and typing right at the prompt.
     private var console: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Text("zsh 1").font(.system(size: 15, design: .monospaced))
+                    Button { close() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+                        .accessibilityLabel("Close the terminal")
+                }
+                .foregroundStyle(Term.ink)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Color.white.opacity(0.12), in: .capsule)
+                Spacer()
+                Button("Send to Eden Code") { sendToSession() }
+                    .font(.system(size: 14))
+                    .foregroundStyle(screen.text.isEmpty ? Term.dim : Term.ink)
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .background(Color.white.opacity(0.06), in: .capsule)
+                    .disabled(screen.text.isEmpty)
+                    .accessibilityHint("Sends the terminal’s last lines to the session as a message")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
-                    Text(screen.text.isEmpty ? " " : screen.text)
-                        .font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(Color(white: 0.92))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .padding(12)
-                    Color.clear.frame(height: 1).id("end")
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !screen.earlier.isEmpty {
+                            Text(screen.earlier)
+                                .font(Term.font)
+                                .foregroundStyle(Term.ink)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        // The prompt's line, and what's typed right after it, as in a terminal.
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text(screen.current).font(Term.font).foregroundStyle(Term.ink).fixedSize()
+                            TextField("", text: $line)
+                                .font(Term.font)
+                                .foregroundStyle(Term.ink)
+                                .tint(Term.ink)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .focused($typing)
+                                .onSubmit { send(line + "\r"); line = ""; typing = true }
+                                .frame(minWidth: 200)
+                                .accessibilityLabel("Type a command")
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .padding(.horizontal, 22).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)  // (a short screen starts at the top, as the Mac's)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)  // (new output keeps the prompt in view)
                 .onChange(of: screen.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
             }
-            .background(Color(white: 0.08))
+            .contentShape(.rect)
             .onTapGesture { typing = true }
             if exited {
-                Text("The shell ended.").font(.footnote).foregroundStyle(EdenTheme.muted).padding(6)
+                Text("The shell ended.").font(.system(size: 13)).foregroundStyle(Term.dim).padding(.horizontal, 22).padding(.bottom, 6)
             }
             keys
-            HStack(spacing: 8) {
-                Text("$").font(.system(.body, design: .monospaced)).foregroundStyle(EdenTheme.muted)
-                TextField("Type a command", text: $line)
-                    .font(.system(.body, design: .monospaced))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($typing)
-                    .onSubmit { send(line + "\r"); line = ""; typing = true }
-                    .submitLabel(.send)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
         }
+        .background(Term.back)
+        .clipShape(.rect(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+        .padding(10)
+        .environment(\.colorScheme, .dark)
         .task { if term == nil { await start() } }
     }
 
@@ -108,18 +144,38 @@ struct TerminalPane: View {
                 key("→", "\u{1B}[C")
                 key("⌃D", "\u{4}")
                 key("⌃L", "\u{C}")
-                Button("Clear") { screen = TerminalText() }.buttonStyle(.bordered).font(.footnote)
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
+        .background(Color.white.opacity(0.03))
     }
 
     private func key(_ label: String, _ bytes: String) -> some View {
-        Button(label) { send(line + bytes); line = "" }
-            .buttonStyle(.bordered)
-            .font(.system(.footnote, design: .monospaced))
-            .accessibilityLabel(label == "⌃C" ? "Control C" : label)
+        Button { send(line + bytes); line = "" } label: {
+            Text(label)
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(Term.ink)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Color.white.opacity(0.08), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label == "⌃C" ? "Control C" : label)
+    }
+
+    /// The terminal's last lines, to the session as a message (the Mac's "Send to Eden Code").
+    private func sendToSession() {
+        let lines = screen.text.split(separator: "\n", omittingEmptySubsequences: false).suffix(60).joined(separator: "\n")
+        guard !lines.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let backend = store.backend else { return }
+        Task { _ = try? await backend.send(id: sessionID, text: "From the terminal:\n```\n\(lines)\n```") }
+    }
+
+    private func close() {
+        reading?.cancel()
+        if let term, let backend = store.backend { Task { try? await backend.termClose(term: term) } }
+        term = nil
+        screen = TerminalText()
+        store.pane = nil
     }
 
     private func start() async {
@@ -167,6 +223,17 @@ struct TerminalPane: View {
 struct TerminalText: Equatable {
     private(set) var text = ""
     var limit = 200_000
+
+    /// Everything before the last line (with its newline), and the last line: the prompt the
+    /// next command is typed after.
+    var earlier: String {
+        guard let cut = text.lastIndex(of: "\n") else { return "" }
+        return String(text[..<cut])
+    }
+    var current: String {
+        guard let cut = text.lastIndex(of: "\n") else { return text }
+        return String(text[text.index(after: cut)...])
+    }
 
     mutating func add(_ chunk: String) {
         var out = text
@@ -217,6 +284,15 @@ struct TerminalText: Equatable {
         }
         return out
     }
+}
+
+/// The terminal's colours, as the Mac window's.
+enum Term {
+    static let back = LinearGradient(colors: [Color(UIColor(hex: 0x161C27, alpha: 1)), Color(UIColor(hex: 0x10151F, alpha: 1))],
+                                     startPoint: .top, endPoint: .bottom)
+    static let ink = Color(white: 0.9)
+    static let dim = Color(white: 0.55)
+    static let font = Font.system(size: 15, design: .monospaced)
 }
 
 // MARK: - Artifacts
