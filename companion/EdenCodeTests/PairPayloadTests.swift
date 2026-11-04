@@ -174,4 +174,16 @@ final class PairPayloadTests: XCTestCase {
         XCTAssertNil(store.pendingPair)
         XCTAssertFalse(store.showPairing)
     }
+
+    /// A machine reached only through the relay names its account device; without relay=1 the
+    /// id is ignored, and one that isn't a plain id is dropped.
+    func testRelayDeviceIsReadOnlyWithRelay() throws {
+        let fp = String(repeating: "ab", count: 32)
+        let relayed = try PairPayload.parse("edencode://pair?v=1&code=042917&host=cloud.local&port=8765&fp=\(fp)&relay=1&dev=dev_abc123").get()
+        XCTAssertEqual(relayed.device, "dev_abc123")
+        let direct = try PairPayload.parse("edencode://pair?v=1&code=042917&host=cloud.local&port=8765&fp=\(fp)&dev=dev_abc123").get()
+        XCTAssertNil(direct.device)
+        let odd = try PairPayload.parse("edencode://pair?v=1&code=042917&host=cloud.local&port=8765&fp=\(fp)&relay=1&dev=a%2Fb").get()
+        XCTAssertNil(odd.device)
+    }
 }

@@ -90,7 +90,38 @@ enum MacStore {
                 guard tryNext(after: error) else { throw error }
             }
         }
+        // No address answered: through the encrypted relay, when the code names the machine's
+        // account device (Eden Code on a cloud server). The same pinned TLS end to end.
+        if let device = payload.device, let base = payload.candidates.first {
+            guard AccountKeychain.load() != nil else {
+                throw JarvisError.unreachable("This machine is reached through your Eden account. Sign in to Eden Secretary on this iPad first, then scan again.")
+            }
+            var pairing = try await throughRelay(base: base, fingerprint: payload.fingerprint, device: device) {
+                try await attempt(base, payload.fingerprint, payload.code, deviceName)
+            }
+            if pairing.macDeviceID?.isEmpty ?? true { pairing.macDeviceID = device }
+            return pairing
+        }
         throw last
+    }
+
+    /// Runs `work` with the relay pointed at this machine (the pairing isn't saved yet, so the
+    /// router can't know it), then back at the Mac in use.
+    static func throughRelay(base: URL, fingerprint: String, device: String, _ work: () async throws -> Pairing) async throws -> Pairing {
+        let previous = MacRouter.pairingSource
+        let provisional = Pairing(baseURL: base, token: "", pairedAt: Date(), fingerprint: fingerprint, macDeviceID: device)
+        MacRouter.pairingSource = { provisional }
+        await MacRouter.shared.reload()
+        do {
+            let pairing = try await work()
+            MacRouter.pairingSource = previous
+            await MacRouter.shared.reload()
+            return pairing
+        } catch {
+            MacRouter.pairingSource = previous
+            await MacRouter.shared.reload()
+            throw error
+        }
     }
 
     /// Whether the next address is worth a try: this one wasn't the Mac (or wasn't reachable).

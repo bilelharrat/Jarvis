@@ -28,6 +28,9 @@ struct PairPayload: Equatable, Sendable {
     var macName: String?
     var tailscale: String?
     var relay: Bool
+    /// The machine's device id in the owner's Eden account (with relay only): what pairing goes
+    /// through the relay by when no address answers (Eden Code on a cloud server, no open port).
+    var device: String?
 
     /// What to call the Mac while pairing.
     var label: String { macName ?? host }
@@ -41,7 +44,7 @@ struct PairPayload: Equatable, Sendable {
     }
 
     init(code: String, host: String, ip: String? = nil, port: Int = MacAddress.defaultPort, fingerprint: String,
-         macName: String? = nil, tailscale: String? = nil, relay: Bool = false) {
+         macName: String? = nil, tailscale: String? = nil, relay: Bool = false, device: String? = nil) {
         self.code = code
         self.host = host
         self.ip = ip
@@ -50,6 +53,7 @@ struct PairPayload: Equatable, Sendable {
         self.macName = macName
         self.tailscale = tailscale
         self.relay = relay
+        self.device = relay ? device : nil
     }
 
     /// A scanned or opened code: Eden Code's own, or the companion's jarvis-pair link.
@@ -90,7 +94,8 @@ struct PairPayload: Equatable, Sendable {
             fingerprint: fingerprint,
             macName: value("name").map { String($0.prefix(80)) },
             tailscale: value("ts").flatMap(Self.hostName),
-            relay: value("relay") == "1"
+            relay: value("relay") == "1",
+            device: value("dev").flatMap { $0.count <= 80 && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") } ? $0 : nil }
         ))
     }
 
