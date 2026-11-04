@@ -23,6 +23,29 @@ final class EdenCodeStore {
         case changes(Int)
     }
 
+    /// The iPad's pane beside the session, as the Mac window's: its changes, the project's
+    /// files, git, and the slash commands.
+    enum Pane: String, CaseIterable, Identifiable, Hashable {
+        case changes, files, git, commands
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .changes: "Changes"
+            case .files: "Files"
+            case .git: "Git"
+            case .commands: "Commands"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .changes: "plus.forwardslash.minus"
+            case .files: "folder"
+            case .git: "arrow.triangle.branch"
+            case .commands: "command"
+            }
+        }
+    }
+
     private(set) var macs: [Pairing] = []
     private(set) var current: Pairing?
     private(set) var backend: (any CodeBackend)?
@@ -46,6 +69,12 @@ final class EdenCodeStore {
     var path: [Route] = []
     /// The sessions drawer (G2).
     var drawerOpen = false
+    /// True on an iPad's full width (a regular size class): the sessions stay in a sidebar,
+    /// the session in the middle, and a pane beside it, as on the Mac. The drawer, ☰ and the
+    /// pushed Changes page are the iPhone's.
+    var split = false
+    /// The iPad's pane beside the session (nil: none).
+    var pane: Pane?
     /// The Inbox, the Queue or Settings, over everything.
     var panel: Panel?
     /// A card with no session to show it in (a session's own cards show inside it, G4).
@@ -260,7 +289,17 @@ final class EdenCodeStore {
 
     func openChanges(_ id: Int) {
         open(session: id)
-        path = [.changes(id)]
+        if split { pane = .changes } else { path = [.changes(id)] }
+    }
+
+    /// "See the changes": the pane beside it on the iPad, the pushed page on the iPhone.
+    func showChanges(_ id: Int) {
+        if split { pane = .changes } else { path.append(.changes(id)) }
+    }
+
+    /// A pane beside the session on the iPad: opens it, or shuts it when it's the one open.
+    func toggle(_ pane: Pane) {
+        self.pane = self.pane == pane ? nil : pane
     }
 
     /// ✎: the new-session screen.

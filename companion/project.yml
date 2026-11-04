@@ -312,7 +312,7 @@ targets:
       # 3 for the TestFlight 2 layout fixes (insets, drawer, model list, Model Router).
       CURRENT_PROJECT_VERSION: "3"
       GENERATE_INFOPLIST_FILE: false
-      TARGETED_DEVICE_FAMILY: "1"
+      TARGETED_DEVICE_FAMILY: "1,2"
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -344,6 +344,13 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        # The iPad turns every way, as the Mac window's layout wants the width (2026-11-04).
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: false
         UIBackgroundModes:
           - remote-notification
         NSSupportsLiveActivities: true
@@ -372,7 +379,7 @@ targets:
       CURRENT_PROJECT_VERSION: "3"  # (an extension's build number is its app's)
       GENERATE_INFOPLIST_FILE: false
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
-      TARGETED_DEVICE_FAMILY: "1"
+      TARGETED_DEVICE_FAMILY: "1,2"
       APPLICATION_EXTENSION_API_ONLY: true
     info:
       path: EdenCodeWidgets/Info.plist

@@ -7,6 +7,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         @Bindable var store = store
@@ -15,7 +16,9 @@ struct RootView: View {
                 VStack(spacing: 0) {
                     // Above the screen, not over it: the session's glass header ignores insets.
                     if store.demo { DemoBar() }
-                    GHome()
+                    // An iPad at full width gets the Mac window's layout; an iPhone (or an iPad
+                    // app in a narrow Split View) keeps the G design.
+                    if width == .regular { IPadHome() } else { GHome() }
                 }
                 .background(EdenBackground())
             } else {

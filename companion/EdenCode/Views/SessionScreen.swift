@@ -92,9 +92,17 @@ struct SessionScreen: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.drawerOpen = true }
+            if !store.split {
+                GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.drawerOpen = true }
+            }
             titlePill
-            GCircleButton(glyph: PencilGlyph(), label: "New session") { store.startNew() }
+                .frame(minWidth: store.split ? 180 : nil)
+                .layoutPriority(1)
+            if store.split {
+                PaneButtons()
+            } else {
+                GCircleButton(glyph: PencilGlyph(), label: "New session") { store.startNew() }
+            }
         }
         .padding(.horizontal, 16)
     }
@@ -117,7 +125,7 @@ struct SessionScreen: View {
     private var titlePill: some View {
         Menu {
             if filesChanged > 0 || model?.latestReceipt != nil {
-                Button { store.path.append(.changes(id)) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
+                Button { store.showChanges(id) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
             }
             if let last = model?.entries.last(where: { $0.role == .assistant }) {
                 Button { speaker.toggle(last.text, id: "last") } label: {
@@ -127,7 +135,9 @@ struct SessionScreen: View {
             if model?.working ?? false {
                 Button(role: .destructive) { Task { await model?.stop() } } label: { Label("Stop", systemImage: "stop.fill") }
             }
-            Button { Keyboard.dismiss(); store.drawerOpen = true } label: { Label("Your sessions", systemImage: "list.bullet") }
+            if !store.split {
+                Button { Keyboard.dismiss(); store.drawerOpen = true } label: { Label("Your sessions", systemImage: "list.bullet") }
+            }
         } label: {
             VStack(spacing: 0) {
                 Text(title)
@@ -169,7 +179,7 @@ struct SessionScreen: View {
                             .id("live")
                     }
                     if filesChanged > 0 {
-                        Button { store.path.append(.changes(id)) } label: {
+                        Button { store.showChanges(id) } label: {
                             HStack(spacing: 8) {
                                 DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
                                 Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
@@ -246,7 +256,7 @@ struct SessionScreen: View {
                         Label(speaker.speaking == "r\(entry.i)" ? "Stop reading" : "Read aloud", systemImage: "speaker.wave.2")
                     }
                     if filesChanged > 0 {
-                        Button { store.path.append(.changes(id)) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
+                        Button { store.showChanges(id) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
                     }
                 }
         case .note(let entry):

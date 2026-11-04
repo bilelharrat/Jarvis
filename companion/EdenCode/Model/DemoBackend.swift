@@ -260,4 +260,48 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true, id: 5) }
     func usage() async throws -> PhoneUsage { usageNow }
     func openPullRequest(id: Int) async throws -> PhoneOK { PhoneOK(ok: true, said: "Opened a draft pull request.") }
+
+    /// The window's actions, as the iPad's panes use them: sample answers, nothing changes.
+    func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
+        switch name {
+        case "files":
+            let files: [JSONValue] = Self.demoFiles.map { .string($0) }
+            return CodeActionResult(["ok": true, "project_files": ["files": .array(files)]])
+        case "file":
+            let path = fields["path"]?.stringValue ?? ""
+            return CodeActionResult(["ok": true, "file_content": ["path": .string(path), "text": .string(Self.demoFile(path))]])
+        case "git":
+            return CodeActionResult(["ok": true, "code_git": Self.demoGit])
+        case "pr":
+            return CodeActionResult(["ok": true, "code_prs": ["items": []]])
+        case "commands":
+            return CodeActionResult(["ok": true, "slash_list": ["items": [
+                ["name": "review", "help": "Review the changes on this branch", "scope": "project"],
+                ["name": "release-notes", "help": "Write release notes from the commits", "scope": "user"],
+            ]]])
+        case "commit_message":
+            return CodeActionResult(["ok": true, "code_git_message": ["text": "Checkout: keep the cart when the session renews"]])
+        default:
+            return CodeActionResult(["ok": true, "said": "Done (demo: nothing reached a Mac)."])
+        }
+    }
+
+    static let demoFiles = [
+        "README.md", "package.json", "src/app.ts", "src/checkout/cart.ts", "src/checkout/session.ts",
+        "src/checkout/session.test.ts", "src/ui/Button.tsx", "src/ui/CartSheet.tsx",
+    ]
+
+    static func demoFile(_ path: String) -> String {
+        path.hasSuffix(".md")
+            ? "# Shop\n\nThe demo project Eden Code works on.\n"
+            : "// \(path)\nexport function renew(session: Session) {\n  return { ...session, expiresAt: Date.now() + 30 * 60_000 }\n}\n"
+    }
+
+    static let demoGit: JSONValue = [
+        "repo": true, "branch": "fix/cart-renewal", "ahead": 2, "behind": 0,
+        "staged": [["code": "M", "path": "src/checkout/session.ts"]],
+        "unstaged": [["code": "M", "path": "src/checkout/cart.ts"], ["code": "A", "path": "src/checkout/session.test.ts"]],
+        "log": [["sha": "3f2a9c1d", "subject": "Checkout: renew the session before it expires", "author": "Eden Code"],
+                ["sha": "9b81e0aa", "subject": "Cart sheet: show the saved items", "author": "Eden Code"]],
+    ]
 }

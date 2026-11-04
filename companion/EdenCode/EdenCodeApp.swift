@@ -62,6 +62,9 @@ enum EdenDebugOpen {
         case "settings": store.show(.settings)
         case "new": store.startNew()
         case "pair": store.showPairing = true
+        case "pane":  // pane:<session>:<changes|files|git|commands> (the iPad)
+            store.open(session: id)
+            store.pane = parts.count > 2 ? EdenCodeStore.Pane(rawValue: parts[2]) : .files
         default: break
         }
     }

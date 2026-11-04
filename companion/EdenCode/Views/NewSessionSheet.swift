@@ -75,7 +75,11 @@ struct NewSessionScreen: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.drawerOpen = true }
+            if store.split {
+                Color.clear.frame(width: 44, height: 44)
+            } else {
+                GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.drawerOpen = true }
+            }
             Spacer(minLength: 0)
             projectPill
             Spacer(minLength: 0)

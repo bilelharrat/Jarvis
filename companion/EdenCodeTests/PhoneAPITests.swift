@@ -375,11 +375,50 @@ final class PhoneAPITests: XCTestCase {
         store.show(card: card("c2", task: nil))
         XCTAssertEqual(store.sheetCard?.id, "c2")
     }
+
+    /// The iPad's split: "See the changes" opens the pane beside the session, never a pushed
+    /// page; a pane button opens its pane and shuts it when pressed again.
+    @MainActor func testIPadPanesInsteadOfPushedChanges() {
+        let store = EdenCodeStore()
+        store.split = true
+        store.openChanges(4)
+        XCTAssertEqual(store.openSession, 4)
+        XCTAssertEqual(store.pane, .changes)
+        XCTAssertEqual(store.path, [])
+        store.showChanges(4)
+        XCTAssertEqual(store.path, [])
+        store.toggle(.files)
+        XCTAssertEqual(store.pane, .files)
+        store.toggle(.files)
+        XCTAssertNil(store.pane)
+        // On the iPhone, the same calls push the Changes page.
+        store.split = false
+        store.showChanges(4)
+        XCTAssertEqual(store.path, [.changes(4)])
+    }
+
+    /// The panes' actions reach the Mac as the window's own (companion_code.ACTIONS).
+    func testPaneActionsGoToTheMacWindowsActions() async throws {
+        let demo = DemoBackend.shared
+        let files = try await demo.action("files", session: 2)
+        XCTAssertTrue((files["project_files"]?["files"]?.arrayValue ?? []).count > 3)
+        let git = try await demo.action("git", session: 2)
+        XCTAssertEqual(git["code_git"]?["branch"]?.stringValue, "fix/cart-renewal")
+        let recorder = Recorder()
+        _ = try await recorder.action("effort", session: 9, ["effort": "high"])
+        let calls = await recorder.calls
+        XCTAssertEqual(calls, ["action effort 9"])
+    }
 }
 
 /// A backend that only records what's asked.
 actor Recorder: CodeBackend {
     var calls: [String] = []
+
+    func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
+        calls.append("action \(name) \(session.map(String.init) ?? "-")")
+        return CodeActionResult(["ok": true])
+    }
 
     func home() async throws -> PhoneHome { PhoneHome() }
     func options() async throws -> PhoneOptions { PhoneOptions() }

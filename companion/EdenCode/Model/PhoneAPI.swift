@@ -30,6 +30,16 @@ protocol CodeBackend: Sendable {
     func usage() async throws -> PhoneUsage
     /// The window's own pull request actions (the companion's /api/code/action: pr_draft, pr_open).
     func openPullRequest(id: Int) async throws -> PhoneOK
+    /// One of the Mac window's own session actions (companion_code.ACTIONS: files, file, git,
+    /// stage, commit, push, branch, pr, effort, rename, commands, command, rewind, undo…), as
+    /// the iPad's panes use them; the result carries the events the Mac answered with.
+    func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult
+}
+
+extension CodeBackend {
+    func action(_ name: String, session: Int?, _ fields: [String: JSONValue] = [:], timeout: TimeInterval = 45) async throws -> CodeActionResult {
+        try await action(name, session: session, fields: fields, timeout: timeout)
+    }
 }
 
 /// The Mac's /api/code/phone/* calls on the pinned companion connection.
@@ -115,5 +125,9 @@ struct LiveBackend: CodeBackend {
         }
         let opened = try await api.codeAction("pr_open", session: id, ["title": .string(title), "body": .string(body), "draft": .bool(true)], timeout: 150)
         return PhoneOK(ok: opened.ok, said: opened.said.isEmpty ? "Opened a draft pull request." : opened.said)
+    }
+
+    func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
+        try await api.codeAction(name, session: session, fields, timeout: timeout)
     }
 }
