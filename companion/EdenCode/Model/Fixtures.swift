@@ -14,6 +14,8 @@ enum EdenDebug {
     private static var defaults: UserDefaults { .standard }
     static var fixtures: Bool { defaults.bool(forKey: "EDENCODEFixtures") }
     static var open: String? { defaults.string(forKey: "EDENCODEOpen") }
+    /// -EDENCODESkipUnlock YES: no Face ID before the Mac's window (the simulator, for tests).
+    static var skipUnlock: Bool { defaults.bool(forKey: "EDENCODESkipUnlock") }
     static var server: String? { defaults.string(forKey: "EDENCODEServer") }
     static var code: String? { defaults.string(forKey: "EDENCODECode") }
     static var reset: Bool { defaults.bool(forKey: "EDENCODEReset") }

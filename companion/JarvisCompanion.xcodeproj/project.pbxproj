@@ -130,6 +130,7 @@
 		473E79B1F3D3B066BD365391 /* error_prefs_key.json in Resources */ = {isa = PBXBuildFile; fileRef = 629C8FBF5FF3022276FF52C5 /* error_prefs_key.json */; };
 		48352E5B3CE4E1A95CC586AD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 19818EDAABBB11A114162F70 /* PrivacyInfo.xcprivacy */; };
 		49729CB5B7E70B1F18173A51 /* SensorSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ECAF3065A28448E6CF8E1C7 /* SensorSettings.swift */; };
+		4980F7CEF21A82173C2D4642 /* MacWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77E4ABE96388B1D147CA0055 /* MacWindowView.swift */; };
 		4B3619B7487CC1F26781DA8E /* error_unpaired.json in Resources */ = {isa = PBXBuildFile; fileRef = B09067CDE9089BED23CF70C4 /* error_unpaired.json */; };
 		4B47817B691FB97A4AB7D903 /* routines.json in Resources */ = {isa = PBXBuildFile; fileRef = A65CE91F4DB160036A84F248 /* routines.json */; };
 		4CB19D6221D4DB0192848391 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24D271D5774776815961B42C /* Models.swift */; };
@@ -696,6 +697,7 @@
 		72E5DFCDF4EE110D6769E1F6 /* VoicePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoicePlayer.swift; sourceTree = "<group>"; };
 		750FD3968992EF82B0C57E89 /* JarvisWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = JarvisWidgets.entitlements; sourceTree = "<group>"; };
 		773F088B2A5977AF075B38BB /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		77E4ABE96388B1D147CA0055 /* MacWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWindowView.swift; sourceTree = "<group>"; };
 		783CA61E6D0AAB71F4013951 /* meeting.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = meeting.json; sourceTree = "<group>"; };
 		7B3AEA0747F723733A42D028 /* EdenSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdenSync.swift; sourceTree = "<group>"; };
 		7C0C6454B29796C4A66496D5 /* SessionScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionScreen.swift; sourceTree = "<group>"; };
@@ -1334,6 +1336,7 @@
 				63A382ABA4E91EBAE1B5A34C /* EdenTheme.swift */,
 				B4536DCCE046F663FF4C8451 /* InboxView.swift */,
 				08F72C4FF6E3CC3CB85C9E85 /* IPadHome.swift */,
+				77E4ABE96388B1D147CA0055 /* MacWindowView.swift */,
 				5A0DE81EC8A428009D982792 /* NewSessionSheet.swift */,
 				D663DCEF23698299952D93F1 /* PairingView.swift */,
 				601FEF4134D525AFBF6EDA55 /* PairScanner.swift */,
@@ -2195,6 +2198,7 @@
 				076476931B220C64C534A687 /* MacRoute.swift in Sources */,
 				6DAB545EE47244EFAEA29F91 /* MacRouter.swift in Sources */,
 				232C4F47F44AD8AB5ACCBDFA /* MacStore.swift in Sources */,
+				4980F7CEF21A82173C2D4642 /* MacWindowView.swift in Sources */,
 				8AD5E45581A762B2C9D8A8AB /* Models.swift in Sources */,
 				362E0B764E3CC5292C478AA0 /* NewSessionSheet.swift in Sources */,
 				69EBA2F2DFCAA89A6B03DA68 /* NotificationActions.swift in Sources */,
@@ -2397,7 +2401,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = EdenCodeWidgets/EdenCodeWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EdenCodeWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2419,7 +2423,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = EdenCode/EdenCode.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EdenCode/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2544,7 +2548,7 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = EdenCodeWidgets/EdenCodeWidgets.entitlements;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EdenCodeWidgets/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -2697,7 +2701,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = EdenCode/EdenCode.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = EdenCode/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;

@@ -88,6 +88,13 @@ final class EdenCodeStore {
     var artifact: ShownArtifact?
     /// Sessions whose terminal Face ID unlocked (once per session, until the app quits).
     var terminalUnlocked: Set<Int> = []
+    /// The iPad shows the Mac's own Eden Code window (MacWindowView), or its own layout
+    /// (IPadHome) when the owner chose that or the Mac can't serve it. Kept on this device.
+    var useMacWindow: Bool = UserDefaults.standard.object(forKey: "edencode.macWindow") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(useMacWindow, forKey: "edencode.macWindow") }
+    }
+    /// Face ID said yes to the window this time the app is open.
+    var windowUnlocked = false
 
     struct ShownArtifact: Identifiable, Equatable {
         var session: Int

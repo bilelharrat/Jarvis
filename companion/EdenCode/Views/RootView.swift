@@ -18,7 +18,13 @@ struct RootView: View {
                     if store.demo { DemoBar() }
                     // An iPad at full width gets the Mac window's layout; an iPhone (or an iPad
                     // app in a narrow Split View) keeps the G design.
-                    if width == .regular { IPadHome() } else { GHome() }
+                    if width == .regular {
+                        // The Mac's own window (pixel for pixel the Mac app), except in the demo
+                        // or when the owner chose the iPad's own layout.
+                        if store.useMacWindow && !store.demo { MacWindowView() } else { IPadHome() }
+                    } else {
+                        GHome()
+                    }
                 }
                 .background(EdenBackground())
             } else {
