@@ -310,7 +310,7 @@ targets:
       INFOPLIST_FILE: EdenCode/Info.plist
       # Eden Code's own build number (TestFlight takes each upload's once): 2 since QR pairing,
       # 3 for the TestFlight 2 layout fixes (insets, drawer, model list, Model Router).
-      CURRENT_PROJECT_VERSION: "8"
+      CURRENT_PROJECT_VERSION: "9"
       GENERATE_INFOPLIST_FILE: false
       TARGETED_DEVICE_FAMILY: "1,2"
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
@@ -376,7 +376,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.widgets
       INFOPLIST_FILE: EdenCodeWidgets/Info.plist
-      CURRENT_PROJECT_VERSION: "8"  # (an extension's build number is its app's)
+      CURRENT_PROJECT_VERSION: "9"  # (an extension's build number is its app's)
       GENERATE_INFOPLIST_FILE: false
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
       TARGETED_DEVICE_FAMILY: "1,2"

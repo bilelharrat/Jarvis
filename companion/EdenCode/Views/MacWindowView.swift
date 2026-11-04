@@ -1,6 +1,9 @@
 import SwiftUI
 import UIKit
 import WebKit
+import os
+
+private let windowLog = Logger(subsystem: "com.askeden.jarvis.edencode", category: "window")
 
 /// The iPad's Eden Code: the Mac's own Eden Code window (the owner's ask, 2026-11-04: "pixel for
 /// pixel the same as the macOS app"), the very page and live connection the Mac app shows,
@@ -78,6 +81,7 @@ struct MacWindowView: View {
         var components = URLComponents(url: base.appending(path: "w/"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "token", value: pairing.token), URLQueryItem(name: "app", value: "code")]
         url = components?.url
+        windowLog.info("window at \(base.host() ?? "", privacy: .public):\(base.port ?? -1)")
     }
 }
 
@@ -102,6 +106,9 @@ struct PinnedWebView: UIViewRepresentable {
         view.backgroundColor = .clear
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.bounces = false
+        #if DEBUG
+        view.isInspectable = true
+        #endif
         context.coordinator.home = url
         view.load(URLRequest(url: url))
         return view
@@ -114,6 +121,11 @@ struct PinnedWebView: UIViewRepresentable {
         let failed: (String) -> Void
         var home: URL?
 
+        /// The same machine as `home`: its host (any case) and port.
+        static func sameMachine(host: String, port: Int, home: URL) -> Bool {
+            host.caseInsensitiveCompare(home.host() ?? "") == .orderedSame && port == (home.port ?? 443)
+        }
+
         init(fingerprint: String, failed: @escaping (String) -> Void) {
             self.fingerprint = fingerprint
             self.failed = failed
@@ -124,7 +136,7 @@ struct PinnedWebView: UIViewRepresentable {
                   let trust = challenge.protectionSpace.serverTrust else { return (.performDefaultHandling, nil) }
             // Only the machine itself is pinned; any other site the page loads from (Google
             // Fonts) is checked the usual way, by its certificate authority.
-            guard challenge.protectionSpace.host == home?.host(), challenge.protectionSpace.port == (home?.port ?? 443) else {
+            guard let home, Self.sameMachine(host: challenge.protectionSpace.host, port: challenge.protectionSpace.port, home: home) else {
                 return (.performDefaultHandling, nil)
             }
             let presented = CertificatePin.leaf(of: trust).map { CertificatePin.fingerprint(of: $0) }
@@ -138,7 +150,10 @@ struct PinnedWebView: UIViewRepresentable {
         /// Only the machine's own pages here; another site's link opens in Safari.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url, let home else { return .allow }
-            if url.host() == home.host() && url.port == home.port { return .allow }
+            windowLog.info("nav \(url.scheme ?? "", privacy: .public)://\(url.host() ?? "", privacy: .public):\(url.port ?? -1) \(url.path(), privacy: .public) main=\(action.targetFrame?.isMainFrame ?? false)")
+            // The machine's own pages stay here
+            // (WebKit lowercases a name like MacBook-Air.local, so names compare without case).
+            if Self.sameMachine(host: url.host() ?? "", port: url.port ?? 443, home: home) { return .allow }
             if ["http", "https", "mailto"].contains(url.scheme ?? "") {
                 await UIApplication.shared.open(url)
             }
@@ -146,6 +161,9 @@ struct PinnedWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            if let http = response.response as? HTTPURLResponse {
+                windowLog.info("resp \(http.statusCode) \(http.url?.path() ?? "", privacy: .public) main=\(response.isForMainFrame)")
+            }
             if response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 400 {
                 switch http.statusCode {
                 case 401: failed("Your Mac doesn’t know this iPad any more. Pair again.")
@@ -160,6 +178,7 @@ struct PinnedWebView: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             let nsError = error as NSError
+            windowLog.error("fail \(nsError.domain, privacy: .public) \(nsError.code) \(nsError.localizedDescription, privacy: .public)")
             if nsError.code != NSURLErrorCancelled { failed(error.localizedDescription) }
         }
 
