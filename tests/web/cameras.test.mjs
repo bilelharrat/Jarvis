@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 import { VIDEO, cameraNames, openCamera, pickCamera } from '../../src/jarvis/web/cameras.js';
 
@@ -67,6 +68,89 @@ test('hands.js opens its camera through cameras.js', () => {
   assert.match(hands, /import \{ openCamera \} from '\.\/cameras\.js'/);
   assert.match(hands, /await openCamera\(\)/);
   assert.doesNotMatch(hands, /getUserMedia\(/, 'every camera hand control opens goes through the pick');
+});
+
+// The feature script itself, run against a window made of stand-ins: the hand panel, the
+// Mac's cameras, and jarvisFeatures as app.js gives it (events replay to late listeners).
+function runFeature({ handsOn = false } = {}) {
+  const node = (tag) => ({
+    tag, className: '', textContent: '', value: '', hidden: false, children: [], attrs: {}, listeners: {},
+    append(...n) { this.children.push(...n); },
+    replaceChildren(...n) { this.children = n; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+  });
+  const panel = node('div');
+  panel.hidden = true;
+  const listeners = {};
+  const last = {};
+  const sent = [];
+  const calls = [];
+  const F = {
+    on(type, fn, { replay = false } = {}) {
+      (listeners[type] ||= []).push(fn);
+      if (replay && type in last) fn(last[type]);
+    },
+    send: (msg) => sent.push(msg),
+    t: (s) => s,
+    $: (id) => (id === 'hand-panel' ? panel : null),
+    el: (tag, cls, text) => Object.assign(node(tag), { className: cls || '', textContent: text ?? '' }),
+  };
+  const ctx = {
+    jarvisFeatures: F,
+    navigator: { mediaDevices: { enumerateDevices: async () => DEVICES, addEventListener() {} } },
+    document: { createElement: node },
+    MutationObserver: class { observe() {} },
+    setTimeout: () => 0,
+    handsOn,
+    stopHandControl: () => { calls.push('stop'); },
+    startHandControl: () => { calls.push('start'); },
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(`${WEB}/features/hand-camera.js`, 'utf8'), ctx);
+  const emit = (type, ev) => { last[type] = ev; for (const fn of listeners[type] || []) fn(ev); };
+  const settle = () => new Promise((r) => setImmediate(r));
+  const select = () => panel.children[0] && panel.children[0].children[1];
+  return { ctx, panel, emit, settle, select, sent, calls };
+}
+
+test('the Camera menu is in the hand panel as soon as the window opens', async () => {
+  const w = runFeature();
+  await w.settle();
+  assert.equal(w.panel.children.length, 1);
+  assert.equal(w.panel.children[0].className, 'hand-camera');
+  assert.deepEqual(w.select().children.map((o) => o.textContent), ['Default camera', 'MacBook Air Camera', 'Brio 100', 'iPhone Camera']);
+});
+
+test('the pick comes from the hello a window connects with, not only from later prefs', async () => {
+  // A window that just opened hears its settings only in the backend's hello (app.js:
+  // renderPrefs(ev.prefs)); a prefs event comes only when a setting changes.
+  const w = runFeature();
+  w.emit('hello', { type: 'hello', prefs: { features: { hand_camera: 'Brio 100' } } });
+  await w.settle();
+  assert.equal(w.ctx.jarvisHandCamera, 'Brio 100');
+  assert.equal(w.select().value, 'Brio 100');
+  w.emit('prefs', { type: 'prefs', features: { hand_camera: '' } });
+  await w.settle();
+  assert.equal(w.ctx.jarvisHandCamera, '');
+  w.emit('hello', { type: 'hello' }); // a hello without settings leaves the pick alone
+  w.emit('prefs', { type: 'prefs', features: { hand_camera: 'iPhone Camera' } });
+  w.emit('hello', { type: 'hello' });
+  await w.settle();
+  assert.equal(w.ctx.jarvisHandCamera, 'iPhone Camera');
+  assert.equal(w.panel.children.length, 1, 'one menu, however many times the settings come');
+});
+
+test('picking a camera keeps it and moves hand control onto it', async () => {
+  const w = runFeature({ handsOn: true });
+  await w.settle();
+  w.select().value = 'Brio 100';
+  for (const fn of w.select().listeners.change) fn();
+  // (made inside the script's own context: compared by value, not by prototype)
+  assert.deepEqual(JSON.parse(JSON.stringify(w.sent)), [{ type: 'feature_prefs', changes: { hand_camera: 'Brio 100' } }]);
+  assert.deepEqual(w.calls, ['stop', 'start']);
+  assert.equal(w.ctx.jarvisHandCamera, 'Brio 100');
 });
 
 test('every sentence the Camera menu shows has its Chinese', () => {

@@ -85,8 +85,14 @@
     return true;
   }
 
-  F.on('prefs', (ev) => {
-    setWanted((ev && ev.features && ev.features.hand_camera) || '');
+  // The settings come in the backend's hello when the window connects (app.js renders
+  // ev.prefs from it) and as a prefs event when they change afterwards: both count.
+  function onPrefs(p) {
+    if (!p || typeof p !== 'object') return;
+    setWanted((p.features && p.features.hand_camera) || '');
     fill();
-  }, { replay: true });
+  }
+  F.on('hello', (ev) => onPrefs(ev && ev.prefs), { replay: true });
+  F.on('prefs', onPrefs, { replay: true });
+  fill(); // the menu is there from the start, on the Mac's default until the settings say
 })(typeof window !== 'undefined' ? window : globalThis);
