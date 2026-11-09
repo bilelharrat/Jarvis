@@ -1879,6 +1879,14 @@
    "无法载入这个语音模型：$1"
   ],
   [
+   "^To steer the Mac with your hands, allow (.+?) in System Settings › Privacy & Security › Accessibility, then turn hand control of the Mac on again\\. If it's already on there, that was an earlier build of \\1: remove it with −, then add it again with \\+\\. If it's still refused, run  tccutil reset Accessibility (\\S+); tccutil reset PostEvent \\2  in Terminal, then turn hand control on again and allow \\1 when the Mac asks\\.$",
+   "要用手势操控 Mac，请在“系统设置 › 隐私与安全性 › 辅助功能”中允许 $1，然后重新开启 Mac 手势控制。如果那里已经开启，那是较早版本的 $1：请用 − 将其移除，再用 + 重新添加。如果仍被拒绝，请在“终端”中运行  tccutil reset Accessibility $2; tccutil reset PostEvent $2  ，然后重新开启手势控制，并在 Mac 询问时允许 $1。"
+  ],
+  [
+   "^To steer the Mac with your hands, allow (.+?) in System Settings › Privacy & Security › Accessibility, then turn hand control of the Mac on again\\. If it's already on there, that was an earlier build of \\1: remove it with −, then add it again with \\+\\.$",
+   "要用手势操控 Mac，请在“系统设置 › 隐私与安全性 › 辅助功能”中允许 $1，然后重新开启 Mac 手势控制。如果那里已经开启，那是较早版本的 $1：请用 − 将其移除，再用 + 重新添加。"
+  ],
+  [
    "^(.+) \\(⌥-click: show in Finder\\)$",
    "$1（按住 ⌥ 点按：在访达中显示）"
   ],

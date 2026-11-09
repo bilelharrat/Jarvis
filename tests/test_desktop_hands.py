@@ -65,7 +65,9 @@ class Clock:
 def rig(**kw):
     poster = FakePoster(**{k: v for k, v in kw.items() if k in ("displays", "permitted", "follow")})
     clock = Clock()
-    hands = DesktopHands(poster, clock=clock, span=kw.get("span", "all"))
+    hands = DesktopHands(
+        poster, clock=clock, span=kw.get("span", "all"), find_host=kw.get("find_host", lambda: None)
+    )
     return hands, poster, clock
 
 
@@ -101,6 +103,129 @@ def test_without_accessibility_nothing_is_posted_and_the_window_is_told():
     ]:
         send(hands, clock, op, **fields)
     assert poster.events == []
+
+
+def test_the_refusal_names_the_app_macos_asks_about_and_a_reset_that_clears_its_grant():
+    """The Eden apps share one backend, so macOS may be asking about Ask Eden or Eden Code,
+    not Eden Secretary: the text names the app that started this backend. A stale grant can
+    sit under Accessibility (the 2026-11 one on the owner's Mac did) or PostEvent (the
+    2026-10 one), so the Terminal fallback resets both."""
+    hands, poster, clock = rig(
+        permitted=False, find_host=lambda: ("Ask Eden", "com.askeden.eden.mac")
+    )
+
+    async def run():
+        task = asyncio.create_task(hands.watch(lambda _e: None, interval=0.001))
+        for _ in range(100):
+            await asyncio.sleep(0.002)
+            if hands.host:
+                break
+        task.cancel()
+
+    asyncio.run(run())
+    text = send(hands, clock, "start")["text"]
+    assert "allow Ask Eden in System Settings › Privacy & Security › Accessibility" in text
+    assert "earlier build of Ask Eden: remove it with −, then add it again with +" in text
+    assert "tccutil reset Accessibility com.askeden.eden.mac" in text
+    assert "tccutil reset PostEvent com.askeden.eden.mac" in text
+    assert "J.A.R.V.I.S." not in text and "Eden Secretary" not in text
+
+
+def test_without_a_host_the_refusal_names_eden_secretary():
+    hands, poster, clock = rig(permitted=False)
+    text = send(hands, clock, "start")["text"]
+    assert text == dh.NOT_PERMITTED
+    assert (
+        "allow Eden Secretary in" in text and "reset Accessibility com.bshventures.jarvis" in text
+    )
+    # an app whose bundle id couldn't be read: no Terminal line with a blank in it
+    assert "tccutil" not in dh.not_permitted("Some App", "")
+
+
+def fake_ps(table):
+    return lambda pid: table.get(pid)
+
+
+def test_the_host_is_the_app_the_launcher_names():
+    seen = []
+    ps = fake_ps({46861: (1, "/Applications/Ask Eden.app/Contents/MacOS/Ask Eden")})
+    found = dh.host_app(
+        {"JARVIS_LAUNCHER_PID": "46861"},
+        ps=ps,
+        identity=lambda bundle: seen.append(bundle) or ("Ask Eden", "com.askeden.eden.mac"),
+    )
+    assert found == ("Ask Eden", "com.askeden.eden.mac")
+    assert seen == ["/Applications/Ask Eden.app"]
+
+
+def test_without_a_launcher_the_host_is_the_nearest_app_up_the_tree(monkeypatch):
+    """Run from Terminal: this backend, uv, the shell, then Terminal is the app macOS asks."""
+    monkeypatch.setattr(dh.os, "getpid", lambda: 300)
+    ps = fake_ps(
+        {
+            300: (200, "/repo/.venv/bin/python3"),
+            200: (150, "/opt/homebrew/bin/uv"),
+            150: (100, "-zsh"),
+            100: (1, "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
+        }
+    )
+    seen = []
+    dh.host_app({}, ps=ps, identity=lambda b: seen.append(b) or ("Terminal", "com.apple.Terminal"))
+    assert seen == ["/System/Applications/Utilities/Terminal.app"]
+
+
+def test_a_helper_counts_as_its_app_and_no_app_is_none(monkeypatch):
+    helper = "/Users/o/Applications/Eden Code.app/Contents/Frameworks/Eden Code Helper.app/Contents/MacOS/Eden Code Helper"
+    seen = []
+    dh.host_app(
+        {"JARVIS_LAUNCHER_PID": "7"},
+        ps=fake_ps({7: (1, helper)}),
+        identity=lambda b: seen.append(b) or ("x", "y"),
+    )
+    assert seen == ["/Users/o/Applications/Eden Code.app"]
+    monkeypatch.setattr(dh.os, "getpid", lambda: 300)
+    assert dh.host_app({}, ps=fake_ps({300: (1, "/usr/bin/python3")})) is None  # up to launchd
+    assert dh.host_app({}, ps=fake_ps({})) is None  # ps couldn't say
+    assert dh.host_app({"JARVIS_LAUNCHER_PID": "junk"}, ps=fake_ps({})) is None
+
+
+def test_the_apps_name_and_id_come_from_its_info_plist(tmp_path):
+    import plistlib
+
+    app = tmp_path / "Eden Secretary.app"
+    (app / "Contents").mkdir(parents=True)
+    info = {
+        "CFBundleName": "J.A.R.V.I.S",
+        "CFBundleDisplayName": "Eden Secretary",
+        "CFBundleIdentifier": "com.bshventures.jarvis",
+    }
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    assert dh._app_identity(str(app)) == ("Eden Secretary", "com.bshventures.jarvis")
+    del info["CFBundleDisplayName"]
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    assert dh._app_identity(str(app)) == ("J.A.R.V.I.S", "com.bshventures.jarvis")
+    (app / "Contents" / "Info.plist").write_bytes(b"not a plist")
+    assert dh._app_identity(str(app)) == ("Eden Secretary", "")  # the folder's name, no id
+    assert dh._app_identity(str(tmp_path / "Gone.app")) == ("Gone", "")
+
+
+def test_ps_output_is_read_and_junk_is_none(monkeypatch):
+    def run(out):
+        monkeypatch.setattr(dh.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=out))
+        return dh._ps(5)
+
+    assert run("  46861 /Applications/Ask Eden.app/Contents/MacOS/Ask Eden\n") == (
+        46861,
+        "/Applications/Ask Eden.app/Contents/MacOS/Ask Eden",
+    )
+    assert run("") is None
+    assert run("abc /x") is None
+
+    def broken(*_a, **_k):
+        raise OSError("no ps")
+
+    monkeypatch.setattr(dh.subprocess, "run", broken)
+    assert dh._ps(5) is None
 
 
 def test_after_the_window_stops_it_nothing_more_is_posted_until_it_starts_again():
