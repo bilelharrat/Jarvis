@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from jarvis.listen import BLOCK_SECONDS, SAMPLE_RATE, Segmenter, Transcriber  # noqa: E402
 from jarvis.speech import read_wav  # noqa: E402
-from jarvis.wake import find_wake  # noqa: E402
+from jarvis.wake import configure, find_wake  # noqa: E402
 
 VOICES = ["Daniel", "Samantha", "Fred", "Karen", "Moira", "Rishi"]
 WAKE_PHRASES = [
@@ -76,6 +76,9 @@ def stream_through(segmenter: Segmenter, audio: np.ndarray, rng) -> list[np.ndar
 
 def main() -> None:
     rng = np.random.default_rng(3)
+    # "Jarvis" wakes it only while it's one of the wake words (it no longer is by default,
+    # since the Eden rename): without this every call scored as a miss.
+    configure(lambda: ["Jarvis"])
     transcriber = Transcriber("base.en")
     transcriber._load()
     available = subprocess.run(["say", "-v", "?"], capture_output=True, text=True).stdout

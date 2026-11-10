@@ -9,6 +9,8 @@ requires-python = ">=3.12"
 dependencies = [
     "claude-agent-sdk>=0.2.164",
     "faster-whisper>=1.2.1",
+    # Whisper on the GPU (listen.GPU_MODELS): Apple silicon only; elsewhere the CPU's.
+    "pywhispercpp>=1.5.1; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "httpx>=0.28",
     "keyring>=25.7.0",
     "numpy>=2.5.3",

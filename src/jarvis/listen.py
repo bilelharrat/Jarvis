@@ -5,8 +5,11 @@ from __future__ import annotations
 import contextlib
 import itertools
 import logging
+import os
+import platform
 import queue
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -832,6 +835,30 @@ def near_wake(text: str) -> bool:
     )
 
 
+# Whisper on the Mac's GPU: whisper.cpp (pywhispercpp, Metal) runs the same English model
+# about 4.5 times as fast as faster-whisper on the CPU (an M5: 0.10 s against 0.47 s for a
+# five-second request, 0.08 s against 0.39 s for "Open my mail."), with the same words, and
+# off the CPU, so a busy room's transcriptions don't hold a request up. Apple silicon and
+# the English models only; JARVIS_STT_ENGINE=cpu, a missing package or any failure: the
+# CPU, as before. Its model (~140 MB for base.en) downloads in the background the first
+# time; until it's there, the CPU hears.
+GPU_MODELS = frozenset({"tiny.en", "base.en", "small.en", "medium.en"})
+# What whisper.cpp writes for audio without words ("[BLANK_AUDIO]", "[Music]"): never speech.
+_TAGS = re.compile(r"\[[^\]]*\]")
+
+
+def gpu_wanted(model_name: str, language: str = "en") -> bool:
+    from . import lang
+
+    return (
+        sys.platform == "darwin"
+        and platform.machine() == "arm64"
+        and model_name in GPU_MODELS
+        and not lang.is_zh(language)
+        and os.environ.get("JARVIS_STT_ENGINE", "").strip().lower() != "cpu"
+    )
+
+
 class Transcriber:
     """Offline speech-to-text. The model downloads once (~150 MB for base.en) on first use."""
 
@@ -841,6 +868,11 @@ class Transcriber:
         self._model = None
         self._lock = threading.Lock()
         self.error = ""  # why the model could not be loaded, when a warm-up could not
+        # The GPU engine (gpu_wanted): set once loaded; _gpu_off once it can't be had.
+        self._gpu: Any = None
+        self._gpu_off = not gpu_wanted(model_name, language)
+        self._gpu_lock = threading.Lock()  # one whisper.cpp context: one hearing at a time
+        self._gpu_loading = False
 
     def cached(self) -> bool:
         """Whether the model is on this computer already (otherwise the first load downloads it)."""
@@ -862,6 +894,39 @@ class Transcriber:
         except Exception as exc:  # noqa: BLE001 - offline, or no room for it: said by whoever waits
             self.error = f"{type(exc).__name__}: {str(exc)[:160]}"
             log.warning("the speech model could not be loaded: %s", self.error)
+        self._load_gpu()  # after the CPU's: hearing works meanwhile, the GPU's may download
+
+    def _load_gpu(self) -> None:
+        """Load the GPU engine (downloading its model the first time). Never raises: one that
+        can't load is left off for this run, and the CPU hears."""
+        with self._gpu_lock:
+            if self._gpu is not None or self._gpu_off or self._gpu_loading:
+                return
+            self._gpu_loading = True
+        try:
+            from pywhispercpp.model import Model
+
+            # Its "Transcribing…" and "Inference time" for every utterance: not in our log.
+            logging.getLogger("pywhispercpp").setLevel(logging.WARNING)
+            started = time.monotonic()
+            model = Model(
+                self.model_name,
+                print_realtime=False,
+                print_progress=False,
+                redirect_whispercpp_logs_to=None,  # (its own log lines: not in ours)
+            )
+            with self._gpu_lock:
+                self._gpu = model
+            log.info(
+                "speech on the GPU: %s (ready in %.1fs)",
+                self.model_name,
+                time.monotonic() - started,
+            )
+        except Exception as exc:  # noqa: BLE001 - no package, no download, no Metal: the CPU
+            self._gpu_off = True
+            log.warning("speech stays on the CPU: the GPU engine didn't load (%s)", exc)
+        finally:
+            self._gpu_loading = False
 
     def _load(self):
         with self._lock:
@@ -874,7 +939,11 @@ class Transcriber:
             return self._model
 
     def loaded(self) -> bool:
-        return self._model is not None
+        return self._model is not None or self._gpu is not None
+
+    def engine(self) -> str:
+        """ "gpu" or "cpu": what hears now."""
+        return "gpu" if self._gpu is not None else "cpu"
 
     def transcribe(self, audio: np.ndarray, hotwords: str = "Jarvis") -> str:
         """The words of an utterance. In English the wake word isn't among the hotwords
@@ -903,6 +972,14 @@ class Transcriber:
         if name_hint:  # the second hearing of a near miss: the name as a hint after all
             options["hotwords"] = f"Jarvis {options.get('hotwords', '')}".strip()
         padded = np.concatenate([np.zeros(int(0.3 * SAMPLE_RATE), dtype=np.float32), audio])
+        if self._gpu is not None:
+            try:
+                return lang.clean_transcript(self._hear_gpu(padded, options), self.language)
+            except Exception as exc:  # noqa: BLE001 - never lose an utterance to it: the CPU hears
+                self._gpu, self._gpu_off = None, True
+                log.warning("speech back on the CPU: the GPU engine failed (%s)", exc)
+        elif not self._gpu_off and not self._gpu_loading:
+            threading.Thread(target=self._load_gpu, daemon=True).start()  # (not warmed up)
         segments, _info = self._load().transcribe(
             padded,
             beam_size=1,
@@ -914,6 +991,25 @@ class Transcriber:
         )
         text = " ".join(seg.text.strip() for seg in segments).strip()
         return lang.clean_transcript(text, self.language)
+
+    def _hear_gpu(self, padded: np.ndarray, options: dict[str, Any]) -> str:
+        """whisper.cpp with faster-whisper's settings here: greedy, one segment, nothing
+        from the previous utterance, non-speech tokens suppressed. Its prompt is what
+        faster-whisper's would hold: the initial prompt, then the hotwords."""
+        prompt = " ".join(
+            str(options[k]).strip() for k in ("initial_prompt", "hotwords") if options.get(k)
+        )
+        with self._gpu_lock:
+            segments = self._gpu.transcribe(
+                padded,
+                language=options.get("language", "en"),
+                initial_prompt=prompt,  # (set every time: the model keeps its last params)
+                no_context=True,
+                single_segment=True,
+                suppress_non_speech_tokens=True,
+            )
+        text = " ".join(seg.text.strip() for seg in segments)
+        return re.sub(r"\s+", " ", _TAGS.sub(" ", text)).strip()
 
 
 # What Whisper tends to invent from silence or room noise.

@@ -483,10 +483,13 @@ def _no_real_maps(monkeypatch):
 def _no_real_whisper(monkeypatch):
     """A hub a test starts without a transcriber of its own never warms up the real Whisper:
     that loaded a model per hub, each in a thread of its own (a few dozen hubs grew the
-    process by gigabytes), after asking Hugging Face over the network for its revision."""
+    process by gigabytes), after asking Hugging Face over the network for its revision.
+    Nor the GPU engine (whisper.cpp), which would download its own model: tests hear on the
+    CPU's fakes unless they set up the GPU's themselves (tests/test_listen_gpu.py)."""
     from jarvis import listen
 
     monkeypatch.setattr(listen.Transcriber, "warm_up", lambda _self: None)
+    monkeypatch.setenv("JARVIS_STT_ENGINE", "cpu")
 
 
 # On Windows only what can't hold there is left out: whole test files for what only a Mac has
