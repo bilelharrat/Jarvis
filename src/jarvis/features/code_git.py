@@ -18,7 +18,7 @@ Events: code_git (the state), code_git_file (one file's hunks), code_git_message
 code_git_committed.
 
 Cost: the commit message is the only Claude call (code_ai.POLICY["commit_message"]:
-Haiku 4.5, on the owner's click, 60 a day).
+Haiku 5.5, on the owner's click, 60 a day).
 """
 
 from __future__ import annotations

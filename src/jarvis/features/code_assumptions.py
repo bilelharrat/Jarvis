@@ -45,7 +45,7 @@ state}.
 Kept in code_assumptions.json beside the settings.
 
 Cost policy: by default nothing here calls a model: the rating is word rules. With
-code_assume_model on, each guess the rules rate low or medium is one tool-less Haiku 4.5
+code_assume_model on, each guess the rules rate low or medium is one tool-less Haiku 5.5
 turn (code_ai.POLICY["assume_risk"]) on its question, answer and evidence (at most 2,000
 characters), 100 a day; past the cap the rules' rating stands.
 """

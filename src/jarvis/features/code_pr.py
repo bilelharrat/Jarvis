@@ -54,7 +54,7 @@ its failing checks by itself.
 Loop: code_pr_watch.
 
 Cost policy:
-- pr_draft (code_ai.POLICY): Haiku 4.5, when the owner asks for a draft, or when an issue's
+- pr_draft (code_ai.POLICY): Haiku 5.5, when the owner asks for a draft, or when an issue's
   session is done: one tool-less turn on at most 24,000 characters of the diff, the commit
   subjects and the session's last reply; 30 a day. Past the cap, the draft is made from
   the commits alone.

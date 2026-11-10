@@ -2917,7 +2917,7 @@ const MODE_LINES = {
   smart: '✦ Auto: safe steps go ahead, a safety check asks about risky ones',
   auto: '⚡ Bypass permissions: runs anything without asking',
 };
-const MODEL_LABELS = { 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-4-5': 'Haiku 4.5', 'claude-fable-5-1': 'Fable 5.1' };
+const MODEL_LABELS = { 'claude-opus-5-5': 'Opus 5.5', 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-haiku-4-5': 'Haiku 4.5', 'claude-fable-5-1': 'Fable 5.1' };
 let ccContext = {};
 let workingSince = 0;
 let renaming = null;  // the session whose new name is being typed in the title

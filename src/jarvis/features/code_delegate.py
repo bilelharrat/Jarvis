@@ -67,7 +67,7 @@ Cost policy: by default nothing here calls a model: holding, urgency and "easy" 
 rules and the calendar. A card it starts is one run without the owner (the project's
 model, under the owner's Eden Code caps), capped at code_delegate_spend and an hour, at
 most code_delegate_per_day a day, and only with code_delegate_autostart on. With
-code_delegate_model on, each card the rules pass is also one tool-less Haiku 4.5 turn
+code_delegate_model on, each card the rules pass is also one tool-less Haiku 5.5 turn
 (code_ai.POLICY["delegate_easy"]) on its title and prompt (at most 2,000 characters), 20 a
 day, that can only say no; past the cap the rules decide.
 """

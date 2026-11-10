@@ -36,7 +36,7 @@ Kept in code_specs.json beside the settings.
 
 Cost policy: the steps and the tasks are turns of an ordinary session, on the model the
 owner picked (what it costs shows on it, and code_usage's caps apply to it as to any
-session). The reviewer pass is code_ai.POLICY["spec_check"]: Haiku 4.5, one tool-less turn
+session). The reviewer pass is code_ai.POLICY["spec_check"]: Haiku 5.5, one tool-less turn
 on at most 24,000 characters of the task's diff, its criteria and the tests' outcome, only
 for the criteria no test named after them answered; 40 a day. Past the cap those criteria
 stay "not checked" and the receipt says so. No model is called to start a step.

@@ -580,7 +580,7 @@ def test_describe_and_known(tmp_path):
     store = make_store(tmp_path)
     pid = store.add_provider("openrouter", "", OR_KEY)["id"]
     ref = store.add_model(pid, "openai/gpt-5", "GPT-5")["ref"]
-    assert store.describe("opus") == "Opus 5.5" and store.describe(MODELS["haiku"]) == "Haiku 4.5"
+    assert store.describe("opus") == "Opus 5.5" and store.describe(MODELS["haiku"]) == "Haiku 5.5"
     assert store.describe(ref) == "GPT-5 · OpenRouter"
     assert store.describe("custom:gone") == "custom:gone" and store.describe(None) == ""
     assert store.known("opus") and store.known(ref)
@@ -1182,7 +1182,7 @@ ANTHROPIC_MODELS = {
     "data": [
         {"type": "model", "id": "claude-opus-5-5-20260801", "display_name": "Claude Opus 5.5"},
         {"type": "model", "id": "claude-sonnet-5-5", "display_name": "Claude Sonnet 5.5"},
-        {"type": "model", "id": "claude-haiku-4-5-20251001", "display_name": "Claude Haiku 4.5"},
+        {"type": "model", "id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5"},
     ],
     "has_more": False,
 }

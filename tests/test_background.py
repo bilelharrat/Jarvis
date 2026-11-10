@@ -108,7 +108,7 @@ async def test_its_options_give_it_reading_tools_and_nothing_that_acts(
         == set()
     )
     hub.set_feature_prefs({"background_model": "haiku"})
-    assert desk.options(task, Job(2, words="")).model == "claude-haiku-4-5"
+    assert desk.options(task, Job(2, words="")).model == "claude-haiku-5-5"
     deny = await options.can_use_tool("Bash", {"command": "ls"}, None)
     assert "isn't available" in deny.message
 

@@ -36,7 +36,7 @@ Settings (prefs.features): code_pr_review_repos (the repositories opted in).
 Loop: code_pr_review_watch.
 Wrapped: TaskManager.prepare (a fix's copy moved to the pull request's head).
 
-Cost policy: a review is one tool-less Haiku 4.5 turn (code_ai.POLICY["pr_review"]) on at
+Cost policy: a review is one tool-less Haiku 5.5 turn (code_ai.POLICY["pr_review"]) on at
 most 40,000 characters of the pull request's diff, 20 a day across repositories (past the
 cap, the rest wait for tomorrow and the owner is told once). A fix is one run without the
 owner on the model the project's sessions use, capped at the repository's spending cap

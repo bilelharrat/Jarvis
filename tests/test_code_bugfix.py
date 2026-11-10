@@ -328,7 +328,7 @@ async def test_three_rounds_sweep_break_fix_efficiency_then_ship_receipt_and_lan
     assert "3 rounds of sweep → break → fix" in card["detail"]
     assert "3 read-only audit agents at once" in card["detail"]  # (no UI: no UI auditor)
     assert "Spending ceiling for the whole run: $10.00" in card["detail"]
-    assert "Haiku 4.5" in card["detail"] and "Opus 5.5" in card["detail"]
+    assert "Haiku 5.5" in card["detail"] and "Opus 5.5" in card["detail"]
     assert "Tests: pytest." in card["detail"]
     [run] = desk.runs
     assert await until(lambda: run.state != "running"), (run.round, run.step, run.notes)

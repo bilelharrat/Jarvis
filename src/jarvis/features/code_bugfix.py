@@ -75,7 +75,7 @@ Cost policy: a run is one Eden Code session plus its subagents, capped by the ow
 ceiling for the whole run (default $10, at most $50), counted from what Claude Code reports
 (the subagents' cost is in it) and the usage caps (code_usage) still hold beside it. Models
 go by the Model Router's rule of the cheapest that does the job: the sweep's read-only
-auditors on Haiku 4.5, the fixes on the project's session model (Opus 5.5 when it has none),
+auditors on Haiku 5.5, the fixes on the project's session model (Opus 5.5 when it has none),
 and on Sonnet 5.5 when the router's month budget is past its pressure point
 (code_router_events). Nothing else calls a model: the checks, suite runs and reports are
 this module's own. Not Labs-gated: it's the owner's protocol, asked for by name.

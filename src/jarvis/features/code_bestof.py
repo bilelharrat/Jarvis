@@ -29,9 +29,9 @@ clashes, summary, test, task_id, slug, error}). Setting: code_quick_tests ({proj
 
 Cost: each variant is a real Eden Code session on the model the owner picked (what it
 costs shows on it, as any session's does; another agent's is on its own account); then one
-judge call once all are done (code_ai.POLICY["judge"]: Haiku 4.5, at most 30,000
+judge call once all are done (code_ai.POLICY["judge"]: Haiku 5.5, at most 30,000
 characters of their diffs, 20 a day). Merge best parts is one more call, only when the owner
-asks for it (code_ai.POLICY["merge"]: Haiku 4.5, at most 40,000 characters of hunks, 10 a
+asks for it (code_ai.POLICY["merge"]: Haiku 5.5, at most 40,000 characters of hunks, 10 a
 day); its review session costs what the owner asks of it, under the usual caps.
 """
 
