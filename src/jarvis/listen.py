@@ -299,6 +299,9 @@ class Segmenter:
         self.on_early = on_early
         self.number = 0  # counts utterances
         self._early = 0  # the number of this utterance's newest early copy; 0 once stale
+        # The last utterance that ended whole: the number of its early copy when nothing was
+        # said after it (its transcript is the whole utterance's), else 0.
+        self.ended_early = 0
         self.max_blocks = round(max_seconds / block_seconds)
         self.min_blocks = round(min_seconds / block_seconds)
         self.calibration_blocks = calibration_blocks
@@ -391,6 +394,7 @@ class Segmenter:
         if self._quiet_run >= self.silence_blocks or len(self._current) >= self.max_blocks:
             voiced = len(self._current) - self._quiet_run
             audio = np.concatenate(self._current)
+            self.ended_early = self._early
             self._end()
             return (audio if voiced >= self.min_blocks else None), early
         return None, early
@@ -528,15 +532,18 @@ _TRAILING = {
 }  # fmt: skip
 
 
-def sounds_finished(text: str) -> bool:
+def sounds_finished(text: str, loose: bool = False) -> bool:
     """Whether a transcript reads like a finished request: it ends like a sentence and
-    not on a word that promises more. Used to answer before the full silence passes."""
+    not on a word that promises more. Used to answer before the full silence passes.
+    loose (a request already addressed to JARVIS): no full stop needed when it has three
+    words or more, since Whisper leaves it off some finished requests; a request cut off
+    by a pause is still asked again whole when its rest follows (hub.CONTINUE_GAP)."""
     text = text.strip()
-    if not text or text.endswith(("...", "…", ",", "-", "—")):
-        return False
-    if not text.endswith((".", "?", "!")):
+    if not text or text.endswith(("...", "…", ",", "-", "—", ":", ";")):
         return False
     words = re.findall(r"[a-z']+", text.lower())
+    if not text.endswith((".", "?", "!")) and not (loose and len(words) >= 3):
+        return False
     if len(words) < 2:
         return False
     # "What's the weather like?": asked as a question, "like" is where it ends. (Not "to"
@@ -566,6 +573,7 @@ class ContinuousListener:
         self.silence_seconds = silence_seconds
         # Smart endpointing (set by the hub): an early copy after this much quiet.
         self.early_seconds: float | None = None
+        self.ended_early = 0  # the early copy the last whole utterance can use (Segmenter)
         self.on_early: Callable[[int, np.ndarray], None] | None = None
         self.on_double_clap: Callable[[], None] | None = None  # two claps (set by the hub)
         # A neural voice detector for each stream opened (features/voice.py sets it; None
@@ -750,6 +758,8 @@ class ContinuousListener:
                                 self.on_block = None
                         utterance = segmenter.feed(block, rms)
                         if utterance is not None:
+                            # (read on this thread, before the next block can change it)
+                            self.ended_early = segmenter.ended_early
                             self.on_utterance(utterance)
             except Exception as exc:  # device vanished, permission revoked
                 failures += 1

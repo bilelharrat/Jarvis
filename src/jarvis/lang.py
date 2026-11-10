@@ -2920,12 +2920,12 @@ def is_echo(heard: str, speaking: str, lang: str = "en", threshold: float = 0.6)
     return wake.is_echo(heard, speaking, threshold)
 
 
-def sounds_finished(text: str, lang: str = "en") -> bool:
+def sounds_finished(text: str, lang: str = "en", loose: bool = False) -> bool:
     if is_zh(lang):
         return sounds_finished_zh(text)
     from .listen import sounds_finished as english
 
-    return english(text)
+    return english(text, loose=loose)
 
 
 def parse_research(text: str, lang: str = "en") -> research.Command | None:

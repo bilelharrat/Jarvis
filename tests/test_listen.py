@@ -94,6 +94,60 @@ def test_sounds_finished():
         assert not sounds_finished(more), more
 
 
+def test_sounds_finished_loose_needs_no_full_stop_for_a_request_of_three_words():
+    from jarvis.listen import sounds_finished
+
+    for done in ("Jarvis what time is it", "open my mail now", "Jarvis, call Sam back"):
+        assert not sounds_finished(done) and sounds_finished(done, loose=True), done
+    for more in (
+        "open my",  # two words
+        "Jarvis what's the weather in",  # a word that promises more
+        "Jarvis, email Ann and",
+        "Jarvis, remind me to:",
+        "Jarvis, tell me about...",
+        "Jarvis, the list;",
+        "Jarvis.",
+        "",
+    ):
+        assert not sounds_finished(more, loose=True), more
+    assert sounds_finished("Turn it off.", loose=True)  # (a full stop still does it)
+
+
+def test_an_utterance_that_ends_whole_names_the_early_copy_nothing_followed():
+    """Its early copy's transcript is the whole utterance's: no second hearing needed."""
+    from jarvis.listen import BLOCK_SECONDS, Segmenter
+
+    early = []
+    seg = Segmenter(
+        silence_seconds=0.6,
+        calibration_blocks=1,
+        early_seconds=0.2,
+        on_early=lambda n, a: early.append(n),
+    )
+    loud, quiet = _blocks()
+    seg.feed(quiet, 0.0)  # calibrate
+    for _ in range(12):
+        seg.feed(loud, 0.2)
+    ended = [seg.feed(quiet, 0.0) for _ in range(round(0.6 / BLOCK_SECONDS))]
+    assert ended[-1] is not None and seg.ended_early == early[-1] != 0
+    # Talking again after a copy makes it stale: the newest copy, taken in the last
+    # pause, is the one named (it has everything), never the stale one.
+    for _ in range(12):
+        seg.feed(loud, 0.2)
+    for _ in range(round(0.2 / BLOCK_SECONDS)):
+        seg.feed(quiet, 0.0)
+    for _ in range(4):
+        seg.feed(loud, 0.2)
+    ended = [seg.feed(quiet, 0.0) for _ in range(round(0.6 / BLOCK_SECONDS))]
+    assert ended[-1] is not None and len(early) == 3 and seg.ended_early == early[2] != early[1]
+    # Cut at the length limit while still talking: none either.
+    seg = Segmenter(silence_seconds=0.6, calibration_blocks=1, max_seconds=1.0, early_seconds=0.2,
+                    on_early=lambda n, a: early.append(n))  # fmt: skip
+    seg.feed(quiet, 0.0)
+    out = [seg.feed(loud, 0.2) for _ in range(round(1.2 / BLOCK_SECONDS))]
+    assert any(o is not None for o in out) and seg.ended_early == 0
+
+
 def test_segmenter_hands_over_an_early_copy_and_can_be_committed():
     import numpy as np
 

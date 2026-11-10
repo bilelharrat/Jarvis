@@ -73,3 +73,91 @@ async def test_a_typed_request_has_no_spoken_stages(settings, quiet_speaker, iso
         hub._on_speaking(True)
     (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("first sound")]
     assert re.fullmatch(r"first sound 0\.4\ds after the request", line)
+
+
+async def test_the_first_sound_line_shows_when_claudes_first_words_came(
+    settings, quiet_speaker, isolated, caplog
+):
+    hub = make_hub(settings, quiet_speaker, isolated=isolated)
+    now = time.monotonic()
+    hub._asked_at = now - 0.7
+    hub._turn_stages = hub_module.Stages(spoke_end=now - 2.5, endpoint=0.2, queued=0.0, stt=0.1)
+    hub._voice_wait = 0.0
+    hub._first_sound_logged = False
+    hub.turn = {"rid": "r1", "user": "hi", "reply": ""}
+    delta = {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "  "}}
+    hub._on_stream("r1", delta)
+    assert hub._first_text_at == 0.0  # (blank words aren't words)
+    hub._on_stream("r1", {**delta, "delta": {"type": "text_delta", "text": "Two"}})
+    first = hub._first_text_at
+    assert now <= first <= time.monotonic()
+    hub._on_stream("r1", {**delta, "delta": {"type": "text_delta", "text": " meetings."}})
+    assert hub._first_text_at == first  # the first words only
+    hub._first_text_at = now - 0.3  # (as if they came 0.4 s into the answer)
+    with caplog.at_level(logging.INFO, logger="jarvis"):
+        hub._on_speaking(True)
+    (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("first sound")]
+    assert re.search(r"answering 0\.7\ds; Claude's first words 0\.40s\), 0\.7\ds after", line)
+
+
+async def test_a_turn_that_ended_silently_gives_a_later_sound_no_first_sound_line(
+    settings, quiet_speaker, isolated, caplog
+):
+    hub = make_hub(settings, quiet_speaker, isolated=isolated)
+    await hub.start()
+    await hub.ask("what's on tomorrow?")
+    with caplog.at_level(logging.INFO, logger="jarvis"):
+        hub._on_speaking(True)  # a heads-up an hour later, say
+    assert not [r for r in caplog.records if r.getMessage().startswith("first sound")]
+
+
+class Counting(Words):
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.calls = 0
+
+    def transcribe(self, audio, hints=None):
+        self.calls += 1
+        return super().transcribe(audio, hints)
+
+
+async def _until(check, seconds=10.0):
+    deadline = time.monotonic() + seconds
+    while not check() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    assert check()
+
+
+async def test_the_whole_utterance_uses_the_early_transcript_when_nothing_followed(
+    settings, quiet_speaker, isolated
+):
+    hub = make_hub(settings, quiet_speaker, isolated=isolated)
+    hub.listener_factory = Listener
+    await hub.start()
+    hub.set_prefs({"hands_free": True})
+    words = hub.transcriber = Counting("we should get lunch on Friday")  # not for Jarvis
+    heard = []
+
+    async def on_heard(text):
+        heard.append(text)
+
+    hub.on_heard = on_heard
+    audio = speech("owner")
+    hub._heard.put_nowait(("early", 41, audio, time.monotonic()))
+    await _until(lambda: hub._early_heard is not None)
+    hub._heard.put_nowait(("full", time.monotonic(), audio, 41))
+    await _until(lambda: len(heard) == 1)
+    assert heard == ["we should get lunch on Friday"] and words.calls == 1  # heard once
+    # Talking after the copy (the listener names no copy): heard again, whole.
+    hub._heard.put_nowait(("early", 42, audio, time.monotonic()))
+    await _until(lambda: words.calls == 2)
+    hub._heard.put_nowait(("full", time.monotonic(), audio, 0))
+    await _until(lambda: len(heard) == 2)
+    assert words.calls == 3
+    # Another utterance's copy is never taken for this one.
+    hub._heard.put_nowait(("early", 43, audio, time.monotonic()))
+    await _until(lambda: words.calls == 4)
+    hub._heard.put_nowait(("full", time.monotonic(), audio, 44))
+    await _until(lambda: len(heard) == 3)
+    assert words.calls == 5
+    hub._heard.put_nowait(None)
