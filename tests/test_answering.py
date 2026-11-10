@@ -1188,6 +1188,40 @@ async def test_a_call_for_me_needs_answering_a_key_and_a_yes(tmp_path):
     assert d.twilio.placed == [] and d.twilio.talks == {}
 
 
+async def test_an_errand_can_be_checked_without_a_call_and_placed_later_on_a_yes_already_given(
+    tmp_path,
+):
+    d = Desk(tmp_path, answers=[])  # nobody to ask: any card would be a no
+    d.on()
+    d.key = KEY
+    d.desk.log.line["talk_key"] = answering.fingerprint(KEY)
+    plan = await d.desk.prepare_errand(
+        "+14155550188", "Ask if they're open Sunday.", {"Order": "4471"}, name="Joe's"
+    )
+    assert (plan.who, plan.number, plan.goal) == (
+        "Joe's",
+        "+14155550188",
+        "Ask if they're open Sunday.",
+    )
+    assert plan.shared == {"Order": "4471"} and plan.bounds["commit"] is False
+    assert d.cards == [] and d.twilio.placed == [] and d.twilio.talks == {}  # (checked, not called)
+    on_card = plan.card(when="tomorrow at 3 PM")
+    assert (
+        "To Joe's ((415) 555-0188), from your Twilio number, tomorrow at 3 PM. Jarvis says"
+        in on_card
+    )
+    assert "Order: 4471" in on_card and "agrees to nothing" in on_card
+    assert "tomorrow" not in plan.card()  # (a call right now says no time)
+    with pytest.raises(PhoneError, match="isn't a phone number|Say who"):
+        await d.desk.prepare_errand("", "Ask if they're open Sunday.")
+    with pytest.raises(PhoneError, match="card number|Social Security|password"):
+        await d.desk.prepare_errand("+14155550188", "Give them my password: hunter2")
+    # The owner already said yes to this card: it is placed without asking again.
+    await d.desk.errand("+14155550188", "Ask if they're open Sunday.", name="Joe's", approved=True)
+    assert d.cards == [] and len(d.twilio.placed) == 1
+    assert d.desk.log.calls[0].name == "Joe's"
+
+
 @pytest.mark.parametrize(
     ("status", "outcome", "said"),
     [

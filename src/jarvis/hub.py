@@ -297,6 +297,7 @@ PERSONAL_LOOPS = frozenset(
         "invoicing",
         "mail_index",  # winmail: the PC's mail
         "calls_live",
+        "scheduled_calls",  # calls the owner asked for later
         "paper_alerts",
         "browser_watches",
         "meeting_offer",
