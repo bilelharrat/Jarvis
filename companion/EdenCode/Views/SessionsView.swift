@@ -9,6 +9,8 @@ import SwiftUI
 struct SessionDrawer: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+    /// Regular: the iPad's sidebar, which keeps its own foot (redesign 8 A is the iPhone's).
+    @Environment(\.horizontalSizeClass) private var width
     /// The search field has the keyboard.
     @FocusState private var typing: Bool
 
@@ -60,7 +62,7 @@ struct SessionDrawer: View {
             }
             // (On the iPhone, while the Mac sleeps, the wake card at the foot takes its place:
             // a new session can't start then.)
-            if store.split || store.link != .asleep {
+            if !phone || store.link != .asleep {
                 newSession
             }
         }
@@ -192,13 +194,16 @@ struct SessionDrawer: View {
         .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
     }
 
+    /// The iPhone's layout (an iPad app in a narrow Split View too); the iPad's sidebar isn't.
+    private var phone: Bool { width != .regular }
+
     /// The Mac said it went to sleep (the iPhone's layout: its working sessions show as paused).
-    private var asleep: Bool { !store.split && store.link == .asleep }
+    private var asleep: Bool { phone && store.link == .asleep }
 
     // MARK: - The Mac and Settings
 
     @ViewBuilder private var footer: some View {
-        if store.split { macAndSettings } else { PhoneDrawerFoot() }
+        if phone { PhoneDrawerFoot() } else { macAndSettings }
     }
 
     /// The iPad's (and, before the iPhone's redesign, the iPhone's): the Mac in use with how
