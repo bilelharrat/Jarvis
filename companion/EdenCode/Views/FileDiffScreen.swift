@@ -207,8 +207,10 @@ struct FileDiffScreen: View {
             .frame(minHeight: 36)
             .modifier(HintGlass(rounded: big))
             .padding(.horizontal, big ? 14 : 0)
+            // (a 44 pt target that takes up the capsule's 36: 12 pt over the bar, as drawn)
             .frame(minHeight: 44)
             .contentShape(.rect)
+            .padding(.vertical, -4)
         }
         .buttonStyle(PressScale(scale: 0.97))
         .accessibilityLabel(last ? "Previous file, \(other.name)" : "Next file, \(other.name)")
