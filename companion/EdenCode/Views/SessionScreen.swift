@@ -27,6 +27,16 @@ struct SessionScreen: View {
     @State private var nearTop = false
     @State private var position = ScrollPosition()
     @State private var keepPlace = KeepPlace()
+    /// The reader is at the newest (the list's end in sight): new words and entries keep it
+    /// there. Scrolled up to read, they arrive below and the screen stays where it is (it was
+    /// pulled back to the bottom with every streamed word, 2026-11-11).
+    @State private var following = true
+    /// What the finger is doing to the list (only the reader's own scrolling moves `following`).
+    @State private var scrollPhase: ScrollPhase = .idle
+    /// The list's end is in sight now (within 60 pt).
+    @State private var atEnd = true
+    /// An older page that came while the list was moving: it goes in once the list is still.
+    @State private var heldPage: PhoneView?
     /// This screen started the model's long poll (and stops it once, as it goes).
     @State private var watching = false
     private let speaker = Speaker.shared
@@ -56,7 +66,7 @@ struct SessionScreen: View {
                     .background { GBarScrim(edge: .top) }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                bottom
+                bottom(room: geo.size.height)
                     .padding(.top, 6)
                     .movesForDrawer()
                     .background { GBarScrim(edge: .bottom) }
@@ -165,7 +175,8 @@ struct SessionScreen: View {
                 .foregroundStyle(GStatus.ink(status))
             }
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.capsule)
         }
         .gGlass(Capsule(), interactive: true)
@@ -194,6 +205,18 @@ struct SessionScreen: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityLabel("Earlier messages load as you scroll up")
                     }
+                    if !model.loaded && model.shownRows.isEmpty && model.live.isEmpty && model.problem == nil {
+                        // Its first answer is on the way (over the relay, a second or two): say
+                        // so, rather than an empty screen.
+                        HStack(spacing: 10) {
+                            Spinner(size: 14)
+                            Text("Opening the session…").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 24)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Opening the session")
+                    }
                     if !model.shownRows.isEmpty {
                         LazyVStack(alignment: .leading, spacing: spacing) {
                             // (Not .equatable(): that wraps the rows into one view, which the
@@ -203,7 +226,7 @@ struct SessionScreen: View {
                     }
                     LiveReply(model: model, inner: inner)
                     if filesChanged > 0 {
-                        Button { store.showChanges(id) } label: {
+                        Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
                             HStack(spacing: 8) {
                                 DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
                                 Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
@@ -211,6 +234,7 @@ struct SessionScreen: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
+                            .frame(minHeight: 44)
                             .contentShape(.rect)
                         }
                         .buttonStyle(PressScale(scale: 0.97))
@@ -244,24 +268,55 @@ struct SessionScreen: View {
             // the input bar growing a line, a card taking its place), not only when it grows.
             // (A short one still starts at the top, under the header.)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // (Scrolled up to read, or with a finger on it, a reply growing below moves nothing on
+            // screen: anchored at the end, every streamed word pulled the list back under the finger.)
+            .defaultScrollAnchor(following && !touching ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(.top, for: .alignment)
             // A new entry at the end: there, smoothly once the session has loaded (its first
-            // answer just lands at the bottom; an older page coming in above moves nothing).
+            // answer just lands at the bottom; an older page coming in above moves nothing),
+            // while the reader is at the newest or it's their own message.
             .onChange(of: model.entries.last?.i) { before, _ in
-                if before != nil {
-                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
-                } else {
+                if before == nil {
                     proxy.scrollTo("bottom", anchor: .bottom)
+                } else if (following && !touching) || model.entries.last?.role == .user {
+                    following = true
+                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
-            .background { LiveFollower(model: model, proxy: proxy) }
+            .background { LiveFollower(model: model, proxy: proxy, following: following && !touching) }
+            .overlay(alignment: .bottomTrailing) {
+                if !following {
+                    ToNewest {
+                        following = true
+                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: following)
             // Reading back: an older page once the owner has scrolled to within a screen and a
             // half of the top (never by itself while the session opens). It comes in above
             // what's on screen, which stays where it is: the list moves down by just as much.
             .scrollPosition($position)
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting { scrolled = true; readBack() }
+            .onScrollPhaseChange { old, now in
+                scrollPhase = now
+                // The reader let go (or their flick ended): the screen follows if they left it
+                // at the end. (The first move away can come before the phase says a finger is on
+                // it, so it isn't only decided as the list moves.)
+                if Self.byHand(old), now == .idle || now == .decelerating { following = atEnd }
+                if now == .interacting { scrolled = true; readBack() }
+                if now == .idle { putOlderIn() }
+            }
+            // The reader's own scrolling (a finger, its fling) decides whether the screen
+            // follows the newest: within a little of the end, it does. (A reply growing below
+            // moves the end away for a moment on its own; that isn't the reader leaving it.)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom >= geo.contentSize.height - 60
+            } action: { _, now in
+                atEnd = now
+                if touching, now != following { following = now }
             }
             .onScrollGeometryChange(for: Bool.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top < geo.containerSize.height * 1.5
@@ -276,9 +331,13 @@ struct SessionScreen: View {
                 keepPlace.pending = false
                 position.scrollTo(y: new.offset + new.height - old.height)
             }
-            .onChange(of: pendingCard?.id) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-            // A keyboard's height (Gboard's too) comes in one or more notes as it settles.
+            .onChange(of: pendingCard?.id) { _, _ in
+                if following { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            }
+            // A keyboard's height (Gboard's too) comes in one or more notes as it settles. (The
+            // owner is about to write: the newest comes back into sight.)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                following = true
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -288,13 +347,33 @@ struct SessionScreen: View {
     /// The page before the first entry held, while the owner reads near the top (and the next
     /// one if they're still there when it comes).
     private func readBack() {
-        guard scrolled, nearTop, let model, model.olderBefore > 0, !model.loadingOlder else { return }
+        guard scrolled, nearTop, heldPage == nil, let model, model.olderBefore > 0, !model.loadingOlder else { return }
         Task {
-            let held = model.entries.count
-            await model.loadOlder()
-            guard model.entries.count != held else { return }  // (a failed page waits for the next scroll)
-            keepPlace.pending = true  // (before the next layout, which grows the list above)
+            // (A failed page waits for the next scroll.)
+            guard let page = await model.fetchOlder() else { return }
+            heldPage = page
+            putOlderIn()
         }
+    }
+
+    /// The older page goes in once the list is still. Put in while a flick still carried the
+    /// list, the place it kept was lost to the flick, and the screen jumped a page further back
+    /// (2026-11-11: from entry 377 to 259 when the page came within the flick).
+    private func putOlderIn() {
+        guard let page = heldPage, scrollPhase == .idle, let model else { return }
+        heldPage = nil
+        let held = model.entries.count
+        model.takeOlder(page)
+        if model.entries.count != held { keepPlace.pending = true }  // (before the next layout, which grows the list above)
+    }
+
+    /// The reader's finger (or its flick) is moving the list: nothing scrolls it for them then
+    /// (a word streaming in pulled it back to the end under the finger, so it never left it).
+    private var touching: Bool { Self.byHand(scrollPhase) }
+
+    /// A phase in which the reader moves the list (not the screen scrolling itself).
+    private static func byHand(_ phase: ScrollPhase) -> Bool {
+        phase == .interacting || phase == .decelerating || phase == .tracking
     }
 
     /// The list's height and where it's scrolled to, to make up for a page added above.
@@ -320,8 +399,8 @@ struct SessionScreen: View {
                 Text("\(copy.branch) → \(copy.into)").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted).lineLimit(1)
             }
             Spacer()
-            Button("Discard") { confirmCopy = "discard" }.buttonStyle(.glass).disabled(copy.busy)
-            Button("Land") { confirmCopy = "land" }.buttonStyle(.glassProminent).disabled(copy.busy)
+            Button("Discard") { if SwipeGuard.allowsTap() { confirmCopy = "discard" } }.buttonStyle(.glass).disabled(copy.busy)
+            Button("Land") { if SwipeGuard.allowsTap() { confirmCopy = "land" } }.buttonStyle(.glassProminent).disabled(copy.busy)
         }
         .font(.eden(size: 13, weight: .semibold))
         .padding(12)
@@ -350,7 +429,7 @@ struct SessionScreen: View {
         return cards.first { !answered.contains($0.id) }
     }
 
-    @ViewBuilder private var bottom: some View {
+    @ViewBuilder private func bottom(room: CGFloat) -> some View {
         if let card = pendingCard, replyingTo != card.id {
             AskCard(card: card,
                     onReply: card.macOnly ? nil : { replyingTo = card.id },
@@ -360,7 +439,7 @@ struct SessionScreen: View {
                 .padding(.bottom, -4)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
-            composer
+            composer(room: room)
         }
     }
 
@@ -369,9 +448,17 @@ struct SessionScreen: View {
         return card
     }
 
-    private var composer: some View {
+    private func composer(room: CGFloat) -> some View {
         let view = model?.view
         return VStack(spacing: 6) {
+            if let model, !model.view.background.isEmpty {
+                BackgroundJobsBar(session: id, mac: store.current.map(MacStore.key) ?? "", jobs: model.view.background,
+                                  stopping: model.stoppingJobs,
+                                  listMost: room / 4) { job in Task { await model.stopBackground(job) } }
+                    .equatable()
+                    .padding(.horizontal, 12)
+                    .transition(.opacity)
+            }
             if let card = replyCard {
                 Button { replyingTo = nil } label: {
                     HStack(spacing: 6) {
@@ -413,9 +500,10 @@ struct SessionScreen: View {
                 dictating: dictation.listening,
                 talking: speaker.speaking == "last",
                 attachments: pictures.count,
-                onSend: { submit(steer: false) },
-                onSteer: { submit(steer: true) },
-                onStop: { Task { await model?.stop() } },
+                // (A swipe across the bar, to open the drawer, presses none of them: SwipeGuard.)
+                onSend: { if SwipeGuard.allowsTap() { submit(steer: false) } },
+                onSteer: { if SwipeGuard.allowsTap() { submit(steer: true) } },
+                onStop: { if SwipeGuard.allowsTap() { Task { await model?.stop() } } },
                 onDictate: { Task { await dictation.toggle() } },
                 onTalk: {
                     if let last = model?.entries.last(where: { $0.role == .assistant }) { speaker.toggle(last.text, id: "last") }
@@ -447,6 +535,7 @@ struct SessionScreen: View {
             }
             return
         }
+        following = true
         Task {
             let sent = await model?.send(message, steer: steer, pictures: attached) ?? false
             if !sent { draft.text = message; pictures = attached }
@@ -524,7 +613,7 @@ struct TranscriptRow: View {
                 }
         case .artifact(let entry):
             if let art = entry.artifact {
-                ArtifactCard(artifact: art) { store.openArtifact(art, session: session) }
+                ArtifactCard(artifact: art) { if SwipeGuard.allowsTap() { store.openArtifact(art, session: session) } }
                     .frame(maxWidth: 440, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -556,14 +645,35 @@ struct LiveReply: View {
 }
 
 /// Keeps the newest in sight while words stream in (outside the lazy list, so it hears every
-/// word wherever the list is).
+/// word wherever the list is), while the reader is at the newest.
 private struct LiveFollower: View {
     let model: SessionModel
     let proxy: ScrollViewProxy
+    let following: Bool
 
     var body: some View {
         Color.clear
-            .onChange(of: model.live) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.live) { _, _ in
+                if following { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+    }
+}
+
+/// "↓": back to the newest, once the reader has scrolled up away from it.
+struct ToNewest: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.eden(size: 15, weight: .semibold))
+                .foregroundStyle(EdenTheme.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .gGlass(Circle(), interactive: true)
+        .accessibilityLabel("Go to the newest")
     }
 }
 

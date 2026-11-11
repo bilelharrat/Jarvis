@@ -58,7 +58,7 @@ struct SessionDrawer: View {
             if let project = store.search.project {
                 SearchProjectChip(project: project, search: store.search)
             }
-            Button { store.startNew() } label: {
+            Button { if SwipeGuard.allowsTap() { store.startNew() } } label: {
                 HStack(spacing: 12) {
                     PencilGlyph()
                         .stroke(EdenTheme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
@@ -111,7 +111,7 @@ struct SessionDrawer: View {
         ForEach(Array(groups.enumerated()), id: \.element.title) { index, group in
             Text(group.title)
                 .font(.eden(size: 13, weight: .semibold))
-                .foregroundStyle(EdenTheme.chevron)
+                .foregroundStyle(EdenTheme.muted)
                 .padding(EdgeInsets(top: index == 0 ? 10 : 14, leading: 12, bottom: 4, trailing: 12))
                 .accessibilityAddTraits(.isHeader)
             ForEach(group.sessions) { session in
@@ -132,7 +132,7 @@ struct SessionDrawer: View {
     private var exterminator: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Exterminator Mode")
-                .font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.chevron)
+                .font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.muted)
                 .padding(EdgeInsets(top: 14, leading: 12, bottom: 4, trailing: 12))
                 .accessibilityAddTraits(.isHeader)
             ForEach(store.home.exterminator) { run in
@@ -162,7 +162,7 @@ struct SessionDrawer: View {
     }
 
     private func shortcut(_ title: String, symbol: String, count: Int, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { if SwipeGuard.allowsTap() { action() } } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.eden(size: 14, weight: .medium)).foregroundStyle(EdenTheme.muted).frame(width: 20)
                 Text(title).font(.eden(size: 15)).foregroundStyle(EdenTheme.ink)
@@ -211,7 +211,7 @@ struct SessionDrawer: View {
                 .contentShape(.rect)
             }
             .accessibilityLabel("\(store.current?.macLabel ?? "Your Mac"), \(connection.text). Switch Mac")
-            Button { store.show(.settings) } label: {
+            Button { if SwipeGuard.allowsTap() { store.show(.settings) } } label: {
                 GearGlyph()
                     .stroke(EdenTheme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .frame(width: 18, height: 18)
@@ -229,8 +229,8 @@ struct SessionDrawer: View {
     private var connection: (text: String, ink: Color) {
         if store.switchedOff { return ("Turned off on the Mac", EdenTheme.needsInk) }
         if store.problem != nil { return ("Can’t reach it", EdenTheme.needsInk) }
-        if !store.loaded { return ("Connecting…", EdenTheme.chevron) }
-        return ("Connected", EdenTheme.chevron)
+        if !store.loaded { return ("Connecting…", EdenTheme.muted) }
+        return ("Connected", EdenTheme.muted)
     }
 
     // MARK: - The glass
@@ -266,7 +266,8 @@ struct DrawerRow: View {
 
     var body: some View {
         let _ = BodyCount.tick("DrawerRow")
-        Button(action: action) {
+        // (A swipe that shuts the drawer from this row isn't a tap on it: SwipeGuard.)
+        Button { if SwipeGuard.allowsTap() { action() } } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink).lineLimit(1)

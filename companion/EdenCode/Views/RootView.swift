@@ -94,6 +94,58 @@ extension EnvironmentValues {
     }
 }
 
+/// A swipe across the screen is never also a tap on what it started on. SwiftUI's buttons act
+/// on any touch that ends inside them, and the drawer's swipe runs beside them (simultaneous,
+/// so the lists still scroll): swiping the drawer shut from a row opened that row's session
+/// too (2026-11-11), and one that started on a card's Allow would have allowed it. A mostly
+/// sideways move says so here; the buttons a swipe can start on ask before they act.
+@MainActor
+enum SwipeGuard {
+    /// A finger is moving sideways across the screen now.
+    private(set) static var swiping = false
+    /// When the last sideways swipe lifted: its own touch-up comes just after (or before) it.
+    private static var lifted = Date.distantPast
+    /// When the finger last moved in a swipe.
+    private static var lastMove = Date.distantPast
+    static let settle: TimeInterval = 0.3
+    /// A swipe that hasn't moved for this long is over, whether or not its end came. A drag's
+    /// end never comes when the system takes its touch (the home bar's swipe between apps,
+    /// Control Center, a call): left "under way", it kept Send, Steer, Stop, Allow and every
+    /// row in the drawer from doing anything until another swipe ended (review, 2026-11-11).
+    static let stale: TimeInterval = 1.0
+
+    /// The finger moves mostly sideways (more than twice as far across as up or down).
+    static func isSideways(_ translation: CGSize) -> Bool {
+        abs(translation.width) > abs(translation.height) * 2
+    }
+
+    /// The finger moved in a swipe (each move, so one still going is never taken as over).
+    static func moved(now: Date = Date()) {
+        swiping = true
+        lastMove = now
+    }
+
+    /// The touch that moved sideways lifted (nothing to do for one that didn't).
+    static func ended(now: Date = Date()) {
+        guard swiping else { return }
+        swiping = false
+        lifted = now
+    }
+
+    /// A tap now is a tap: no sideways swipe is under way or just lifted.
+    static func allowsTap(now: Date = Date()) -> Bool {
+        if swiping && now.timeIntervalSince(lastMove) > stale { ended(now: lastMove) }
+        return !swiping && now.timeIntervalSince(lifted) > settle
+    }
+
+    /// For tests: as at launch.
+    static func reset() {
+        swiping = false
+        lifted = .distantPast
+        lastMove = .distantPast
+    }
+}
+
 /// The screen's content (not its wallpaper) moving aside for the drawer. It reads the drawer's
 /// progress itself, so a finger's drag re-runs only this, never the screen it moves (the
 /// transcript, the header, the input bar).
@@ -230,9 +282,13 @@ struct GHome: View {
         DragGesture(minimumDistance: 8)
             .onChanged {
                 if drag == 0 { Keyboard.dismiss() }  // (as the finger starts pulling it open)
+                SwipeGuard.moved()
                 drag = max(0, min(Self.drawerWidth, $0.translation.width))
             }
-            .onEnded { settle($0) }
+            .onEnded {
+                SwipeGuard.ended()
+                settle($0)
+            }
     }
 
     /// The whole screen's swipe: follows the finger, and on release the speed decides (a flick
@@ -240,12 +296,16 @@ struct GHome: View {
     private var pan: some Gesture {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
+                // Any sideways swipe, for the drawer or not, isn't a tap on what it began on.
+                // (Each move once it is one, so a long swipe never goes stale under the finger.)
+                let sideways = SwipeGuard.isSideways(value.translation)
+                if sideways || SwipeGuard.swiping { SwipeGuard.moved() }
                 if axis == nil {
-                    let dx = value.translation.width, dy = value.translation.height
+                    let dx = value.translation.width
                     // Right opens, left shuts; the other way, or anything steeper than about
                     // 27 degrees, isn't for the drawer. (No pull while a pushed page is open.)
                     let wanted = store.drawerOpen ? dx < 0 : (dx > 0 && store.path.isEmpty && store.panel == nil)
-                    axis = wanted && abs(dx) > abs(dy) * 2 ? .horizontal : .vertical
+                    axis = wanted && sideways ? .horizontal : .vertical
                     if axis == .horizontal && !store.drawerOpen { Keyboard.dismiss() }
                 }
                 guard axis == .horizontal else { return }
@@ -254,6 +314,7 @@ struct GHome: View {
             }
             .onEnded { value in
                 defer { axis = nil }
+                SwipeGuard.ended()
                 guard axis == .horizontal else { return }
                 settle(value)
             }

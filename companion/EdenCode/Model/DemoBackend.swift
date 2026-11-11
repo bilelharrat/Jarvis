@@ -22,9 +22,12 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     private var answered: Set<String> = []
     /// What the owner typed into each demo session, with the demo's reply.
     private var sent: [Int: [PhoneEntry]] = [:]
-    /// When this demo started: the sample sessions' times count back from it, so the home view
-    /// stays the same from one poll to the next, as a Mac's does while nothing happens.
-    private var started = Date()
+    /// Background jobs stopped in the demo (they leave the line above the input bar).
+    private var stoppedJobs: Set<String> = []
+    /// When this demo began: its sessions' times count back from then, so the home view it
+    /// answers stays the same from one poll to the next until something in it changes, as a
+    /// Mac's does (counted from each poll, the demo redrew the session screen every 5 s).
+    private var origin = Date()
 
     /// Back to the sample state (each "Try a demo" starts fresh).
     func reset() {
@@ -32,16 +35,30 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             kept = ["h3"]
             answered = []
             sent = [:]
-            started = Date()
+            stoppedJobs = []
+            origin = Date()
         }
     }
 
-    private var version: String { lock.withLock { "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)" } }
+    private var version: String {
+        lock.withLock { "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)-\(stoppedJobs.count)" }
+    }
+
+    /// The demo's background jobs, oldest first as a Mac sends them: GChat's session runs four
+    /// (they fold into one line), "VoiceOver labels" two (they sit on the line).
+    static let jobs: [Int: [PhoneView.Job]] = [
+        5: [PhoneView.Job(id: "b1", name: "npm test -- --watch", kind: "local_bash", last: "Bash"),
+            PhoneView.Job(id: "b2", name: "Simulator: iPhone 17 Pro", kind: "local_bash", last: "Read"),
+            PhoneView.Job(id: "b3", name: "Review the share flow", kind: "local_agent", last: "Grep"),
+            PhoneView.Job(id: "b4", name: "tail -f server.log", kind: "local_bash")],
+        7: [PhoneView.Job(id: "b5", name: "VoiceOver audit", kind: "local_agent", last: "Read"),
+            PhoneView.Job(id: "b6", name: "xcodebuild test", kind: "local_bash", last: "Bash")],
+    ]
 
     /// The G mockups' sessions (GDrawer.dc.html): one waits on the owner, two work, the rest
     /// are done today, yesterday and earlier.
     var homeNow: PhoneHome {
-        let now = lock.withLock { started }
+        let now = lock.withLock { origin }
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? ago(1440)
         let done = lock.withLock { answered }
@@ -140,6 +157,14 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             v.entries = Self.veryLong
             v.next = v.entries.last?.i ?? 0
             v.v = version
+            if EdenDebug.stream {
+                // -EDENCODEStream YES: it works on, writing a reply a few words at a time.
+                let words = streamed
+                v.status = .working
+                v.doing = "Writing"
+                v.live = Self.streamWords.prefix(words).joined(separator: " ")
+                v.v = version + "-\(words)"
+            }
             return v
         }
         #endif
@@ -171,6 +196,8 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         }
         v.cards = homeNow.attention.filter { $0.taskID == id }
         v.entries += lock.withLock { sent[id] ?? [] }
+        let stopped = lock.withLock { stoppedJobs }
+        v.background = (Self.jobs[id] ?? []).filter { !stopped.contains($0.id) }
         v.next = v.entries.last?.i ?? 0
         v.v = version
         return v
@@ -196,6 +223,11 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     }()
 
     #if DEBUG
+    /// -EDENCODEStream: when the stream began, and its words (12 a second, 600 at most).
+    private let streamStart = Date()
+    static let streamWords = (1...600).map { "word\($0)" }
+    private var streamed: Int { min(Self.streamWords.count, Int(Date().timeIntervalSince(streamStart) * 12)) }
+
     /// 640 entries of every kind and length, numbered in their words, for reading back.
     static let veryLong: [PhoneEntry] = {
         var out: [PhoneEntry] = []
@@ -247,8 +279,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     func home() async throws -> PhoneHome { homeNow }
     func options() async throws -> PhoneOptions { optionsNow }
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView {
-        // A long poll that already has this version waits, as a Mac would (no busy loop).
-        if v == version { try await Task.sleep(for: .seconds(max(1, min(wait, 25)))) }
+        try await waitForChange(id, from: v, wait: wait)
         var view = view(id)
         if after > 0 { view.entries = view.entries.filter { $0.i > after } }
         return view
@@ -258,13 +289,47 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         guard tail > 0, before > 0 || after == 0 else {
             return try await session(id: id, after: after, seen: seen, v: v, wait: wait)
         }
-        if before == 0, v == version { try await Task.sleep(for: .seconds(max(1, min(wait, 25)))) }
+        if before == 0 { try await waitForChange(id, from: v, wait: wait) }
+        #if DEBUG
+        if before > 0 || v.isEmpty, EdenDebug.pageDelay > 0 { try await Task.sleep(for: .milliseconds(EdenDebug.pageDelay)) }
+        #endif
         var view = view(id)
         let found = before > 0 ? view.entries.filter { $0.i < before } : view.entries
         view.entries = Array(found.suffix(tail))
         view.before = found.count > tail ? view.entries.first?.i ?? 0 : 0
         return view
     }
+
+    /// A long poll that already has what the session shows waits, as a Mac would, until that
+    /// changes (a message sent, a card answered, a job stopped, the next streamed words) or its
+    /// wait is up. It used to sleep the whole wait: in the demo a message sent showed up to
+    /// 25 s later, a stopped job stayed as long.
+    private func waitForChange(_ id: Int, from v: String, wait: Int) async throws {
+        guard wait > 0, v == shown(id) else { return }
+        let end = Date().addingTimeInterval(Double(min(wait, 25)))
+        while Date() < end {
+            try await Task.sleep(for: .milliseconds(250))
+            if shown(id) != v { return }
+        }
+    }
+
+    /// The v of what the session shows now (its view's).
+    private func shown(_ id: Int) -> String {
+        #if DEBUG
+        if streams(id) { return version + "-\(streamed)" }
+        #endif
+        return version
+    }
+
+    /// The session streams a reply now (-EDENCODEStream, the long session only).
+    private func streams(_ id: Int) -> Bool {
+        #if DEBUG
+        return EdenDebug.stream && id == 99
+        #else
+        return false
+        #endif
+    }
+
     func send(id: Int, text: String) async throws -> PhoneOK {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return PhoneOK(ok: true) }
@@ -281,7 +346,17 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
 
     /// What the demo answers a message with: it says plainly that nothing ran.
     static let demoReply = "This is the demo, so nothing ran. Paired with your Mac, Eden Code would start on this there and show its progress here."
-    func steer(id: Int, text: String) async throws -> PhoneOK { PhoneOK(ok: true, steered: true) }
+    /// Steered: the words go into the running step (they show in the transcript, as a Mac's do).
+    func steer(id: Int, text: String) async throws -> PhoneOK {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return PhoneOK(ok: true) }
+        lock.withLock {
+            var list = sent[id] ?? []
+            list.append(PhoneEntry(i: 100 + list.count * 2, role: .user, text: trimmed))
+            sent[id] = list
+        }
+        return PhoneOK(ok: true, steered: true)
+    }
     func stop(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
     func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK {
         lock.withLock { _ = answered.insert(card) }
@@ -335,6 +410,10 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
                 "aid": fields["aid"] ?? "demo", "version": 1, "versions": 1, "title": "Checkout mockup", "format": "html",
                 "content": "<!doctype html><html><body style='font:16px -apple-system;padding:24px'><h2>Checkout</h2><p>Your cart is saved for 30 minutes.</p><button style='padding:10px 18px;border-radius:10px;border:0;background:#0a84ff;color:#fff'>Pay</button></body></html>",
             ]])
+        case "bg_stop":
+            let job = fields["bg"]?.stringValue ?? ""
+            lock.withLock { _ = stoppedJobs.insert(job) }
+            return CodeActionResult(["ok": true])
         case "commit_message":
             return CodeActionResult(["ok": true, "code_git_message": ["text": "Checkout: keep the cart when the session renews"]])
         default:

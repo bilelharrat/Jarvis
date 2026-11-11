@@ -29,5 +29,9 @@ enum EdenDebug {
     static var search: String? { defaults.string(forKey: "EDENCODESearch") }
     /// -EDENCODESearchProject <name>: the search kept to one project.
     static var searchProject: String? { defaults.string(forKey: "EDENCODESearchProject") }
+    /// -EDENCODEStream YES: the long session (session:99) works on, streaming a reply.
+    static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
+    /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
+    static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
 }
 #endif

@@ -136,7 +136,7 @@ struct NewSessionScreen: View {
                 .accessibilityAddTraits(.isHeader)
             Text(whereLine)
                 .font(.eden(size: 15))
-                .foregroundStyle(EdenTheme.chevron)
+                .foregroundStyle(EdenTheme.muted)
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 30)
@@ -206,7 +206,7 @@ struct NewSessionScreen: View {
                     Button { draft.text = starter.prompt } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(starter.title).font(.eden(size: 14, weight: .semibold)).foregroundStyle(EdenTheme.ink)
-                            Text(starter.subtitle).font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
+                            Text(starter.subtitle).font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)

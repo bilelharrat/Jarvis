@@ -90,6 +90,12 @@ final class SessionModel {
         kept.v = ""
         kept.live = ""
         if kept != view { view = kept }
+        // A job that ended is no longer stopping.
+        if !stoppingJobs.isEmpty {
+            let running = Set(kept.background.map(\.id))
+            let still = stoppingJobs.intersection(running)
+            if still != stoppingJobs { stoppingJobs = still }
+        }
         if touched {
             if !inOrder { list.sort { $0.i < $1.i } }
             set(list, reindex: !inOrder)
@@ -151,17 +157,24 @@ final class SessionModel {
 
     /// The page older than the first entry held (the owner read back to the top).
     func loadOlder() async {
-        guard olderBefore > 0, !loadingOlder else { return }
+        if let page = await fetchOlder() { takeOlder(page) }
+    }
+
+    /// Asks the Mac for the page older than the first entry held, without putting it in yet
+    /// (the screen puts it in once the list is still: takeOlder). nil when there's none, or
+    /// it didn't come (reaching the top again asks again).
+    func fetchOlder() async -> PhoneView? {
+        guard olderBefore > 0, !loadingOlder else { return nil }
         loadingOlder = true
         defer { loadingOlder = false }
-        do {
-            let page = try await backend.session(id: id, after: cursor.next, seen: cursor.seen, v: cursor.v, wait: 0,
-                                                 tail: Self.page, before: olderBefore)
-            prepend(page.entries)
-            olderBefore = page.before ?? 0
-        } catch {
-            // (It stays; reaching the top again asks again.)
-        }
+        return try? await backend.session(id: id, after: cursor.next, seen: cursor.seen, v: cursor.v, wait: 0,
+                                          tail: Self.page, before: olderBefore)
+    }
+
+    /// Puts an older page in, before the entries held.
+    func takeOlder(_ page: PhoneView) {
+        prepend(page.entries)
+        olderBefore = page.before ?? 0
     }
 
     private func run() async {
@@ -215,16 +228,24 @@ final class SessionModel {
         guard !text.isEmpty || !pictures.isEmpty else { return false }
         sending = true
         defer { sending = false }
+        let busy = working
         do {
             let ok: PhoneOK
+            let steering = steer && busy && pictures.isEmpty
             if !pictures.isEmpty {
                 ok = try await backend.send(id: id, text: text, pictures: pictures)
-            } else if steer && working {
+            } else if steering {
                 ok = try await backend.steer(id: id, text: text)
             } else {
                 ok = try await backend.send(id: id, text: text)
             }
-            if !ok.ok { problem = "Your Mac didn’t take that. Too many messages may be waiting." }
+            if !ok.ok {
+                problem = "Your Mac didn’t take that. Too many messages may be waiting."
+            } else if busy {
+                // Sent while it works, the message waits on the Mac (it shows in the transcript
+                // only once the session takes it up): say where it went, for a moment.
+                note(Self.sentNote(steered: steering && ok.steered))
+            }
             return ok.ok
         } catch {
             problem = EdenCodeProblem.describe(error)
@@ -235,6 +256,52 @@ final class SessionModel {
     func stop() async {
         _ = try? await backend.stop(id: id)
     }
+
+    /// Where a message sent while the session works went: into the running step, or the queue.
+    nonisolated static func sentNote(steered: Bool) -> String {
+        steered ? "Steered into the running step." : "Queued: it goes in when the session finishes this step."
+    }
+
+    /// Says something above the input bar for a few seconds (a newer note keeps its own time).
+    @ObservationIgnored private var noted = 0
+    func note(_ text: String, for seconds: Double = 6) {
+        noted += 1
+        let mine = noted
+        said = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, self.noted == mine, self.said == text else { return }
+            self.said = nil
+        }
+    }
+
+    /// Background jobs asked to stop that the Mac still lists (their Stop says "Stopping…").
+    private(set) var stoppingJobs: Set<String> = []
+
+    /// Stops one background job, as the Mac window's Stop does (task_bg_stop, through the
+    /// companion's code action; there is no "stop all"). Its row says so until the Mac's list
+    /// drops it; one that's still there after a while can be stopped again.
+    func stopBackground(_ job: PhoneView.Job) async {
+        guard !stoppingJobs.contains(job.id) else { return }
+        stoppingJobs.insert(job.id)
+        do {
+            let result = try await backend.action("bg_stop", session: id, ["bg": .string(job.id)], timeout: 15)
+            if !result.ok {
+                stoppingJobs.remove(job.id)
+                problem = result.said.isEmpty ? "Your Mac didn’t stop “\(job.name)”." : result.said
+                return
+            }
+        } catch {
+            stoppingJobs.remove(job.id)
+            problem = EdenCodeProblem.describe(error)
+            return
+        }
+        try? await Task.sleep(for: .seconds(Self.stopPatience))
+        stoppingJobs.remove(job.id)
+    }
+
+    /// How long a job asked to stop says "Stopping…" before its Stop comes back.
+    static var stopPatience: Double = 12
 
     func setMode(_ mode: String) async {
         if CodeModes.beyondPhone.contains(where: { $0.id == mode }) {

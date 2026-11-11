@@ -136,27 +136,40 @@ struct AskCard: View {
         if onReply != nil || skip || (!standing.isEmpty && !card.macOnly) {
             HStack(spacing: 22) {
                 if skip {
-                    Button(Self.noLabel(card)) { answer(card.noChoice) }
+                    Button { answer(card.noChoice) } label: { link(Self.noLabel(card)) }
                 }
                 if let onReply {
-                    Button("Reply instead", action: onReply)
+                    Button { if SwipeGuard.allowsTap() { onReply() } } label: { link("Reply instead") }
                 }
                 if !standing.isEmpty && !card.macOnly {
-                    Menu("Always…") {
+                    Menu {
                         ForEach(standing) { choice in
                             Button(choice.label) { answer(choice) }
                         }
+                    } label: {
+                        link("Always…")
                     }
                 }
             }
-            .font(.eden(size: 15))
-            .foregroundStyle(EdenTheme.accent)
+            .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
+            .padding(.vertical, -8)
             .disabled(working)
         }
     }
 
+    /// A link's words in a 44 pt target (they were their words' height, about 20 pt).
+    private func link(_ words: String) -> some View {
+        Text(words)
+            .font(.eden(size: 15))
+            .foregroundStyle(working ? EdenTheme.muted : EdenTheme.accent)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+    }
+
     private func answer(_ choice: ApprovalChoice) {
+        // A swipe that started on Allow (to open the drawer) is no answer.
+        guard SwipeGuard.allowsTap() else { return }
         working = true
         problem = nil
         Task {
@@ -172,7 +185,9 @@ struct AskCard: View {
     }
 }
 
-/// Two buttons side by side, the second `ratio` times as wide (the mockups' 1 : 1.4).
+/// Two buttons side by side, the second `ratio` times as wide (the mockups' 1 : 1.4), as tall
+/// as the taller needs: at least 50 pt, more at the largest text sizes (a fixed 50 pt cut
+/// their words short: "Not n…", "Open pull…").
 struct TwoButtons<First: View, Second: View>: View {
     var ratio: CGFloat
     var spacing: CGFloat = 10
@@ -180,14 +195,44 @@ struct TwoButtons<First: View, Second: View>: View {
     @ViewBuilder var second: Second
 
     var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width - spacing
-            HStack(spacing: spacing) {
-                first.frame(width: width / (1 + ratio))
-                second.frame(width: width * ratio / (1 + ratio))
-            }
+        RatioRow(ratio: ratio, spacing: spacing, least: 50) {
+            first
+            second
         }
-        .frame(height: 50)
+    }
+}
+
+/// Lays out two views side by side, the second `ratio` times as wide as the first, both as
+/// tall as the taller one wants (never less than `least`).
+struct RatioRow: Layout {
+    var ratio: CGFloat
+    var spacing: CGFloat
+    var least: CGFloat
+
+    func widths(_ total: CGFloat) -> (CGFloat, CGFloat) {
+        let room = max(0, total - spacing)
+        return (room / (1 + ratio), room * ratio / (1 + ratio))
+    }
+
+    private func height(_ subviews: Subviews, _ width: CGFloat) -> CGFloat {
+        let (a, b) = widths(width)
+        let heights: [CGFloat] = zip(subviews, [a, b]).map { view, width in view.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        let tallest: CGFloat = heights.max() ?? 0
+        return max(least, tallest)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: height(subviews, width))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (a, b) = widths(bounds.width)
+        for (index, view) in subviews.prefix(2).enumerated() {
+            let x = index == 0 ? bounds.minX : bounds.minX + a + spacing
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: index == 0 ? a : b, height: bounds.height))
+        }
     }
 }
 
