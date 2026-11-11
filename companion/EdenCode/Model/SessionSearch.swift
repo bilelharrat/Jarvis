@@ -268,7 +268,8 @@ final class SessionSearch {
         self.again = again
     }
 
-    /// The Mac in use (or the demo), from the store when it changes: what was found goes.
+    /// The Mac in use (or the demo), from the store when it changes: what was found goes, and
+    /// the words typed are asked of the new one.
     func use(_ backend: (any CodeBackend)?) {
         use(searching: backend as? any CodeSearching, paired: backend != nil)
     }
@@ -278,6 +279,10 @@ final class SessionSearch {
         self.mac = mac
         self.paired = paired
         clear()
+        // A project is the last Mac's. The words stay and are asked of this one (2026-11-11:
+        // the search stopped at a Mac switch, showing the new Mac's titles as if they were it).
+        if project != nil { project = nil }
+        refresh()
     }
 
     /// Search: on the Mac when there's enough to look for, now (the keyboard's Search key).
@@ -291,14 +296,18 @@ final class SessionSearch {
         guard project != self.project || !text.isEmpty else { return }
         self.project = project
         answer = nil
-        if text.isEmpty { refresh() } else { text = "" }
+        text = ""
+        // Always: when only spaces were typed, the words searched for didn't change, so `text`
+        // going said nothing, and the drawer stayed on results with no project (2026-11-11).
+        refresh()
     }
 
     /// Back to the drawer's list: nothing typed, no project.
     func reset() {
         project = nil
         answer = nil
-        if text.isEmpty { refresh() } else { text = "" }
+        text = ""
+        refresh()
     }
 
     private func clear() {

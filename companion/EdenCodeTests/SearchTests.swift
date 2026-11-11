@@ -255,6 +255,25 @@ final class SearchTests: XCTestCase {
         XCTAssertFalse(search.active)
     }
 
+    /// ✕ on the project after only spaces were typed: the drawer's own list again. (The words
+    /// searched for were empty before and after, so the search stayed "active": the drawer kept
+    /// showing every session as results, without its Inbox, Queue, Mac and Settings.)
+    func testLettingTheProjectGoAfterOnlySpacesEndsTheSearch() {
+        let search = make(FakeMac())
+        search.choose(project: "askeden")
+        search.text = "  "
+        XCTAssertTrue(search.active)
+        search.choose(project: nil)  // ✕
+        XCTAssertNil(search.project)
+        XCTAssertEqual(search.text, "")
+        XCTAssertFalse(search.active)
+        search.choose(project: "askeden")
+        search.text = " "
+        search.reset()
+        XCTAssertNil(search.project)
+        XCTAssertFalse(search.active)
+    }
+
     func testResultsGroupAsTheDesktopPaletteDoes() {
         var results = SearchResults(sessions: [.init(id: 1, title: "a", project: "p")],
                                     files: [.init(project: "p", path: "a.swift")],
@@ -277,5 +296,29 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(results.files.contains { $0.path == "src/checkout/session.ts" })
         store.startDemo()  // the Mac in use changes: what was found goes
         XCTAssertNil(store.search.answer)
+    }
+
+    /// Another Mac in use while words are typed (its menu sits under the results once the
+    /// keyboard goes): the words are asked of the new Mac, and a project, the last Mac's, goes.
+    /// (Before, the search stopped there: the new Mac's titles showed, with nothing saying so.)
+    func testWordsTypedAreAskedOfTheNextMac() async throws {
+        let first = FakeMac(), next = FakeMac()
+        let search = make(first)
+        search.choose(project: "askeden")
+        search.text = "share"
+        try await until({ search.answer != nil && !search.searching }, "the first Mac answered")
+        search.use(searching: next)
+        XCTAssertNil(search.answer)  // the last Mac's answer goes
+        XCTAssertNil(search.project)
+        XCTAssertTrue(search.active)  // the words are still there
+        XCTAssertTrue(search.searching)
+        try await until({ search.answer != nil && !search.searching }, "the next Mac answered")
+        XCTAssertEqual(next.asked, ["share"])
+        XCTAssertEqual(first.asked, ["share|askeden"])
+        search.text = ""
+        search.use(searching: first)  // nothing typed: nothing asked
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(first.asked, ["share|askeden"])
+        XCTAssertFalse(search.active)
     }
 }
