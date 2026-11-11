@@ -27,7 +27,7 @@ struct HomeScreen: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .all)
             .background { EdenBackground() }
-            .background { SystemBackSwipe { [weak store] in store?.path.count == 1 } }
+            .background { SystemBackSwipe(depth: store.path.count) { [weak store] in store?.path.count == 1 } }
             .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -516,12 +516,16 @@ struct BackToSessions: View {
 /// turns the swipe off: 2026-11-11, it did nothing). Only while `allowed` says (a session on
 /// top: the Changes page has its own swipe, ChangesScreen).
 struct SystemBackSwipe: UIViewControllerRepresentable {
+    /// How deep the stack is: each push or pop takes the swipe again (a push can hand it back
+    /// to the navigation controller's own delegate, which refuses it with the bar hidden).
+    var depth: Int
     var allowed: () -> Bool
 
     func makeUIViewController(context: Context) -> Probe { Probe() }
 
     func updateUIViewController(_ probe: Probe, context: Context) {
         probe.allowed = allowed
+        DispatchQueue.main.async { probe.take() }
     }
 
     final class Probe: UIViewController, UIGestureRecognizerDelegate {
@@ -543,7 +547,7 @@ struct SystemBackSwipe: UIViewControllerRepresentable {
             take()
         }
 
-        private func take() {
+        func take() {
             guard let pop = navigationController?.interactivePopGestureRecognizer else { return }
             if pop.delegate !== self { pop.delegate = self }
             pop.isEnabled = true
