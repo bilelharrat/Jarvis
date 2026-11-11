@@ -264,7 +264,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             PhoneChanges.Hunk(id: id, n: n, newStart: new, oldStart: old, header: header,
                               lines: PhoneChanges.Line.number(raw, oldStart: old, newStart: new), kept: kept.contains(id), place: place)
         }
-        let files: [(path: String, status: String, hunks: [PhoneChanges.Hunk])] = [
+        var files: [(path: String, status: String, hunks: [PhoneChanges.Hunk])] = [
             ("web/chat/share.js", "M", [
                 hunk("h1", 1, old: 39, new: 39, "async function share(chat)", "share", Self.shareOne),
                 hunk("h2", 2, old: 60, new: 61, "function shareFailed(err)", "shareFailed", Self.shareTwo),
@@ -274,6 +274,14 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             ("web/chat/upload.js", "M", [hunk("h5", 5, old: 18, new: 18, "export function upload(image)", "upload", Self.upload)]),
             ("web/chat/tests/share.test.js", "A", [hunk("h6", 6, old: 0, new: 1, "", "", Self.test)]),
         ]
+        #if DEBUG
+        if EdenDebug.bigDiff {
+            files.append(("web/chat/generated.js", "M", (0..<40).map { k in
+                hunk("g\(k + 1)", 7 + k, old: 1 + k * 150, new: 1 + k * 150, "export function block\(k + 1)()", "block\(k + 1)",
+                     (1...100).map { ["+", "  rows.push({ block: \(k + 1), line: \($0), text: 'generated line \($0) of block \(k + 1)' });"] })
+            }))
+        }
+        #endif
         return PhoneChanges(id: 5, view: "turn", files: files.compactMap { file in
             let left = file.hunks.filter { !gone.contains($0.id) }
             guard !left.isEmpty else { return nil }

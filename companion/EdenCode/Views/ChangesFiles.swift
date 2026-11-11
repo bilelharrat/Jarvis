@@ -176,6 +176,7 @@ struct FileRow: View, Equatable {
     }
 
     var body: some View {
+        let _ = BodyCount.tick("FileRow")
         let state = FileState(file, comments: comments)
         let big = typeSize.isAccessibilitySize
         Button { if SwipeGuard.allowsTap() { open() } } label: {
@@ -425,6 +426,7 @@ struct CommitSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        let _ = BodyCount.tick("CommitSheet")
         let changes = model.changes
         let unkept = model.unkept.count
         VStack(alignment: .leading, spacing: 12) {
@@ -499,7 +501,8 @@ struct CommitMessageField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("Commit message", text: $draft.text, axis: .vertical)
+        let _ = BodyCount.tick("CommitMessageField")
+        return TextField("Commit message", text: $draft.text, axis: .vertical)
             .lineLimit(3...8)
             .focused($focused)
             .padding(12)

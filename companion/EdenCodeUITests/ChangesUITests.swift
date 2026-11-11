@@ -154,6 +154,25 @@ final class ChangesUITests: EdenUITestCase {
         XCTAssertTrue(element("Opened a draft pull request.").waitForExistence(timeout: 5))
     }
 
+    /// A big file (-EDENCODEBigDiff: 4,000 lines in 40 changes) reads to its end: its rows
+    /// come lazily, a page at a time, as it's read down.
+    func testABigFileReadsToItsEnd() throws {
+        launch("changes:5", ["-EDENCODEBigDiff", "YES"])
+        XCTAssertTrue(row("generated.js").waitForExistence(timeout: 10))
+        row("generated.js").tap()
+        XCTAssertTrue(element("export function block1(), line 1").waitForExistence(timeout: 5))
+        let last = element("export function block40(), line 5851")
+        var swipes = 0
+        let start = Date()
+        while !last.exists && swipes < 80 {
+            app.swipeUp(velocity: .fast)
+            swipes += 1
+        }
+        XCTAssertTrue(last.exists, "the 40th change never came after \(swipes) swipes")
+        print(String(format: "EDENSPEED big-file swipes=%d in %.1f s", swipes, Date().timeIntervalSince(start)))
+        shot("changes-6-big-file-end")
+    }
+
     /// A fold opens: the unchanged lines between two changes, from the Mac.
     func testAFoldOpensTheUnchangedLines() throws {
         launch("changes:5")

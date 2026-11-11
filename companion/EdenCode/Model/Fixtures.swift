@@ -33,5 +33,8 @@ enum EdenDebug {
     static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
     /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
     static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
+    /// -EDENCODEBigDiff YES: the demo's changes add a 4,000-line file of 40 changes (a big
+    /// diff, read on the phone: lazy rows, a page at a time).
+    static var bigDiff: Bool { defaults.bool(forKey: "EDENCODEBigDiff") }
 }
 #endif

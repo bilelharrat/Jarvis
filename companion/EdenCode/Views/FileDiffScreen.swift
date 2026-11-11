@@ -96,9 +96,8 @@ struct FileDiffScreen: View {
                     FilePage(file: model.shown(file),
                              comments: model.comments(on: file.path),
                              opened: model.opened[file.path] ?? [:],
-                             opening: Set(model.openingStarts(file.path)),
-                             busy: model.busy,
                              bottom: bottomBar + 12,
+                             model: model,
                              actions: actions)
                         .equatable()
                         .frame(width: page)
@@ -108,7 +107,9 @@ struct FileDiffScreen: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-        .scrollPosition(id: $current, anchor: .leading)
+        // (Centred: the page in the middle is the one shown, never a neighbour's edge peeking
+        // in; with equal margins a centred page sits 14 pt from each side, as the mockup has.)
+        .scrollPosition(id: $current, anchor: .center)
         .contentMargins(.horizontal, 14, for: .scrollContent)
         .scrollIndicators(.hidden)
     }
@@ -250,9 +251,8 @@ struct FilePage: View, Equatable {
     var file: PhoneChanges.File
     var comments: [SentComment]
     var opened: [Int: [String]]
-    var opening: Set<Int>
-    var busy: Bool
     var bottom: CGFloat
+    var model: ChangesModel
     var actions: Actions
     /// Rows made so far: a long file's come in pages as it's read down.
     @State private var shown = FilePage.page
@@ -260,11 +260,11 @@ struct FilePage: View, Equatable {
     static let page = 400
 
     static func == (a: FilePage, b: FilePage) -> Bool {
-        a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.opening == b.opening
-            && a.busy == b.busy && a.bottom == b.bottom
+        a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.bottom == b.bottom
     }
 
     var body: some View {
+        let _ = BodyCount.tick("FilePage")
         let rows = DiffRows.rows(file, comments: comments, opened: opened)
         let numbers = DiffNumberColumn(file: file, opened: opened)
         ScrollView(.vertical) {
@@ -278,9 +278,7 @@ struct FilePage: View, Equatable {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 ForEach(rows.prefix(shown)) { row in
-                    DiffRowView(row: row, path: file.path, width: numbers.width, busy: busy,
-                                opening: { if case .fold(let start, _) = row { opening.contains(start) } else { false } }(),
-                                actions: actions)
+                    DiffRowView(row: row, path: file.path, width: numbers.width, model: model, actions: actions)
                         .equatable()
                 }
                 if rows.count > shown {
@@ -298,7 +296,7 @@ struct FilePage: View, Equatable {
             .padding(.bottom, bottom)
         }
         .scrollIndicators(.hidden)
-        .task(id: file.path) {
+        .task(id: "\(file.path):\(file.omitted && file.hunks.isEmpty)") {
             if file.omitted && file.hunks.isEmpty { await actions.whole(file) }
         }
     }
@@ -359,16 +357,18 @@ struct DiffRowView: View, Equatable {
     var row: DiffRow
     var path: String
     var width: CGFloat
-    var busy: Bool
-    var opening: Bool
+    /// Read only by the rows that show it (Keep and Undo: busy; a fold: opening), so a Keep's
+    /// busy moment draws those again, never every line on the screen.
+    var model: ChangesModel
     var actions: FilePage.Actions
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: DiffRowView, b: DiffRowView) -> Bool {
-        a.row == b.row && a.width == b.width && a.busy == b.busy && a.opening == b.opening && a.path == b.path
+        a.row == b.row && a.width == b.width && a.path == b.path
     }
 
     var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
         switch row {
         case .note(_, let text):
             Text(text).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
@@ -439,7 +439,7 @@ struct DiffRowView: View, Equatable {
             }
             }
             .buttonStyle(PressScale(scale: 0.96))
-            .disabled(busy)
+            .disabled(model.busy)
             .padding(.top, 4)
             .padding(.horizontal, 10)
             .padding(.bottom, 5)
@@ -455,13 +455,14 @@ struct DiffRowView: View, Equatable {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .disabled(busy)
+            .disabled(model.busy)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Kept")
             .accessibilityHint("Tap to un-keep")
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("kept-\(hunk)")
         case .fold(let start, let count):
+            let opening = model.isOpening(path: path, start: start)
             Button { if SwipeGuard.allowsTap() && !opening { actions.open(path, start, count) } } label: {
                 HStack(spacing: 7) {
                     if opening {

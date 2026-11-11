@@ -214,12 +214,19 @@ final class ChangesModel {
     func load() async {
         guard let backend = store?.backend else { return }
         do {
-            async let found = backend.changes(id: id, view: view)
+            let asked = view
+            async let found = backend.changes(id: id, view: asked)
             async let receipts = try? backend.receipts(id: id)
             let changes = try await found
+            if changes.view != self.changes?.view || asked != view {
+                // Another view's files fetched alone and folds opened aren't this one's.
+                whole = [:]
+                opened = [:]
+            }
             set(changes)
             receipt = await receipts?.receipts.last
             problem = nil
+            await refreshWhole()
         } catch {
             problem = EdenCodeProblem.describe(error)
         }
@@ -227,8 +234,16 @@ final class ChangesModel {
 
     private func set(_ found: PhoneChanges) {
         changes = found
-        // A file fetched alone is fetched again once the view changed (its hunks may have).
+        // Only files the view still lists without their lines keep theirs.
         whole = whole.filter { path, _ in found.files.contains { $0.path == path && $0.omitted } }
+    }
+
+    /// The files fetched alone, again (a Keep or an Undo changed them).
+    private func refreshWhole() async {
+        guard let backend = store?.backend else { return }
+        for path in whole.keys {
+            if let found = try? await backend.changedFile(id: id, view: view, path: path) { whole[path] = found }
+        }
     }
 
     /// Keep (or un-keep) and Undo, on one change or several; Discard is Undo on every change
@@ -240,7 +255,9 @@ final class ChangesModel {
         do {
             let result = try await backend.hunk(id: id, hunks: hunks, action: action, view: view)
             if let found = result.changes { set(found) }
-            whole = [:]
+            // An undo moves the lines under it: the folds opened close again.
+            if action == "undo" { opened = [:] }
+            await refreshWhole()
             said = result.said.isEmpty ? nil : result.said
             let spoken = action == "undo" ? (result.said.isEmpty ? "Undone" : result.said) : action == "keep" ? "Kept" : "Not kept"
             UIAccessibility.post(notification: .announcement, argument: spoken)
@@ -303,10 +320,8 @@ final class ChangesModel {
         }
     }
 
-    /// The folds of this file being fetched now, by the line they start at.
-    func openingStarts(_ path: String) -> [Int] {
-        opening.compactMap { $0.hasPrefix(path + ":") ? Int($0.dropFirst(path.count + 1)) : nil }
-    }
+    /// This fold's lines are being fetched now.
+    func isOpening(path: String, start: Int) -> Bool { opening.contains("\(path):\(start)") }
 
     /// A commit message written for the session's changes (nothing is staged or committed).
     func writeMessage() async -> String? {
