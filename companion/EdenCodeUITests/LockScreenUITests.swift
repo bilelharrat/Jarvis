@@ -20,10 +20,13 @@ final class LockScreenUITests: EdenUITestCase {
         pause(1.5)
     }
 
-    /// Wakes the screen on the Lock Screen (no passcode in the simulator).
-    private func wake() {
+    /// Shows the Lock Screen with `words` on it: woken once if they aren't in sight yet (no
+    /// passcode in the simulator, so a second press would unlock it).
+    @discardableResult
+    private func lockScreen(showing words: String, timeout: TimeInterval = 15) -> Bool {
+        if onLockScreen(words).waitForExistence(timeout: 4) { return true }
         XCUIDevice.shared.press(.home)
-        pause(1.5)
+        return onLockScreen(words).waitForExistence(timeout: timeout)
     }
 
     private func unlock() {
@@ -41,8 +44,7 @@ final class LockScreenUITests: EdenUITestCase {
         launch("session:5", ["-EDENCODELiveDemo", "all"])
         pause(5)  // (the four activities start one after another)
         lock()
-        wake()
-        XCTAssertTrue(onLockScreen("Passkey sign-in").waitForExistence(timeout: 15), "the ask's Live Activity is on the Lock Screen")
+        XCTAssertTrue(lockScreen(showing: "Passkey sign-in"), "the ask's Live Activity is on the Lock Screen")
         XCTAssertTrue(onLockScreen("wrangler d1 migrations apply eden --remote").exists, "with its command in view")
         XCTAssertTrue(onLockScreen("Fix share-sheet crash").exists)
         XCTAssertTrue(onLockScreen("Running tests · 31 of 41").exists)
@@ -63,8 +65,7 @@ final class LockScreenUITests: EdenUITestCase {
         launch("session:5", ["-EDENCODELiveDemo", "working"])
         pause(3)
         lock()
-        wake()
-        XCTAssertTrue(onLockScreen("Fix share-sheet crash").waitForExistence(timeout: 15))
+        XCTAssertTrue(lockScreen(showing: "Fix share-sheet crash"))
         let stop = springboard.buttons["Stop Fix share-sheet crash"].firstMatch
         XCTAssertTrue(stop.waitForExistence(timeout: 5), "Stop has its own VoiceOver words")
         stop.tap()
@@ -106,9 +107,8 @@ final class LockScreenUITests: EdenUITestCase {
         if allow.waitForExistence(timeout: 5) { allow.tap() }
         lock()
         pause(4)  // (it comes four seconds after launch)
-        wake()
+        XCTAssertTrue(lockScreen(showing: "Passkey sign-in needs your OK"), "the ask's notification is on the Lock Screen")
         let note = onLockScreen("Passkey sign-in needs your OK")
-        XCTAssertTrue(note.waitForExistence(timeout: 15), "the ask's notification is on the Lock Screen")
         shot("notification-04a2-arrived")
         note.press(forDuration: 1.3)
         pause(1.5)
