@@ -207,6 +207,7 @@ final class EdenCodeStore {
         if demo { endDemo() }
         macs = MacStore.adding(pairing, to: macs)
         MacStore.save(macs)
+        LockScreen.keepKeys()
         select(pairing)
         // Notifications are asked for here, once a real Mac is paired and can send them
         // (never at first launch, and never for the demo).
@@ -220,6 +221,7 @@ final class EdenCodeStore {
         Task { try? await api.unregisterPush() }
         macs = MacStore.removing(pairing, from: macs)
         MacStore.save(macs)
+        LockScreen.keepKeys()
         if current.map({ PairingStore.same($0, pairing) }) ?? false { select(macs.first) }
     }
 
@@ -260,8 +262,13 @@ final class EdenCodeStore {
             issue = nil
             switchedOff = false
             openPinIfNew(found.pinned)
-            if demo { return }
-            await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api)
+            if demo {
+                #if DEBUG
+                if EdenDebug.liveDemo != nil { await LockScreenDemo.show(backend: backend) }
+                #endif
+                return
+            }
+            await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api, backend: backend)
             WidgetSnapshotStore.save(home: found, mac: current?.macLabel ?? "")
             let count = found.needsYouCount
             try? await UNBadge.set(count)
@@ -415,7 +422,7 @@ final class EdenCodeStore {
     /// opens its sheet once the home view has it.
     func open(push userInfo: [AnyHashable: Any]) {
         guard let push = JarvisPush(userInfo: userInfo) else { return }
-        let jarvis = userInfo["jarvis"] as? [String: Any] ?? [:]
+        let jarvis = (userInfo["eden_code"] ?? userInfo["jarvis"]) as? [String: Any] ?? [:]
         let handoff = jarvis["handoff"] as? Bool ?? false
         Task {
             await refreshHome()

@@ -20,8 +20,13 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
     func start(store: EdenCodeStore) {
         self.store = store
         UNUserNotificationCenter.current().delegate = self
+        // Allow, Deny and Reply instead… on an ask (the Lock Screen's, held down).
+        EdenCodeNotifications.register()
         // Already paired (an update, a relaunch): register again, asking only if never asked.
-        if !store.macs.isEmpty && !store.demo { requestPermissionIfNeeded() }
+        if !store.macs.isEmpty && !store.demo {
+            requestPermissionIfNeeded()
+            LockScreen.keepKeys()
+        }
     }
 
     /// Asks the first time (once a Mac is paired); registers whenever it's allowed.
@@ -66,43 +71,130 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
         let info = response.notification.request.content.userInfo
         let sendable = info.reduce(into: [String: Any]()) { $0["\($1.key)"] = $1.value }
         nonisolated(unsafe) let payload = sendable
+        let action = response.actionIdentifier
+        let typed = (response as? UNTextInputNotificationResponse)?.userText
+        // Allow (after Face ID: the action needs the phone unlocked), Deny or Reply instead…
+        // on an ask: answered in the background, as the app's card would.
+        if action != UNNotificationDefaultActionIdentifier, action != UNNotificationDismissActionIdentifier {
+            await LockScreen.answer(action: action, text: typed, userInfo: payload)
+            return
+        }
         await MainActor.run { self.store?.open(push: payload) }
     }
 }
 
 /// The Lock Screen and Dynamic Island for running sessions (the companion's Live Activity
-/// attributes and plan, Activity/JarvisActivity.swift): started while the app is in front,
-/// updated by the Mac's pushes through each activity's token (/api/live/register), ended
-/// when the session stops working.
+/// attributes and plan, Activity/JarvisActivity.swift; the iPhone redesign's 7 B): started
+/// while the app is in front, with the Mac's own state for each (GET /api/code/phone/live: the
+/// step, time, to-dos, model and cost, the ask, the receipt, the owner's words in plain);
+/// updated by the Mac's pushes through each activity's token (/api/live/register); ended when
+/// the session's turn is over, with its receipt. The app's push-to-start token goes to the
+/// Mac too, so it can start one for a session that asks while the app isn't open; one the
+/// owner swipes away, or Live Activities turned off, is told to the Mac, which notifies then.
 @MainActor
 final class EdenLiveActivities {
     typealias Attributes = JarvisActivityAttributes
+    typealias Content = Attributes.ContentState
     private var watched: Set<String> = []
+    /// The push-to-start token's watch, for the Mac it was sent to.
+    private var starting: (mac: URL, task: Task<Void, Never>)?
+    /// What the Mac was last told about starts: on, or off (nil: nothing yet).
+    private var startsOn: Bool?
+    private var observing: Task<Void, Never>?
 
-    func sync(_ sessions: [PhoneSummary], enabled: Bool, api: JarvisAPI?) async {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+    func sync(_ sessions: [PhoneSummary], enabled: Bool, api: JarvisAPI?, backend: (any CodeBackend)?) async {
+        let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        tellStarts(enabled && allowed, api: api)
+        observeStarted(api: api)
+        guard allowed else { return }
         let summaries = enabled ? sessions.map { CodeSessionSummary(id: $0.id, title: $0.title, project: $0.project, status: $0.status) } : []
         let now = Date()
-        var existing: [String: Attributes.ContentState] = [:]
+        var existing: [String: Content] = [:]
         for activity in Activity<Attributes>.activities { existing[activity.attributes.key] = activity.content.state }
-        let changes = LiveActivityPlan.changes(wanted: LiveActivityPlan.wanted(sessions: summaries, delegations: [], now: now),
-                                               existing: existing, managing: [.code], sessions: summaries, now: now,
+        var wanted = LiveActivityPlan.wanted(sessions: summaries, delegations: [], now: now)
+        // The Mac's own state for each one shown or to show (an older Mac has none: then the
+        // title and status as before).
+        let ids = Set(wanted.compactMap { Int($0.itemID) } + existing.keys.compactMap(Self.session(of:)))
+        let mac = ids.isEmpty ? [:] : ((try? await backend?.liveStates(ids: ids.sorted())) ?? [:])
+        wanted = wanted.map { item in
+            guard let found = mac[item.key], !found.ended else { return item }
+            var item = item
+            item.content = found.state
+            return item
+        }
+        let changes = LiveActivityPlan.changes(wanted: wanted, existing: existing, managing: [.code], sessions: summaries, now: now,
                                                canStart: UIApplication.shared.applicationState == .active)
         for (key, last) in changes.end {
+            // Over: its receipt when the Mac has one, for a while; else gone.
+            let final = mac[key].map(\.state) ?? last
             for activity in Activity<Attributes>.activities where activity.attributes.key == key {
-                await activity.end(last.map { ActivityContent(state: $0, staleDate: nil) }, dismissalPolicy: last == nil ? .immediate : .default)
+                await activity.end(final.map { ActivityContent(state: $0, staleDate: nil) },
+                                   dismissalPolicy: final?.receipt != nil ? .after(now.addingTimeInterval(15 * 60)) : (final == nil ? .immediate : .default))
             }
         }
         for item in changes.update {
             for activity in Activity<Attributes>.activities where activity.attributes.key == item.key {
-                await activity.update(ActivityContent(state: item.content, staleDate: now.addingTimeInterval(15 * 60)))
+                let content = Self.content(item.content, now: now)
+                if item.content.needsYou && !activity.content.state.needsYou {
+                    await activity.update(content, alertConfiguration: Self.askAlert(item.content))
+                } else {
+                    await activity.update(content)
+                }
             }
         }
         for item in changes.start {
             let attributes = Attributes(kind: item.kind, itemID: item.itemID)
-            if let activity = try? Activity.request(attributes: attributes, content: ActivityContent(state: item.content, staleDate: now.addingTimeInterval(15 * 60)),
-                                                    pushType: .token) {
+            if let activity = try? Activity.request(attributes: attributes, content: Self.content(item.content, now: now), pushType: .token) {
                 watch(activity, api: api)
+            }
+        }
+    }
+
+    static func session(of key: String) -> Int? {
+        key.hasPrefix("code:") ? Int(key.dropFirst(5)) : nil
+    }
+
+    /// An ask comes first in the Dynamic Island, a receipt last.
+    static func content(_ state: Content, now: Date) -> ActivityContent<Content> {
+        let relevance: Double = state.needsYou ? 100 : (state.receipt == nil ? 50 : 1)
+        return ActivityContent(state: state, staleDate: now.addingTimeInterval(15 * 60), relevanceScore: relevance)
+    }
+
+    /// Lights the phone up and opens the island: a session now needs the owner.
+    static func askAlert(_ state: Content) -> AlertConfiguration {
+        let title = state.words?.title ?? ""
+        return AlertConfiguration(title: "Eden Code needs your OK", body: "\(title.isEmpty ? state.title : title)", sound: .default)
+    }
+
+    /// Tells the Mac this app's push-to-start token while Live Activities are on here, and
+    /// that they're off when they turn off (once).
+    private func tellStarts(_ on: Bool, api: JarvisAPI?) {
+        guard let api else { return }
+        if on {
+            if starting?.mac == api.baseURL { return }
+            starting?.task.cancel()
+            startsOn = true
+            let (bundle, environment) = Self.app()
+            starting = (api.baseURL, Task {
+                for await data in Activity<Attributes>.pushToStartTokenUpdates {
+                    try? await api.registerLiveActivity("start", token: PushToken.hex(data), environment: environment, bundleID: bundle)
+                }
+            })
+        } else if startsOn != false {
+            starting?.task.cancel()
+            starting = nil
+            startsOn = false
+            Task { try? await api.unregisterLiveActivity("start") }
+        }
+    }
+
+    /// Activities the Mac started by push (while the app wasn't open): their own tokens go to
+    /// it, so it can keep them current and end them.
+    private func observeStarted(api: JarvisAPI?) {
+        guard observing == nil, let api else { return }
+        observing = Task { [weak self] in
+            for await activity in Activity<Attributes>.activityUpdates {
+                self?.watch(activity, api: api)
             }
         }
     }
@@ -111,18 +203,28 @@ final class EdenLiveActivities {
         guard let api, !watched.contains(activity.id) else { return }
         watched.insert(activity.id)
         let key = activity.attributes.key
-        let bundle = Bundle.main.bundleIdentifier ?? "com.askeden.jarvis.edencode"
+        let (bundle, environment) = Self.app()
+        Task {
+            for await data in activity.pushTokenUpdates {
+                try? await api.registerLiveActivity(key, token: PushToken.hex(data), environment: environment, bundleID: bundle)
+            }
+        }
+        Task {
+            // Swiped away: the Mac notifies about this session again.
+            for await state in activity.activityStateUpdates where state == .dismissed {
+                try? await api.unregisterLiveActivity(key)
+                break
+            }
+        }
+    }
+
+    private static func app() -> (bundle: String, environment: String) {
         #if DEBUG
         let environment = "development"
         #else
         let environment = "production"
         #endif
-        Task {
-            for await data in activity.pushTokenUpdates {
-                let hex = data.map { String(format: "%02x", $0) }.joined()
-                try? await api.registerLiveActivity(key, token: hex, environment: environment, bundleID: bundle)
-            }
-        }
+        return (Bundle.main.bundleIdentifier ?? "com.askeden.jarvis.edencode", environment)
     }
 }
 

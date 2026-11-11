@@ -45,6 +45,54 @@ protocol CodeBackend: Sendable {
     func termWrite(term: String, data: String) async throws
     func termResize(term: String, cols: Int, rows: Int) async throws
     func termClose(term: String) async throws
+    /// Each session's Live Activity state as the Mac pushes it (companion_live), with the
+    /// owner's words in plain: GET /api/code/phone/live?ids. Keyed "code:<id>".
+    func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState]
+}
+
+/// One session's Live Activity state from the Mac (its content state, the words in plain,
+/// and whether it's over: then it ends with its receipt).
+struct PhoneLiveState: Decodable, Sendable, Equatable {
+    var state: JarvisActivityAttributes.ContentState
+    var ended: Bool
+
+    init(state: JarvisActivityAttributes.ContentState, ended: Bool = false) {
+        self.state = state
+        self.ended = ended
+    }
+
+    private enum Key: String, CodingKey { case ended }
+
+    init(from decoder: Decoder) throws {
+        state = try JarvisActivityAttributes.ContentState(from: decoder)
+        ended = try decoder.container(keyedBy: Key.self).flag(.ended) ?? false
+    }
+}
+
+/// GET /api/code/phone/live's answer: `{states: {"code:3": {...}}}`; a state that can't be
+/// read is left out.
+struct PhoneLiveStates: Decodable, Sendable {
+    var states: [String: PhoneLiveState]
+
+    private enum Key: String, CodingKey { case states }
+
+    private struct AnyKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        var found: [String: PhoneLiveState] = [:]
+        if let items = try? c.nestedContainer(keyedBy: AnyKey.self, forKey: .states) {
+            for key in items.allKeys {
+                if let item = try? items.decode(PhoneLiveState.self, forKey: key) { found[key.stringValue] = item }
+            }
+        }
+        states = found
+    }
 }
 
 struct PhoneTermOpened: Decodable, Sendable, Equatable {
@@ -71,6 +119,9 @@ extension CodeBackend {
     func action(_ name: String, session: Int?, _ fields: [String: JSONValue] = [:], timeout: TimeInterval = 45) async throws -> CodeActionResult {
         try await action(name, session: session, fields: fields, timeout: timeout)
     }
+
+    /// A backend without Live Activity states (an older Mac answers 404): none.
+    func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState] { [:] }
 }
 
 /// The Mac's /api/code/phone/* calls on the pinned companion connection.
@@ -152,6 +203,12 @@ struct LiveBackend: CodeBackend {
     func todos() async throws -> PhoneTodos { try await get("todos") }
     func startTodo(card: String) async throws -> PhoneOK { try await post("todo_start", ["card": .string(card)], timeout: 60) }
     func usage() async throws -> PhoneUsage { try await get("usage") }
+
+    func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState] {
+        guard !ids.isEmpty else { return [:] }
+        let found: PhoneLiveStates = try await get("live", ["ids": ids.map(String.init).joined(separator: ",")], timeout: 10)
+        return found.states
+    }
 
     func openPullRequest(id: Int) async throws -> PhoneOK {
         let draft = try await api.codeAction("pr_draft", session: id, timeout: 150)

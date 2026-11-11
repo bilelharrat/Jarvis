@@ -16,6 +16,8 @@ struct EdenCodeApp: App {
         // set before the store's first request. Machines paired through the relay go there at once.
         MacRoute.router = MacRouter.shared
         MacRouter.relayOnlySource = { MacStore.isRelayOnly($0) }
+        // The Lock Screen's Allow, Deny and Stop run here (the app may be woken just for one).
+        LockScreen.install()
         _store = State(initialValue: EdenCodeStore())
     }
 
@@ -28,6 +30,7 @@ struct EdenCodeApp: App {
                     PushRegistrar.shared.start(store: store)
                     #if DEBUG
                     EdenDebugOpen.apply(store)
+                    Task { await LockScreenDemo.notify() }
                     #endif
                 }
                 .onChange(of: phase) { _, phase in

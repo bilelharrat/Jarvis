@@ -33,46 +33,69 @@ private func sessionURL(_ id: String) -> URL { URL(string: "edencode://session/\
 
 // MARK: - Live Activity
 
+/// A session's Live Activity (LiveActivityViews.swift): the ask, the working card or the
+/// receipt on the Lock Screen; the mark and the time, a ring, or the step or the ask in the
+/// Dynamic Island. Its words are the owner's own when this phone can read them (the app's
+/// updates, or a push's sealed words), else the Mac's.
 struct EdenCodeLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: JarvisActivityAttributes.self) { context in
-            HStack(spacing: 12) {
-                Circle().fill(dot(context.state.status)).frame(width: 12, height: 12)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.state.title).font(.headline).lineLimit(1)
-                    Text([context.state.status, context.state.detail].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer()
-                Text("Eden Code").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .activityBackgroundTint(nil)
-            .widgetURL(sessionURL(context.attributes.itemID))
+            let card = Self.card(context)
+            LockScreenLiveView(card: card)
+                .accessibilityElement(children: .contain)
+                .widgetURL(card.url)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let card = Self.card(context)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("Eden Code", systemImage: "chevron.left.forwardslash.chevron.right")
-                        .font(.caption.weight(.semibold)).foregroundStyle(context.state.needsYou ? orange : blue)
+                    IslandMark(size: 22, asking: card.phase == .asking)
+                        .padding(.leading, 6)
+                        .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(context.state.status).font(.caption.weight(.semibold)).foregroundStyle(dot(context.state.status))
+                    IslandTrailing(card: card)
+                        .padding(.trailing, 6)
+                        .padding(.top, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.state.title).font(.headline).lineLimit(1)
-                        if !context.state.detail.isEmpty { Text(context.state.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                    }
+                    IslandBottom(card: card)
                 }
             } compactLeading: {
-                Image(systemName: "chevron.left.forwardslash.chevron.right").foregroundStyle(blue)
+                IslandMark(size: 19, asking: card.phase == .asking)
+                    .padding(.leading, 2)
             } compactTrailing: {
-                Circle().fill(dot(context.state.status)).frame(width: 10, height: 10)
+                switch card.phase {
+                case .asking:
+                    Image(systemName: "hand.raised.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(LiveInk.islandOrange)
+                        .accessibilityLabel("Needs your OK")
+                case .working:
+                    if let start = card.startedAt {
+                        Text(start, style: .timer)
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(LiveInk.islandBlue)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 46, alignment: .trailing)
+                    } else {
+                        Circle().fill(LiveInk.islandBlue).frame(width: 8, height: 8)
+                    }
+                case .done:
+                    Image(systemName: card.failed ? "xmark.circle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(card.failed ? Color.red : Color.green)
+                }
             } minimal: {
-                Circle().fill(dot(context.state.status)).frame(width: 10, height: 10)
+                IslandRing(card: card)
             }
-            .widgetURL(sessionURL(context.attributes.itemID))
+            .widgetURL(card.url)
+            .keylineTint(LiveInk.islandBlue)
         }
+    }
+
+    static func card(_ context: ActivityViewContext<JarvisActivityAttributes>) -> LiveCard {
+        let session = context.attributes.kind == .code ? Int(context.attributes.itemID) : nil
+        return LiveCard(context.state, session: session, words: context.state.ownWords())
     }
 }
 
