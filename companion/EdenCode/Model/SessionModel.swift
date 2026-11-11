@@ -221,16 +221,24 @@ final class SessionModel {
         guard !text.isEmpty || !pictures.isEmpty else { return false }
         sending = true
         defer { sending = false }
+        let busy = working
         do {
             let ok: PhoneOK
+            let steering = steer && busy && pictures.isEmpty
             if !pictures.isEmpty {
                 ok = try await backend.send(id: id, text: text, pictures: pictures)
-            } else if steer && working {
+            } else if steering {
                 ok = try await backend.steer(id: id, text: text)
             } else {
                 ok = try await backend.send(id: id, text: text)
             }
-            if !ok.ok { problem = "Your Mac didn’t take that. Too many messages may be waiting." }
+            if !ok.ok {
+                problem = "Your Mac didn’t take that. Too many messages may be waiting."
+            } else if busy {
+                // Sent while it works, the message waits on the Mac (it shows in the transcript
+                // only once the session takes it up): say where it went, for a moment.
+                note(Self.sentNote(steered: steering && ok.steered))
+            }
             return ok.ok
         } catch {
             problem = EdenCodeProblem.describe(error)
