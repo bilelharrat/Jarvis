@@ -63,6 +63,13 @@ _GLOBAL = re.compile(
     r"\b(always|from now on|every (?:project|repo\w*)|everywhere|in general|any project|all projects)\b",
     re.IGNORECASE,
 )
+# An outburst or an instruction for right now ("NEVER SHOW ME THIS AGAIN", "stop asking me this
+# question just carry on"), not a standing engineering rule to keep across sessions.
+_TRANSIENT = re.compile(
+    r"\b(show (?:me )?this|asking (?:me )?this|what you (?:were|where) doing|"
+    r"just carry on|continue now|right now)\b",
+    re.IGNORECASE,
+)
 
 
 def lesson_in(text: str, correcting: bool = False) -> tuple[str, bool] | None:
@@ -72,7 +79,7 @@ def lesson_in(text: str, correcting: bool = False) -> tuple[str, bool] | None:
     text = " ".join((text or "").split())
     if not text or len(text) > MAX_CHARS or "```" in text or text.endswith("?"):
         return None
-    if len(text.split()) < MIN_WORDS or not _RULE.search(text):
+    if len(text.split()) < MIN_WORDS or not _RULE.search(text) or _TRANSIENT.search(text):
         return None
     if not correcting and not _CORRECTING.search(text):
         return None
@@ -104,7 +111,12 @@ class Lessons:
     def all(self) -> list[Any]:
         memory = getattr(self.hub, "memory", None)
         facts = getattr(memory, "facts", None) or []
-        return [f for f in facts if str(getattr(f, "origin", "")).startswith(ORIGIN)]
+        return [
+            f
+            for f in facts
+            if str(getattr(f, "origin", "")).startswith(ORIGIN)
+            and not _TRANSIENT.search(str(getattr(f, "text", "")))
+        ]
 
     def project_only(self, project: str) -> list[str]:
         """The lessons said for this project alone (what its files get)."""

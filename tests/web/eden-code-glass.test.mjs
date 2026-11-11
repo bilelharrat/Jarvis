@@ -59,3 +59,15 @@ test('the title bar has a Files button that opens the Files pane', () => {
   assert.match(page, /class="jc-tool" data-pane="files" title="Files \(⇧⌘F\)" aria-label="Files"/);
   assert.ok(page.indexOf('data-pane="files"') < page.indexOf('data-pane="diff"'), 'right after the terminal, before Changes');
 });
+
+test('the sidebar search bar and ⌘K palette match Eden Chat', () => {
+  const page = web('index.html');
+  const js = web('app.js');
+  const baseCss = web('eden-code.css');
+  assert.match(page, /<div class="jc-side-search" id="jc-side-search"[\s\S]*?<circle cx="11" cy="11" r="6\.5"\/><path d="M16 16l4\.5 4\.5"\/>[\s\S]*?<input id="deck-filter" class="jc-field" placeholder="Search" autocomplete="off">[\s\S]*?<kbd id="jc-search-kbd">⌘K<\/kbd>/);
+  assert.match(page, /<div id="palette"[\s\S]*?<div class="pal-box glass"[\s\S]*?<input id="palInput" placeholder="Search conversations, projects, or actions…"[\s\S]*?<div id="palList"[\s\S]*?<div class="pal-foot">/);
+  assert.match(rules, /\.jc-side-search \{[^}]*gap: 7px; padding: 6px 10px; margin: 0 38px 6px 0;/);
+  assert.match(baseCss, /#palette \.pal-box \{[^}]*width: min\(560px, 92vw\); border-radius: 18px;/);
+  assert.match(js, /\$\('jc-side-search'\)\.addEventListener\('click',[\s\S]*?openJcPalette\(\);/);
+});
+

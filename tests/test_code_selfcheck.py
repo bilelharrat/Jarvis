@@ -267,13 +267,7 @@ async def test_a_check_opens_tries_looks_and_records_its_evidence(hub, task):
         proof = check["pictures"][0]["proof"]
         assert hub.code_verify.proofs.read(proof) and check["pictures"][0]["thumb"] == THUMB
         assert "close" in app.actions()  # the hidden preview closes with the check
-        # A short video of the page, beside it.
-        assert await until(lambda: entries(task, "video"))
-        [video] = entries(task, "video")
-        assert video["status"] == "ok" and video["url"] == "http://localhost:5173/"
-        assert await until(
-            lambda: "video" in hub.code_selfcheck.latest(task.id)
-        )  # (for the receipt)
+        assert entries(task, "video") == []
     finally:
         app.stop()
 
@@ -420,7 +414,7 @@ async def test_a_turn_ending_mid_check_finishes_it_and_the_receipt_and_pr_carry_
             own["headline"] == "Checked: 2 steps, 1 screenshot, no console errors"
             and own["thumb"] == THUMB
         )
-        assert own["video"]["seconds"] == 6  # the receipt waited for the video
+        assert "video" not in own
         text = next(e["text"] for e in task.transcript if e.get("receipt"))
         assert "Checked: 2 steps, 1 screenshot, no console errors (not finished)" in text
         body = hub.code_pr.with_selfcheck_proof(task, "Adds a cart button.")
@@ -431,7 +425,7 @@ async def test_a_turn_ending_mid_check_finishes_it_and_the_receipt_and_pr_carry_
             "- **Not finished**: Checked: 2 steps, 1 screenshot, no console errors (http://localhost:5173/)"
             in body
         )
-        assert "- Asked for: A cart button" in body and "video are kept with the session" in body
+        assert "- Asked for: A cart button" in body and "console log are kept with the session" in body
         assert hub.code_pr.with_selfcheck_proof(task, body) == body  # once
     finally:
         app.stop()

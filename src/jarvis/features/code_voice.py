@@ -114,7 +114,7 @@ async def haiku(prompt: str, system: str = SUMMARY_SYSTEM) -> str:
     from claude_agent_sdk import query as sdk_query
 
     options = ClaudeAgentOptions(
-        model=MODELS["haiku"],
+        model="gemini-3.8-flash",
         system_prompt=system,
         tools=[],
         allowed_tools=[],

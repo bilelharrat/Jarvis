@@ -12,8 +12,7 @@
   const t = (s) => F.t(s);
   const el = F.el;
   const LABS = [
-    ['code_plugins', 'Plugins', 'Claude Code plugins: their commands, agents and hooks in sessions.'],
-    ['code_split', 'Split view', 'Two live sessions side by side (⌘⇧\\ or /split).'],
+    ['code_share', 'Share live', 'A live view of a session for teammates, by link: read-only unless you let a driver ask; on your network, or anywhere through askeden.com.'],
   ];
   // [feature pref, title, what it is]: on unless the pref is false.
   const GRADUATED = [

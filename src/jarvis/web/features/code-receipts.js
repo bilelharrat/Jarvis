@@ -184,18 +184,6 @@
       img.alt = F.t('The page after this turn');
       li.append(img);
     }
-    const v = r.video || (selfCheck && selfCheck.video);
-    if (v && /^[0-9a-f]{24}$/.test(v.id || '')) {
-      const video = el('video', 'rc-video');
-      video.controls = true;
-      video.muted = true;
-      video.playsInline = true;
-      video.preload = 'none';
-      video.src = `/f/code-video/${v.id}`;
-      const poster = picture(v.poster);
-      if (poster) video.poster = poster;
-      li.append(video);
-    }
     const reqs = Array.isArray(r.requirements) ? r.requirements : [];
     const spec = root.jarvisSpec;  // (features/code-spec.js: Spec mode's words)
     if (reqs.length && spec) {

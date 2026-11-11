@@ -25,7 +25,8 @@ struct ChangesScreen: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            // Lazy, the files and their lines alike: a session's view can hold 20,000 lines.
+            LazyVStack(alignment: .leading, spacing: 12) {
                 header
                 if let problem { ProblemBanner(text: problem) }
                 if let said { Text(said).font(.eden(size: 13)).foregroundStyle(EdenTheme.muted).padding(.horizontal, 4) }
@@ -42,6 +43,7 @@ struct ChangesScreen: View {
                                  onUndo: { hunk in act([hunk.id], "undo") },
                                  onComment: { line in commenting = CommentTarget(path: file.path, line: line) },
                                  onRead: { speaker.toggle(Speaker.spoken(file: file), id: "f\(file.path)") })
+                            .equatable()
                     }
                 } else if problem == nil {
                     ProgressView().frame(maxWidth: .infinity).padding(40)
@@ -212,8 +214,9 @@ struct ReceiptCard: View {
     }
 }
 
-/// One file's hunks.
-struct FileCard: View {
+/// One file's hunks. Equatable on what it shows (its actions do the same each time), so Keep
+/// or Undo draws again only the file it changed, and its lines only when they changed.
+struct FileCard: View, Equatable {
     var file: PhoneChanges.File
     var busy: Bool
     var speaking: Bool
@@ -221,6 +224,10 @@ struct FileCard: View {
     var onUndo: (PhoneChanges.Hunk) -> Void
     var onComment: (PhoneChanges.Line) -> Void
     var onRead: () -> Void
+
+    static func == (a: FileCard, b: FileCard) -> Bool {
+        a.file == b.file && a.busy == b.busy && a.speaking == b.speaking
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -245,11 +252,8 @@ struct FileCard: View {
             }
             ForEach(file.hunks) { hunk in
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(hunk.lines) { line in
-                        Button { onComment(line) } label: { DiffLine(line: line) }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Comment on this line")
-                    }
+                    HunkLines(lines: hunk.lines, onComment: onComment)
+                        .equatable()
                     if hunk.cut > 0 { note("\(hunk.cut) more lines on your Mac.") }
                     if hunk.kept {
                         Label("Kept", systemImage: "checkmark")
@@ -290,6 +294,25 @@ struct FileCard: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted).padding(.horizontal, 14).padding(.vertical, 8)
+    }
+}
+
+/// A hunk's lines (a tap on one comments on it): lazy, made only near the screen, and drawn
+/// again only when the lines themselves change.
+struct HunkLines: View, Equatable {
+    var lines: [PhoneChanges.Line]
+    var onComment: (PhoneChanges.Line) -> Void
+
+    static func == (a: HunkLines, b: HunkLines) -> Bool { a.lines == b.lines }
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(lines) { line in
+                Button { onComment(line) } label: { DiffLine(line: line) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Comment on this line")
+            }
+        }
     }
 }
 

@@ -70,6 +70,8 @@
   // the order blocks show in within a section. Several rows name what other branches are still
   // building (the coordinator merges them): they land in place on arrival.
   const PLACES = [
+    ['general', '#ecs-color-group', 'Color'],
+    ['general', 'Color'],
     ['general', 'New sessions start with'],
     ['general', 'While it works'],
     ['general', 'While you’re busy'],

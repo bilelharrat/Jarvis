@@ -8,17 +8,46 @@ import Observation
 @Observable
 final class SessionModel {
     let id: Int
+    /// What the screen shows of the session (its title, status, mode, cards…). The long poll's
+    /// place (cursor) and the streamed words (live) are kept apart from it, so an answer that
+    /// only moves those (every streamed word changes v) redraws only what shows them.
     private(set) var view: PhoneView
+    /// Where the long poll is (docs/eden-code-phone.md: after, seen, v).
+    struct Cursor: Equatable {
+        var next = 0
+        var seen = 0
+        var v = ""
+    }
+    @ObservationIgnored private(set) var cursor = Cursor()
+    /// The words of the reply streaming in now (the live bubble).
+    private(set) var live = ""
     /// Every entry so far, in order (new ones appended, changed ones replaced).
     private(set) var entries: [PhoneEntry] = []
+    /// The entries as rows (Row), worked out once when the entries change, not on every
+    /// redraw of the screen (a long session has thousands).
+    private(set) var rows: [Row] = []
+    /// What the transcript draws: the rows less the step running now (visibleRows).
+    private(set) var shownRows: [Row] = []
     private(set) var receipts: [PhoneReceipt] = []
+    /// The first entry this phone holds while older ones are still on the Mac (the session
+    /// opened on its newest: code_phone.view's tail); 0 when it has them all, or the Mac sent
+    /// them all from the first (an older Mac).
+    private(set) var olderBefore = 0
+    private(set) var loadingOlder = false
+    /// The first answer is in: entries after it arrive live (the screen follows them).
+    private(set) var loaded = false
     var problem: String?
     var said: String?
     var sending = false
     private(set) var gone = false
 
+    /// Entries asked for at once: the newest on opening, then each older page.
+    static let page = 100
+
     private let backend: any CodeBackend
     private var loop: Task<Void, Never>?
+    /// Where each entry is in entries, by its i.
+    @ObservationIgnored private var index: [Int: Int] = [:]
 
     init(id: Int, backend: any CodeBackend) {
         self.id = id
@@ -29,29 +58,110 @@ final class SessionModel {
     var working: Bool { view.status == .working }
     var title: String { view.title.isEmpty ? "Session \(id)" : view.title }
 
-    /// Applies one answer of the long poll.
+    /// Applies one answer of the long poll. The entries (and so the transcript) change only
+    /// when something in them did: an answer with nothing new (a wait that timed out, a
+    /// streamed word) leaves them alone.
     func apply(_ next: PhoneView) {
-        let new = next.entries.filter { entry in !entries.contains { $0.i == entry.i } }
-        entries.append(contentsOf: new)
-        for entry in next.changed {
-            if let index = entries.firstIndex(where: { $0.i == entry.i }) { entries[index] = entry }
+        var list = entries
+        var touched = false
+        var inOrder = true
+        for entry in next.entries {
+            if let at = index[entry.i] {
+                if list[at] != entry { list[at] = entry; touched = true }
+            } else {
+                if let last = list.last, entry.i < last.i { inOrder = false }
+                index[entry.i] = list.count
+                list.append(entry)
+                touched = true
+            }
         }
-        entries.sort { $0.i < $1.i }
+        for entry in next.changed {
+            if let at = index[entry.i], list[at] != entry { list[at] = entry; touched = true }
+        }
+        let wasWorking = working
+        cursor = Cursor(next: next.next, seen: next.seen, v: next.v)
+        if next.live != live { live = next.live }
         var kept = next
         kept.entries = []
         kept.changed = []
-        view = kept
+        kept.before = nil
+        kept.next = 0
+        kept.seen = 0
+        kept.v = ""
+        kept.live = ""
+        if kept != view { view = kept }
+        if touched {
+            if !inOrder { list.sort { $0.i < $1.i } }
+            set(list, reindex: !inOrder)
+        } else if wasWorking != working {
+            showRows()
+        }
     }
 
+    /// An older page (read back to the top): its entries go before the ones held.
+    func prepend(_ older: [PhoneEntry]) {
+        let new = older.filter { index[$0.i] == nil }
+        guard !new.isEmpty else { return }
+        set((new + entries).sorted { $0.i < $1.i }, reindex: true)
+    }
+
+    private func set(_ list: [PhoneEntry], reindex: Bool) {
+        entries = list
+        if reindex {
+            index = Dictionary(list.enumerated().map { ($1.i, $0) }, uniquingKeysWith: { _, last in last })
+        }
+        rows = Self.rows(list)
+        showRows()
+    }
+
+    private func showRows() {
+        let shown = Self.visibleRows(rows, working: working)
+        if shown != shownRows { shownRows = shown }
+    }
+
+    /// The screens watching it now. The store keeps the model, so two screens can share it for
+    /// a moment: SwiftUI shows the new one (a new text size, the iPad's layout changing) before
+    /// the old one goes, and the old one going mustn't stop the new one's long poll.
+    @ObservationIgnored private var watchers = 0
+    /// The long poll is running.
+    var watching: Bool { loop != nil }
+
     func start() {
+        watchers += 1
         guard loop == nil else { return }
         loop = Task { [weak self] in await self?.run() }
         Task { await loadReceipts() }
     }
 
+    /// A screen stops watching (each start() has one); the long poll stops with the last.
     func stopWatching() {
+        watchers = max(0, watchers - 1)
+        guard watchers == 0 else { return }
         loop?.cancel()
         loop = nil
+    }
+
+    /// Stops the long poll whoever watches (the store forgets the model: another Mac, or
+    /// too many kept).
+    func forget() {
+        watchers = 0
+        loop?.cancel()
+        loop = nil
+    }
+
+    /// The page older than the first entry held (the owner read back to the top).
+    func loadOlder() async {
+        guard olderBefore > 0, !loadingOlder else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await backend.session(id: id, after: cursor.next, seen: cursor.seen, v: cursor.v, wait: 0,
+                                                 tail: Self.page, before: olderBefore)
+            prepend(page.entries)
+            olderBefore = page.before ?? 0
+        } catch {
+            // (It stays; reaching the top again asks again.)
+        }
     }
 
     private func run() async {
@@ -59,10 +169,15 @@ final class SessionModel {
         var first = true
         while !Task.isCancelled {
             do {
-                let next = try await backend.session(id: id, after: view.next, seen: view.seen, v: first ? "" : view.v,
-                                                     wait: first ? 0 : 25)
+                // A session this phone has nothing of opens on its newest entries (one round
+                // trip, not one per 200 from the first); one it holds carries on from there.
+                let fresh = entries.isEmpty && cursor.next == 0
+                let next = try await backend.session(id: id, after: cursor.next, seen: cursor.seen, v: first ? "" : cursor.v,
+                                                     wait: first ? 0 : 25, tail: fresh ? Self.page : 0, before: 0)
                 let finished = view.status == .working && next.status != .working
+                if fresh, let before = next.before { olderBefore = before }
                 apply(next)
+                loaded = true
                 problem = nil
                 backoff = 1
                 first = false
@@ -211,8 +326,6 @@ final class SessionModel {
         flush()
         return rows
     }
-
-    var rows: [Row] { Self.rows(entries) }
 
     /// What G1 draws: the rows without the step that is running now, which the one live
     /// status line under the transcript says instead ("Running tests · 3 of 41").

@@ -56,7 +56,17 @@
   F.on('code_exterminate_draft', (ev) => {
     const input = document.getElementById('deck-input');
     if (!input || !draftFits(ev, F.currentTask(), project())) return;
-    try { if (typeof awaitingNewSession !== 'undefined') awaitingNewSession = false; } catch (_) { /* (not this window's) */ }
+    try {
+      if (typeof awaitingNewSession !== 'undefined') awaitingNewSession = false;
+      if (typeof pendingNewUser !== 'undefined') pendingNewUser = null;
+    } catch (_) { /* (not this window's) */ }
+    const tl = document.getElementById('deck-timeline');
+    const pending = tl && tl.querySelector(':scope > .jc-user[data-pending]');
+    if (pending && (pending.querySelector('.jc-user-text') || {}).textContent === ev.text) {
+      pending.remove();
+      const welcome = document.getElementById('cc-welcome');
+      if (welcome && !tl.children.length) welcome.hidden = false;
+    }
     if (input.value.trim()) return;  // (something new typed meanwhile: left as it is)
     input.value = ev.text;
     input.dispatchEvent(new Event('input'));

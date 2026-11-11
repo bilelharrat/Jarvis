@@ -1,6 +1,6 @@
 // Model Router in Eden Code's composer (features/code_router.py, code_router_events.py).
 // The router and its popover come from the Model Router repo, built into
-// features/vendor/model-router.js (`npm run jarvis` there).
+// features/vendor/model-router.js (`npm run eden-code` there).
 // - The model menu gets "Model Router": each message then goes to the model the router
 //   picks for it, among the models in Settings › Models it knows, at the effort it picks
 //   where the model's way of running takes one: Claude (and an Anthropic key) at any of
@@ -124,7 +124,7 @@
   function withoutClaude(models, downUntil, now = Date.now()) {
     const list = models || [];
     if (!(Number(downUntil) > now)) return list;
-    const others = list.filter((m) => m && !m.builtin);
+    const others = list.filter((m) => m && !m.builtin && m.kind !== 'anthropic' && !String(m.model || '').startsWith('claude-'));
     return routable(others).length ? others : list;
   }
   // The picker's models without the providers the owner left out of routing (providerOf:
@@ -318,7 +318,7 @@
   function infoOf(result, s, extras, boost = 0, current = null) {
     if (!result) return undefined;
     const t = result.task || {}, c = result.classification || {};
-    const row = (r) => (r && r.model ? { model: r.model, effort: r.effort, quality: r.quality, costUSD: r.costUSD } : undefined);
+    const row = (r) => (r && r.model ? { model: r.model, effort: r.effort, quality: r.quality, costUSD: r.costUSD, ...(Number.isFinite(r.reliability) ? { reliability: r.reliability } : {}) } : undefined);
     let best = null;
     for (const r of Array.isArray(result.rows) ? result.rows : []) {
       if (r && r.eligible !== false && Number.isFinite(r.quality) && (!best || r.quality > best.quality)) best = r;
@@ -332,6 +332,7 @@
       best: row(best),
       current: row(current),  // (the session's own model: what Shadow mode's pick saves against)
       alternatives: ((result.fallbacks || []).slice(0, 3)).map(row).filter(Boolean),
+      ...(result.risk && result.risk.level ? { risk: { level: result.risk.level, reasons: Array.isArray(result.risk.reasons) ? result.risk.reasons : [] } } : {}),
       extras: {
         sessionTokens: e.context && e.context.sessionTokens,
         agenticCallsPerTurn: e.agenticCallsPerTurn,
@@ -400,7 +401,7 @@
   function routeBody(text, s, t, state, sticky, more = {}) {
     const boost = budgetBoost(state);
     const extras = extrasFor(t, s, state, { sticky });
-    return { body: { prompt: text, efficiency: Math.min(100, s.efficiency + boost), performance: s.performance, ...extras, ...more }, extras, boost };
+    return { body: { prompt: text, efficiency: Math.min(100, s.efficiency + boost), performance: s.performance, riskAware: s.riskAware !== false, ...extras, ...more }, extras, boost };
   }
   // A route with what the log keeps of it (info) and where the session goes if its model
   // fails (fallbacks); the route is changed and returned.
@@ -499,7 +500,7 @@
         const s = document.createElement('script');
         s.src = BUNDLE;
         s.onload = () => (root.ModelRouterLib ? resolve(root.ModelRouterLib) : reject(new Error('Model Router didn’t load.')));
-        s.onerror = () => reject(new Error('Model Router isn’t installed in this copy of Eden.'))  // (a build without features/vendor/model-router.js: `npm run jarvis` in the Model Router folder makes it);
+        s.onerror = () => reject(new Error('Model Router isn’t installed in this copy of Eden.'))  // (a build without features/vendor/model-router.js: `npm run eden-code` in the Model Router folder makes it);
         document.head.append(s);
       }).then((l) => (lib = l), (err) => { loading = null; libError = err; jcNote(err.message); throw err; });
     }
@@ -522,7 +523,7 @@
   const geminiPaused = () => Date.now() < geminiPause;
 
   // Gemini's rating goes through the backend, which adds the key from the Keychain.
-  function viaJarvis(url, init = {}) {
+  function viaEdenCode(url, init = {}) {
     return new Promise((resolve, reject) => {
       const m = /\/models\/([\w.-]+):generateContent$/.exec(String(url));
       if (!m) { reject(new Error('unexpected classifier address')); return; }
@@ -554,7 +555,7 @@
     const overrides = settings().learn === false ? null : learnedOverrides(state);
     const key = routerKeyOf(list, overrides ? stamp : '');
     if (!router || key !== routerKey) {
-      const opts = { ...routerOptions(list), fetch: viaJarvis, apiKey: 'jarvis', timeoutMs: 12000 };
+      const opts = { ...routerOptions(list), fetch: viaEdenCode, apiKey: 'eden-code', timeoutMs: 12000 };
       try {
         router = lib.createLocalRouter(overrides ? { ...opts, overrides } : opts);
       } catch (err) {
@@ -615,7 +616,7 @@
       const s = routing(t);
       const boost = budgetBoost(state);
       const efficiency = Number.isFinite(body && body.efficiency) ? body.efficiency : s.efficiency;
-      const result = await rate({ ...body, ...extrasFor(t, s, state), efficiency: Math.min(100, efficiency + boost) });
+      const result = await rate({ riskAware: s.riskAware !== false, ...body, ...extrasFor(t, s, state), efficiency: Math.min(100, efficiency + boost) });
       const note = budgetNote(state);
       if (note && result && typeof result === 'object') result.notes = [...(Array.isArray(result.notes) ? result.notes : []), note];
       return result;

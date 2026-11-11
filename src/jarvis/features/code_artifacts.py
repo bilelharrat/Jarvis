@@ -1,11 +1,12 @@
-"""Artifacts in Eden Code, as in Claude: a session makes a mockup, a page, a diagram or a
-document with create_artifact, changes it with update_artifact (a whole new version, or one
-exact text replaced), and the window shows it live in the Artifact pane beside the chat
-(web/features/code-artifacts.js), every version kept.
+"""Artifacts in Eden Code, as in Claude: a session makes a mockup, an interactive React component,
+a page, a diagram or a document with create_artifact, changes it with update_artifact (a whole new
+version, or one exact text replaced), and the window shows it live in the Artifact pane beside the
+chat (web/features/code-artifacts.js), every version kept.
 
 - The tools: an in-process MCP server ("eden_artifacts") added to every Eden Code session
   (TaskManager.session_extras), for whichever model runs it (Claude Code calls the tool).
-- Kinds: html (a whole page; scripts may load from cdnjs, jsdelivr and unpkg), svg, markdown.
+- Kinds: html (a whole page; scripts may load from cdnjs, jsdelivr, unpkg and tailwindcss),
+  react (a JSX/TSX component rendered with React 18 + Tailwind), svg, mermaid, markdown, code.
 - Each change is a transcript entry (role "artifact": the artifact's id, version, title and
   kind; never its content) and an `artifact` event, which opens the pane on the session.
 - Where it's shown: GET /f/code-artifacts/<id>/<version>, from this Mac only, in a sandbox
@@ -14,7 +15,8 @@ exact text replaced), and the window shows it live in the Artifact pane beside t
 - Kept: APP_SUPPORT/code-artifacts/<id>.json, at most MAX_VERSIONS versions each.
 - art_get {aid, version?} -> artifact_content {aid, version, versions, title, format, content}
   (the pane's Code view and its version arrows); art_open {aid, version, origin}: the
-  version in the default browser.
+  version in the default browser; art_create {id, title, kind, content}: save an inline code
+  block from the transcript as an artifact.
 
 Cost policy: the feature calls no model; a tool call is part of the session's own turn.
 """
@@ -22,6 +24,7 @@ Cost policy: the feature calls no model; a tool call is part of the session's ow
 from __future__ import annotations
 
 import html as _html
+import json
 import logging
 import re
 import secrets
@@ -40,14 +43,26 @@ log = logging.getLogger("jarvis")
 SERVER = "eden_artifacts"
 TOOLS = [f"mcp__{SERVER}__create_artifact", f"mcp__{SERVER}__update_artifact"]
 ROUTE = "/f/code-artifacts"
-KINDS = ("html", "svg", "markdown")
+KINDS = ("html", "react", "svg", "mermaid", "markdown", "code")
+KIND_ALIASES = {
+    "htm": "html",
+    "text/html": "html",
+    "jsx": "react",
+    "tsx": "react",
+    "application/vnd.ant.react": "react",
+    "image/svg+xml": "svg",
+    "application/vnd.ant.mermaid": "mermaid",
+    "md": "markdown",
+    "text/markdown": "markdown",
+    "application/vnd.ant.code": "code",
+}
 MAX_CONTENT = 1_000_000  # characters in one version
 MAX_VERSIONS = 100
 MAX_TITLE = 120
 _ID = re.compile(r"[0-9a-f]{24}")
 
 # What a shown artifact may load: scripts and styles from the usual CDNs (React, Tailwind,
-# Chart.js…), Google's fonts, pictures from anywhere; nothing it can send data to.
+# Chart.js, Mermaid, Babel…), Google's fonts, pictures from anywhere; nothing it can send data to.
 CDNS = "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com"
 CSP = (
     "sandbox allow-scripts allow-forms allow-modals allow-popups; "
@@ -59,14 +74,15 @@ CSP = (
 
 CREATE_DESCRIPTION = (
     "Show the person something visual or self-contained in Eden Code's Artifact pane, beside the "
-    "chat, as Claude's artifacts do: a UI mockup or a page design, a prototype, an SVG diagram or "
-    "drawing, a chart, or a document they'll read or copy. Use it whenever a picture of the "
-    'result helps more than describing it ("mock up", "design", "show me", "draw", '
-    '"diagram"), not for code that belongs in the project (write files for that). '
-    "type: 'html' (one complete page: inline CSS and JS; libraries may load from "
-    "cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com or cdn.tailwindcss.com; no other network), "
-    "'svg' (one <svg> element) or 'markdown'. Returns the artifact's id: change it later with "
-    "update_artifact rather than making a new one."
+    "chat, as Claude's artifacts do: a UI mockup or a page design, an interactive React prototype, "
+    "an SVG diagram or drawing, a Mermaid chart, or a document they'll read or copy. Use it "
+    'whenever a picture or live preview of the result helps more than describing it ("mock up", '
+    '"design", "show me", "draw", "diagram", "prototype"), not for code that belongs in the '
+    "project (write files for that). type: 'html' (one complete page: inline CSS and JS; libraries "
+    "may load from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com or cdn.tailwindcss.com; no "
+    "other network), 'react' (a self-contained JSX/TSX component with export default), 'svg' "
+    "(one <svg> element), 'mermaid' (a Mermaid diagram), 'markdown' or 'code'. Returns the "
+    "artifact's id: change it later with update_artifact rather than making a new one."
 )
 UPDATE_DESCRIPTION = (
     "Change an artifact you made with create_artifact; the person sees the new version at once "
@@ -76,6 +92,11 @@ UPDATE_DESCRIPTION = (
 )
 
 
+def normalize_kind(raw: Any) -> str:
+    k = str(raw or "").strip().lower()
+    return KIND_ALIASES.get(k, k)
+
+
 def _text(message: str, error: bool = False) -> dict[str, Any]:
     out: dict[str, Any] = {"content": [{"type": "text", "text": message}]}
     if error:
@@ -83,11 +104,73 @@ def _text(message: str, error: bool = False) -> dict[str, Any]:
     return out
 
 
+def _react_page(title: str, content: str) -> str:
+    safe_source = json.dumps(content).replace("</", "<\\/")
+    return (
+        f"<!doctype html><html><head><meta charset='utf-8'><title>{_html.escape(title)}</title>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        "<script src='https://cdn.tailwindcss.com'></script>"
+        "<script src='https://unpkg.com/react@18/umd/react.production.min.js'></script>"
+        "<script src='https://unpkg.com/react-dom@18/umd/react-dom.production.min.js'></script>"
+        "<script src='https://unpkg.com/@babel/standalone/babel.min.js'></script>"
+        "<style>html,body,#root{margin:0;min-height:100%;background:#fff;color:#1d1d1f;"
+        "font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif}"
+        ".ca-err{margin:24px;padding:16px;border-radius:12px;background:#fff1f2;color:#be123c;"
+        "font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}</style>"
+        "</head><body><div id='root'></div><script>"
+        f"const __RAW = {safe_source};\n"
+        "(function(){\n"
+        "  const rootEl = document.getElementById('root');\n"
+        "  function fail(e){ const p = document.createElement('pre'); p.className = 'ca-err'; p.textContent = String(e && (e.stack || e.message) || e); rootEl.replaceChildren(p); }\n"
+        "  try {\n"
+        "    let src = __RAW\n"
+        "      .replace(/^\\s*import\\s+React(?:\\s*,\\s*\\{[^}]*\\})?\\s+from\\s+['\"]react['\"];?\\s*$/gm, '')\n"
+        "      .replace(/^\\s*import\\s*\\{[^}]*\\}\\s*from\\s+['\"]react['\"];?\\s*$/gm, '')\n"
+        "      .replace(/^\\s*import\\s+[^;\\n]+from\\s+['\"][^'\"]+['\"];?\\s*$/gm, '');\n"
+        "    let defaultName = '';\n"
+        "    src = src.replace(/export\\s+default\\s+function\\s+([A-Za-z0-9_$]+)/g, (_, n) => { defaultName = n; return 'function ' + n; });\n"
+        "    src = src.replace(/export\\s+default\\s+class\\s+([A-Za-z0-9_$]+)/g, (_, n) => { defaultName = n; return 'class ' + n; });\n"
+        "    src = src.replace(/export\\s+default\\s+/g, 'const __DefaultExport = ');\n"
+        "    src = src.replace(/export\\s+(const|let|var|function|class)\\s+/g, '$1 ');\n"
+        "    const prelude = 'const { useState, useEffect, useRef, useMemo, useCallback, useReducer, useContext, createContext, Fragment } = React;\\n';\n"
+        "    const postlude = '\\n;return (typeof __DefaultExport !== \"undefined\" ? __DefaultExport : ' + (defaultName || 'typeof App !== \"undefined\" ? App : null') + ');';\n"
+        "    const compiled = Babel.transform(prelude + src + postlude, { presets: ['react', ['typescript', { isTSX: true, allExtensions: true }]], parserOpts: { allowReturnOutsideFunction: true } }).code;\n"
+        "    const Comp = new Function('React', 'ReactDOM', compiled)(window.React, window.ReactDOM);\n"
+        "    if (!Comp) throw new Error('Export a default React component (for example: export default function App() { ... }).');\n"
+        "    const el = typeof Comp === 'function' ? React.createElement(Comp) : Comp;\n"
+        "    ReactDOM.createRoot(rootEl).render(el);\n"
+        "  } catch (err) { fail(err); }\n"
+        "})();\n"
+        "</script></body></html>"
+    )
+
+
+def _mermaid_page(title: str, content: str) -> str:
+    return (
+        f"<!doctype html><html><head><meta charset='utf-8'><title>{_html.escape(title)}</title>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        "<script src='https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js'></script>"
+        "<style>html,body{margin:0;min-height:100%;background:#fff;color:#1d1d1f;"
+        "font:15px/1.55 -apple-system,BlinkMacSystemFont,'Helvetica Neue',sans-serif}"
+        "body{display:grid;place-items:center;padding:24px;box-sizing:border-box}"
+        ".mermaid{max-width:100%;overflow:auto}</style></head><body>"
+        f"<pre class='mermaid'>{_html.escape(content)}</pre>"
+        "<script>if(window.mermaid){mermaid.initialize({startOnLoad:true,securityLevel:'strict',theme:'default'});}</script>"
+        "</body></html>"
+    )
+
+
 def page_for(kind: str, title: str, content: str) -> str:
-    """What the browser gets for a version: an html artifact as it is; an svg one centred on
-    a page; markdown as readable text (the pane renders it richly itself)."""
+    """What the browser gets for a version: an html artifact as it is; react mounted with
+    React 18 + Tailwind; svg centred on a page; mermaid rendered as a diagram; markdown/code
+    as readable escaped text (the pane renders markdown richly itself)."""
+    kind = normalize_kind(kind)
     if kind == "html":
         return content
+    if kind == "react":
+        return _react_page(title, content)
+    if kind == "mermaid":
+        return _mermaid_page(title, content)
     head = (
         f"<!doctype html><html><head><meta charset='utf-8'><title>{_html.escape(title)}</title>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -136,7 +219,7 @@ class ArtifactDesk:
 
     def create(self, task_id: int, title: Any, kind: Any, content: Any) -> dict[str, Any]:
         title = " ".join(str(title or "").split())[:MAX_TITLE] or "Untitled"
-        kind = str(kind or "").strip().lower()
+        kind = normalize_kind(kind)
         if kind not in KINDS:
             return _text(f"type must be one of {', '.join(KINDS)}.", error=True)
         if not isinstance(content, str) or not content.strip():
@@ -292,6 +375,16 @@ class ArtifactDesk:
             content=ver["content"],
         )
 
+    async def cmd_create(self, msg: dict[str, Any]) -> None:
+        """Turn an inline code block in the transcript into a versioned artifact."""
+        try:
+            task_id = int(msg.get("id") or 0)
+        except (TypeError, ValueError):
+            return
+        if task_id not in getattr(self.hub.tasks, "tasks", {}):
+            return
+        self.create(task_id, msg.get("title"), msg.get("kind"), msg.get("content"))
+
     async def cmd_open(self, msg: dict[str, Any]) -> None:
         """The version in the default browser: this server's own address only."""
         art = self.load(str(msg.get("aid") or ""))
@@ -341,7 +434,8 @@ def install(hub: Any) -> None:
     hub.tasks.session_extras.append(desk.extend)
     hub.register_route(f"{ROUTE}/{{aid}}/{{version}}", desk.serve)
     hub.register_command("art_get", desk.cmd_get)
+    hub.register_command("art_create", desk.cmd_create)
     hub.register_command("art_open", desk.cmd_open)
 
 
-__all__ = ["ArtifactDesk", "install", "page_for"]
+__all__ = ["ArtifactDesk", "install", "normalize_kind", "page_for"]

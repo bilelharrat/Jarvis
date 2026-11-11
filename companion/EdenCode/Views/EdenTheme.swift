@@ -110,6 +110,13 @@ struct GGlass<S: InsettableShape>: ViewModifier {
     var shadowY: CGFloat = 6
     var shadowOpacity: Double = 0.10
     var interactive = false
+    /// The shadow from the shape's outline (ShapeShadow) rather than from the whole glass
+    /// view: for the transcript's bubbles and steps, which a long session has many of on
+    /// screen while it scrolls. In light mode it draws the same (screenshots matched to
+    /// within 8/255); in dark mode, whose shadow is deeper, the glass picked up a little
+    /// more of it, and in a card with glass inside it tinted the inner glass, so those keep
+    /// the view's shadow.
+    var pathShadow = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -130,17 +137,74 @@ struct GGlass<S: InsettableShape>: ViewModifier {
                 .allowsHitTesting(false)
             }
             .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
-            .shadow(color: dark ? .black.opacity(shadowOpacity * 3.5) : Color(UIColor(hex: 0x283C78, alpha: shadowOpacity)),
-                    radius: shadowRadius, y: shadowY)
+            .modifier(GlassShadow(shape: shape, dark: dark, radius: shadowRadius, y: shadowY, opacity: shadowOpacity, path: pathShadow && !dark))
+    }
+}
+
+/// GGlass's soft shadow: of the whole glass view, or (path) from the shape's outline by Core
+/// Animation, under the glass, with no copy of the view off screen on each frame it moves.
+private struct GlassShadow<S: Shape>: ViewModifier {
+    var shape: S
+    var dark: Bool
+    var radius: CGFloat
+    var y: CGFloat
+    var opacity: Double
+    var path: Bool
+
+    func body(content: Content) -> some View {
+        if path {
+            content.background {
+                ShapeShadow(shape: shape, color: dark ? UIColor(white: 0, alpha: opacity * 3.5) : UIColor(hex: 0x283C78, alpha: opacity),
+                            radius: radius, y: y)
+            }
+        } else {
+            content.shadow(color: dark ? .black.opacity(opacity * 3.5) : Color(UIColor(hex: 0x283C78, alpha: opacity)), radius: radius, y: y)
+        }
+    }
+}
+
+/// A shape's shadow alone (nothing drawn in the shape): Core Animation draws it from the
+/// shape's path, with no copy of the view off screen.
+struct ShapeShadow<S: Shape>: UIViewRepresentable {
+    var shape: S
+    var color: UIColor
+    var radius: CGFloat
+    var y: CGFloat
+
+    func makeUIView(context: Context) -> ShadowView {
+        let view = ShadowView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.layer.shadowOpacity = 1
+        return view
+    }
+
+    func updateUIView(_ view: ShadowView, context: Context) {
+        view.layer.shadowColor = color.cgColor
+        view.layer.shadowRadius = radius
+        view.layer.shadowOffset = CGSize(width: 0, height: y)
+        let shape = shape
+        view.outline = { shape.path(in: $0).cgPath }
+    }
+
+    final class ShadowView: UIView {
+        var outline: ((CGRect) -> CGPath)? {
+            didSet { setNeedsLayout() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            layer.shadowPath = outline?(bounds)
+        }
     }
 }
 
 extension View {
     /// The G design's glass in a shape (see GGlass).
     func gGlass<S: InsettableShape>(_ shape: S, white: Double = 0.42, shadowRadius: CGFloat = 9, shadowY: CGFloat = 6,
-                                    shadowOpacity: Double = 0.10, interactive: Bool = false) -> some View {
+                                    shadowOpacity: Double = 0.10, interactive: Bool = false, pathShadow: Bool = false) -> some View {
         modifier(GGlass(shape: shape, white: white, shadowRadius: shadowRadius, shadowY: shadowY,
-                        shadowOpacity: shadowOpacity, interactive: interactive))
+                        shadowOpacity: shadowOpacity, interactive: interactive, pathShadow: pathShadow))
     }
 }
 
@@ -215,22 +279,85 @@ struct EdenMarkTile: View {
     }
 }
 
-/// A 14 pt ring turning (the mockups' "working" spinner).
+/// A 14 pt ring turning (the mockups' "working" spinner): three quarters of a circle, 2 pt,
+/// turning from 45° to 360° every 0.9 s. Core Animation turns it in the render server, as
+/// UIKit's own spinners do; a SwiftUI repeatForever animation ran on the main thread on
+/// every frame for as long as a session worked.
 struct Spinner: View {
     var size: CGFloat = 14
-    @State private var turning = false
 
     var body: some View {
-        Circle()
-            .trim(from: 0, to: 0.75)
-            .stroke(EdenTheme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .butt))
+        SpinnerRing(diameter: size - 2)
             .frame(width: size - 2, height: size - 2)
-            .rotationEffect(.degrees(turning ? 360 : 45))
             .frame(width: size, height: size)
-            .onAppear {
-                withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turning = true }
-            }
             .accessibilityHidden(true)
+    }
+}
+
+private struct SpinnerRing: UIViewRepresentable {
+    var diameter: CGFloat
+
+    func makeUIView(context: Context) -> SpinnerRingView { SpinnerRingView() }
+
+    func updateUIView(_ view: SpinnerRingView, context: Context) {
+        view.diameter = diameter
+    }
+}
+
+final class SpinnerRingView: UIView {
+    private let ring = CAShapeLayer()
+    var diameter: CGFloat = 12 {
+        didSet { if diameter != oldValue { setNeedsLayout() } }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = .clear
+        ring.fillColor = nil
+        ring.lineWidth = 2
+        ring.lineCap = .butt
+        layer.addSublayer(ring)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SpinnerRingView, _: UITraitCollection) in
+            view.colour()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = diameter
+        ring.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        ring.contentsScale = window?.screen.scale ?? traitCollection.displayScale
+        // SwiftUI's Circle().trim(from: 0, to: 0.75): from 3 o'clock, clockwise, three quarters.
+        let radius = side / 2
+        ring.path = UIBezierPath(arcCenter: CGPoint(x: radius, y: radius), radius: radius,
+                                 startAngle: 0, endAngle: .pi * 1.5, clockwise: true).cgPath
+        colour()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { turn() }
+    }
+
+    private func colour() {
+        ring.strokeColor = UIColor(hex: traitCollection.userInterfaceStyle == .dark ? 0x0A84FF : 0x007AFF).cgColor
+    }
+
+    private func turn() {
+        guard ring.animation(forKey: "turn") == nil else { return }
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = CGFloat.pi / 4
+        turn.toValue = CGFloat.pi * 2
+        turn.duration = 0.9
+        turn.repeatCount = .infinity
+        turn.timingFunction = CAMediaTimingFunction(name: .linear)
+        turn.isRemovedOnCompletion = false
+        ring.add(turn, forKey: "turn")
     }
 }
 

@@ -1,3 +1,5 @@
+import SwiftUI
+import WebKit
 import XCTest
 @testable import EdenCode
 
@@ -185,5 +187,127 @@ final class PairPayloadTests: XCTestCase {
         XCTAssertNil(direct.device)
         let odd = try PairPayload.parse("edencode://pair?v=1&code=042917&host=cloud.local&port=8765&fp=\(fp)&relay=1&dev=a%2Fb").get()
         XCTAssertNil(odd.device)
+    }
+
+    // MARK: - The relay in Eden Code (2026-11-06)
+
+    func testEdenCodeRoutesThroughTheRelayFromLaunch() {
+        // (EdenCodeApp sets it before the store's first request, as the companion does.)
+        XCTAssertTrue((MacRoute.router as AnyObject?) === MacRouter.shared)
+    }
+
+    func testAMachinePairedThroughTheRelayIsRememberedSo() async throws {
+        let cloud = Pairing(baseURL: try XCTUnwrap(URL(string: "https://10.0.0.5:8765")), token: "t", pairedAt: Date(),
+                            fingerprint: String(repeating: "cd", count: 32), macDeviceID: "dev_abc123")
+        defer { MacStore.setRelayOnly(cloud, false) }
+        XCTAssertFalse(MacStore.isRelayOnly(cloud))
+        MacStore.setRelayOnly(cloud, true)
+        XCTAssertTrue(MacStore.isRelayOnly(cloud))
+        XCTAssertTrue(MacRouter.relayOnlySource(cloud))  // what the router reads
+        // Another machine isn't.
+        XCTAssertFalse(MacRouter.relayOnlySource(pairing(try XCTUnwrap(URL(string: "https://10.0.0.7:8765")))))
+
+        // While pairing goes through the relay, the router goes there at once, then back.
+        MacStore.setRelayOnly(cloud, false)
+        let seen = try await MacStore.throughRelay(base: cloud.baseURL, fingerprint: fp, device: "dev_abc123") {
+            XCTAssertTrue(MacRouter.relayOnlySource(cloud))
+            return cloud
+        }
+        XCTAssertEqual(seen, cloud)
+        XCTAssertFalse(MacRouter.relayOnlySource(cloud))
+    }
+}
+
+/// The iPad's Mac window keeps its web view across SwiftUI's rebuilds (a size-class flip, a
+/// new text size), in the page's own navy, with its data in memory only.
+final class MacWindowTests: XCTestCase {
+    private let fp = String(repeating: "ab", count: 32)
+
+    @MainActor
+    func testTheHolderKeepsOneViewPerAddressAndCertificate() throws {
+        let holder = MacWindowHolder()
+        let url = try XCTUnwrap(URL(string: "https://127.0.0.1:55001/w/?token=t&app=code"))
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = holder.dataStore
+        let view = WKWebView(frame: .zero, configuration: config)
+        let coordinator = PinnedWebView.Coordinator(fingerprint: fp, failed: { _ in })
+        holder.hold(view, coordinator: coordinator, url: url, fingerprint: fp)
+
+        XCTAssertTrue(holder.view(url: url, fingerprint: fp)?.view === view)
+        XCTAssertTrue(holder.view(url: url, fingerprint: fp)?.coordinator === coordinator)
+        // The relay on another port, or another certificate: not this one.
+        XCTAssertNil(holder.view(url: try XCTUnwrap(URL(string: "https://127.0.0.1:55002/w/?token=t&app=code")), fingerprint: fp))
+        XCTAssertNil(holder.view(url: url, fingerprint: String(repeating: "cd", count: 32)))
+        XCTAssertFalse(holder.dataStore.isPersistent)  // nothing on disk
+
+        // Let go (locked again, a failure): the data store stays for the same Mac.
+        let store = holder.dataStore
+        holder.drop()
+        XCTAssertNil(holder.url)
+        XCTAssertNil(holder.view(url: url, fingerprint: fp))
+        XCTAssertTrue(holder.dataStore === store)
+        // Another Mac: a new data store too (through the relay, every Mac is 127.0.0.1).
+        holder.hold(view, coordinator: coordinator, url: url, fingerprint: fp)
+        holder.forget()
+        XCTAssertNil(holder.url)
+        XCTAssertFalse(holder.dataStore === store)
+    }
+
+    @MainActor
+    func testTheSameWindowComesBackAsItWasWhenSwiftUIBuildsItAgain() throws {
+        MacWindowHolder.shared.forget()
+        defer { MacWindowHolder.shared.forget() }
+        // Port 9 on loopback: nothing listens, so nothing loads (it needn't for this).
+        let url = try XCTUnwrap(URL(string: "https://127.0.0.1:9/w/?token=t&app=code"))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 768))
+        func show(_ url: URL) -> WKWebView? {
+            let host = UIHostingController(rootView: PinnedWebView(url: url, fingerprint: fp, failed: { _ in }))
+            window.rootViewController = host
+            window.isHidden = false
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            return Self.webView(in: host.view)
+        }
+
+        let first = try XCTUnwrap(show(url))
+        // Not loaded yet: not opaque (an opaque web view is white until its page paints), on
+        // the page's navy.
+        XCTAssertFalse(first.isOpaque)
+        XCTAssertTrue(Self.isNavy(first.backgroundColor))
+        XCTAssertTrue(Self.isNavy(first.underPageBackgroundColor))
+        XCTAssertTrue(Self.isNavy(first.scrollView.backgroundColor))
+        XCTAssertFalse(first.configuration.websiteDataStore.isPersistent)
+        // Loaded: opaque, nothing blended over the background.
+        let pinned = try XCTUnwrap(first.navigationDelegate as? PinnedWebView.Coordinator)
+        pinned.webView(first, didFinish: nil)
+        XCTAssertTrue(first.isOpaque)
+        // Its page's process ended: navy again (not white) while it loads anew.
+        pinned.webViewWebContentProcessDidTerminate(first)
+        XCTAssertFalse(first.isOpaque)
+
+        // Gone from the screen (the iPad went to a narrow width) and back: the same web view.
+        window.rootViewController = nil
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let again = try XCTUnwrap(show(url))
+        XCTAssertTrue(again === first)
+
+        // The relay on another port: a new one.
+        let moved = try XCTUnwrap(show(try XCTUnwrap(URL(string: "https://127.0.0.1:10/w/?token=t&app=code"))))
+        XCTAssertFalse(moved === first)
+        window.isHidden = true
+    }
+
+    @MainActor
+    private static func isNavy(_ color: UIColor?) -> Bool {
+        guard let got = color?.cgColor.components, let want = MacWindowHolder.navy.cgColor.components,
+              got.count == want.count else { return false }
+        return zip(got, want).allSatisfy { abs($0 - $1) < 0.002 }
+    }
+
+    @MainActor
+    private static func webView(in view: UIView) -> WKWebView? {
+        if let web = view as? WKWebView { return web }
+        for sub in view.subviews { if let found = webView(in: sub) { return found } }
+        return nil
     }
 }

@@ -1,4 +1,5 @@
 import CryptoKit
+import Network
 import XCTest
 @testable import JarvisCompanion
 
@@ -482,6 +483,240 @@ final class AccountTests: XCTestCase {
         XCTAssertEqual(calls.first, "base")
         XCTAssertTrue(calls.contains("directFailed"), "\(calls)")
     }
+
+    // MARK: - A request never waits on a knock (2026-11-06)
+
+    func testAMachinePairedThroughTheRelayGoesThereWithoutAKnock() async throws {
+        let direct = try XCTUnwrap(URL(string: "https://10.0.0.5:8765"))
+        let knocks = KnockCount()
+        let router = MacRouter(knock: { _, _ in knocks.add(); return true }, watchesNetwork: false)
+        await router.configure(direct: direct, macDeviceID: "0011223344556677", signedIn: true, relayOnly: true)
+        let base = await router.base(for: direct)
+        XCTAssertEqual(base.host, "127.0.0.1")
+        XCTAssertEqual(knocks.value, 0)  // its address is never knocked
+        // Even when a relay stream was just turned down: its address can't do better.
+        XCTAssertEqual(MacRouter.decide(directReachable: false, signedIn: true, macDeviceID: "m", relayRefused: true, relayOnly: true), .relay)
+        // Signed out, or no device to reach: straight, as ever.
+        XCTAssertEqual(MacRouter.decide(directReachable: false, signedIn: false, macDeviceID: "m", relayRefused: false, relayOnly: true), .direct)
+        XCTAssertEqual(MacRouter.decide(directReachable: false, signedIn: true, macDeviceID: nil, relayRefused: false, relayOnly: true), .direct)
+        await router.configure(direct: direct, macDeviceID: "0011223344556677", signedIn: false)  // (closes its tunnel)
+    }
+
+    func testRequestsShareOneKnockAndNeverWaitOnTheNext() async throws {
+        let direct = try XCTUnwrap(URL(string: "https://192.168.1.20:8765"))
+        let clock = RouterClock()
+        let gate = KnockGate()
+        let knocks = KnockCount()
+        let router = MacRouter(knock: { _, _ in knocks.add(); return await gate.answer() }, now: { clock.now }, watchesNetwork: false)
+        await router.configure(direct: direct, macDeviceID: "0011223344556677", signedIn: true)
+        // Nothing known yet: the knock starts with the pairing, and the first requests wait for
+        // that one knock together.
+        async let a = router.base(for: direct)
+        async let b = router.base(for: direct)
+        async let c = router.base(for: direct)
+        try await Task.sleep(for: .milliseconds(100))
+        gate.open(true)
+        let first = await [a, b, c]
+        XCTAssertEqual(first, [direct, direct, direct])
+        XCTAssertEqual(knocks.value, 1)
+
+        // 31 s on, the answer is old: the request goes the known way at once, and the knock is
+        // asked again behind it (it hasn't answered yet).
+        gate.close()
+        clock.advance(31)
+        let quick = Flag(false)
+        let request = Task {
+            let base = await router.base(for: direct)
+            quick.value = true
+            return base
+        }
+        let returned = await eventually { quick.value }
+        XCTAssertTrue(returned, "a request waited on the knock")
+        let knockedAgain = await eventually { knocks.value == 2 }
+        XCTAssertTrue(knockedAgain)
+        // More requests meanwhile: the same knock, none of their own.
+        _ = await router.base(for: direct)
+        XCTAssertEqual(knocks.value, 2)
+
+        // It finds nothing: from then on the relay, at once.
+        gate.open(false)
+        let learned = await eventually { await router.known(direct)?.reachable == false }
+        XCTAssertTrue(learned)
+        let relayed = await router.base(for: direct)
+        XCTAssertEqual(relayed.host, "127.0.0.1")
+        _ = await request.value
+        await router.configure(direct: direct, macDeviceID: "0011223344556677", signedIn: false)
+    }
+
+    func testNoAnswerStandsUntilTheNetworkReallyChanges() async throws {
+        let direct = try XCTUnwrap(URL(string: "https://192.168.1.20:8765"))
+        let clock = RouterClock()
+        let knocks = KnockCount()
+        let reachable = Flag(false)
+        let router = MacRouter(knock: { _, _ in knocks.add(); return reachable.value }, now: { clock.now }, watchesNetwork: false)
+        let home = MacRouter.NetworkPath(status: "satisfied", interfaces: ["wifi:en0", "other:utun3"], gateways: ["192.168.1.1:0"])
+        await router.networkChanged(to: home)
+        await router.configure(direct: direct, macDeviceID: "0011223344556677", signedIn: true)
+        let first = await router.base(for: direct)
+        XCTAssertEqual(first.host, "127.0.0.1")
+        XCTAssertEqual(knocks.value, 1)
+
+        // NWPathMonitor calls again about the same network (in another order), 50 s pass: still
+        // the relay, no knock.
+        await router.networkChanged(to: MacRouter.NetworkPath(status: "satisfied", interfaces: ["other:utun3", "wifi:en0"], gateways: ["192.168.1.1:0"]))
+        clock.advance(50)
+        _ = await router.base(for: direct)
+        XCTAssertEqual(knocks.value, 1)
+
+        // A minute on it's asked again, in the background (the request still goes by the relay
+        // at once); the Mac answers now, so the next ones go straight.
+        clock.advance(11)
+        reachable.value = true
+        let meanwhile = await router.base(for: direct)
+        XCTAssertEqual(meanwhile.host, "127.0.0.1")
+        let answered = await eventually { await router.known(direct)?.reachable == true }
+        XCTAssertTrue(answered)
+        XCTAssertEqual(knocks.value, 2)
+        let back = await router.base(for: direct)
+        XCTAssertEqual(back, direct)
+
+        // The network really changes (cellular now): what was known goes, and it's knocked again
+        // at once, before any request asks.
+        reachable.value = false
+        await router.networkChanged(to: MacRouter.NetworkPath(status: "satisfied", interfaces: ["cellular:pdp_ip0"], gateways: []))
+        let relearned = await eventually { await router.known(direct)?.reachable == false }
+        XCTAssertTrue(relearned)
+        XCTAssertEqual(knocks.value, 3)
+        await router.configure(direct: direct, macDeviceID: "0011223344556677", signedIn: false)
+    }
+
+    func testAnUnansweredKnockIsAskedAgainLessAndLessOften() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertFalse(MacRouter.Probe(at: start, reachable: true).stale(at: start.addingTimeInterval(29)))
+        XCTAssertTrue(MacRouter.Probe(at: start, reachable: true).stale(at: start.addingTimeInterval(30)))
+        XCTAssertFalse(MacRouter.Probe(at: start, reachable: false, misses: 1).stale(at: start.addingTimeInterval(59)))
+        XCTAssertTrue(MacRouter.Probe(at: start, reachable: false, misses: 1).stale(at: start.addingTimeInterval(60)))
+        XCTAssertFalse(MacRouter.Probe(at: start, reachable: false, misses: 2).stale(at: start.addingTimeInterval(119)))
+        XCTAssertTrue(MacRouter.Probe(at: start, reachable: false, misses: 2).stale(at: start.addingTimeInterval(120)))
+        XCTAssertFalse(MacRouter.Probe(at: start, reachable: false, misses: 9).stale(at: start.addingTimeInterval(299)))
+        XCTAssertTrue(MacRouter.Probe(at: start, reachable: false, misses: 9).stale(at: start.addingTimeInterval(300)))
+    }
+
+    // MARK: - The tunnel's port stays put; what counts as the relay refusing
+
+    func testTheTunnelListensAgainOnTheSamePort() async throws {
+        let tunnel = RelayTunnel(macDeviceID: "0011223344556677") { nil }
+        defer { tunnel.stop() }
+        // Callers at the same time share one listener.
+        async let a = tunnel.start()
+        async let b = tunnel.start()
+        async let c = tunnel.start()
+        let ports = try await [a, b, c]
+        XCTAssertEqual(Set(ports).count, 1)
+        let port = try XCTUnwrap(ports.first)
+
+        // iOS takes it away: the next start listens on the same port again (the iPad's page
+        // was loaded from it).
+        tunnel.dropListener()
+        let dropped = await eventually { tunnel.port == nil }
+        XCTAssertTrue(dropped)
+        let again = try await tunnel.start()
+        XCTAssertEqual(again, port)
+
+        // That port taken meanwhile: any other will do.
+        tunnel.dropListener()
+        let droppedAgain = await eventually { tunnel.port == nil }
+        XCTAssertTrue(droppedAgain)
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let squatter = try NWListener(using: parameters, on: try XCTUnwrap(NWEndpoint.Port(rawValue: port)))
+        let squatting = Flag(false)
+        squatter.stateUpdateHandler = { if case .ready = $0 { squatting.value = true } }
+        squatter.newConnectionHandler = { $0.cancel() }
+        squatter.start(queue: .main)
+        defer { squatter.cancel() }
+        let squatted = await eventually { squatting.value }
+        XCTAssertTrue(squatted)
+        let other = try await tunnel.start()
+        XCTAssertNotEqual(other, port)
+    }
+
+    func testAStreamClosedFromThisSideBeforeAnyAnswerIsntARefusal() async {
+        // URLSession or WebKit gave up on it (or never used it) before the Mac said anything.
+        let gaveUp = FakeSocket(incoming: [])
+        let waiting = FakeSocket(incoming: [], holdOpen: true)
+        let mine = await RelayPump.pump(local: gaveUp, upstream: waiting)
+        XCTAssertEqual(mine, RelayPump.End(heard: false, closedHere: true))
+
+        // askeden.com closed it with a request still waiting: refused.
+        let asking = FakeSocket(incoming: [Data("hello".utf8)], holdOpen: true)
+        let refused = await RelayPump.pump(local: asking, upstream: FakeSocket(incoming: []))
+        XCTAssertEqual(refused, RelayPump.End(heard: false, closedHere: false))
+
+        // The Mac answered: heard, the moment its first byte came.
+        let heardAt = Flag(false)
+        let answered = await RelayPump.pump(local: FakeSocket(incoming: [Data("GET".utf8)], holdOpen: true),
+                                            upstream: FakeSocket(incoming: [Data("200".utf8)])) { heardAt.value = true }
+        XCTAssertTrue(answered.heard)
+        XCTAssertTrue(heardAt.value)
+    }
+
+    /// True once `check` is (within a couple of seconds).
+    private func eventually(_ check: @escaping () async -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(2)
+        while Date() < end {
+            if await check() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return await check()
+    }
+}
+
+/// Counts calls (knocks), from any thread.
+private final class KnockCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
+}
+
+/// The router's clock, moved by hand.
+private final class RouterClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_000_000)
+    var now: Date { lock.withLock { current } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
+}
+
+/// Knocks wait here until the test says what they find.
+private final class KnockGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var said: Bool?
+    private var waiting: [CheckedContinuation<Bool, Never>] = []
+
+    func answer() async -> Bool {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if let said {
+                lock.unlock()
+                continuation.resume(returning: said)
+            } else {
+                waiting.append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+
+    func open(_ value: Bool) {
+        let resumed: [CheckedContinuation<Bool, Never>] = lock.withLock {
+            said = value
+            defer { waiting = [] }
+            return waiting
+        }
+        for continuation in resumed { continuation.resume(returning: value) }
+    }
+
+    func close() { lock.withLock { said = nil } }
 }
 
 /// A socket that hands out what it was given, then closes (or waits to be closed).

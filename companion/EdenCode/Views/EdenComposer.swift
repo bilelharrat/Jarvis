@@ -37,8 +37,9 @@ struct EdenComposer: View {
     @Environment(\.colorScheme) private var scheme
     /// The sessions drawer opening over the screen: the keyboard goes (it stayed up over the
     /// drawer's Inbox, Queue and Mac on TestFlight 2: UIKit's resign alone didn't take, since
-    /// this focus state held on to it).
-    @Environment(\.drawerProgress) private var drawerProgress
+    /// this focus state held on to it). The drawer showing at all, from the finger's first pull:
+    /// a Bool, so the input bar isn't drawn again on every frame of the swipe.
+    @Environment(\.drawerShowing) private var drawerShowing
 
     private var dark: Bool { scheme == .dark }
     /// The pill's words: "Bypass" for Bypass permissions (app.js JC_MODES short); the menu
@@ -82,7 +83,7 @@ struct EdenComposer: View {
             }
         }
         #endif
-        .onChange(of: drawerProgress > 0) { _, open in
+        .onChange(of: drawerShowing) { _, open in
             if open { focused = false; choosingModel = false; expanded = false }
         }
         .onChange(of: picked) { _, items in

@@ -22,6 +22,38 @@ enum MacStore {
         } else if let data = try? JSONEncoder().encode(Array(macs.prefix(most))) {
             try? Keychain.write(data, account: account)
         }
+        // A machine no longer paired isn't remembered as reached through the relay either.
+        let kept = Set(macs.prefix(most).map(key))
+        if !relayOnlyKeys.isSubset(of: kept) { relayOnlyKeys = relayOnlyKeys.intersection(kept) }
+    }
+
+    // MARK: - Reached only through the relay
+
+    private static let relayOnlyKey = "edencode.relayOnly"
+
+    /// Whether this machine was paired through the relay because none of its addresses answered
+    /// (Eden Code on a cloud server, no open port): the router never knocks on its address
+    /// (MacRouter.relayOnlySource), the relay is its way. Kept by key (its fingerprint) in the
+    /// app's defaults, as the one in use is.
+    static func isRelayOnly(_ pairing: Pairing) -> Bool {
+        relayOnlyKeys.contains(key(pairing))
+    }
+
+    static func setRelayOnly(_ pairing: Pairing, _ relayOnly: Bool) {
+        var keys = relayOnlyKeys
+        if relayOnly { keys.insert(key(pairing)) } else { keys.remove(key(pairing)) }
+        if keys != relayOnlyKeys { relayOnlyKeys = keys }
+    }
+
+    private static var relayOnlyKeys: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: relayOnlyKey) ?? []) }
+        set {
+            if newValue.isEmpty {
+                UserDefaults.standard.removeObject(forKey: relayOnlyKey)
+            } else {
+                UserDefaults.standard.set(newValue.sorted(), forKey: relayOnlyKey)
+            }
+        }
     }
 
     /// A Mac paired again (the same certificate) replaces its old pairing; a new one is added.
@@ -71,6 +103,7 @@ enum MacStore {
         if let state = try? await pairing.api.state() {
             pairing.macDeviceID = state.accountDeviceID
         }
+        setRelayOnly(pairing, false)  // (through the relay, pair(_:) says so once this returns)
         return pairing
     }
 
@@ -100,25 +133,32 @@ enum MacStore {
                 try await attempt(base, payload.fingerprint, payload.code, deviceName)
             }
             if pairing.macDeviceID?.isEmpty ?? true { pairing.macDeviceID = device }
+            // None of its addresses answered: from now on the relay at once, no knock first.
+            setRelayOnly(pairing, true)
             return pairing
         }
         throw last
     }
 
     /// Runs `work` with the relay pointed at this machine (the pairing isn't saved yet, so the
-    /// router can't know it), then back at the Mac in use.
+    /// router can't know it), straight through the relay (no address of it answered), then
+    /// back at the Mac in use.
     static func throughRelay(base: URL, fingerprint: String, device: String, _ work: () async throws -> Pairing) async throws -> Pairing {
         let previous = MacRouter.pairingSource
+        let previousRelayOnly = MacRouter.relayOnlySource
         let provisional = Pairing(baseURL: base, token: "", pairedAt: Date(), fingerprint: fingerprint, macDeviceID: device)
         MacRouter.pairingSource = { provisional }
+        MacRouter.relayOnlySource = { _ in true }
         await MacRouter.shared.reload()
         do {
             let pairing = try await work()
             MacRouter.pairingSource = previous
+            MacRouter.relayOnlySource = previousRelayOnly
             await MacRouter.shared.reload()
             return pairing
         } catch {
             MacRouter.pairingSource = previous
+            MacRouter.relayOnlySource = previousRelayOnly
             await MacRouter.shared.reload()
             throw error
         }

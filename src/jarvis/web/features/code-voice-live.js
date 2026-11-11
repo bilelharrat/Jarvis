@@ -151,16 +151,6 @@
     drawSettings();
   }
 
-  F.on('code_voice_live', (ev) => { live = ev; render(); followShown(); }, { replay: true });
-  F.on('state', (ev) => { hubState = ev.value || 'idle'; render(); });
-  F.on('voicecode', (ev) => { focus = ev.focus || null; render(); });
-  F.on('hello', (ev) => {
-    hubState = ev.state || 'idle';
-    focus = ev.voicecode || null;
-    F.send({ type: 'code_voice_live_status' });
-    render();
-  }, { replay: true });
-
   // Voice follows the session in front while it's on: what's said goes to the one you see.
   function followShown() {
     const id = shown();
@@ -198,9 +188,6 @@
   let features = {};
   let voice = null; // features/voice.py's "voice" event (Settings › Speaking)
   const took = (p) => { if (p && p.features) { features = p.features; drawSettings(); } };
-  F.on('hello', (ev) => took(ev.prefs), { replay: true });
-  F.on('prefs', took, { replay: true });
-  F.on('voice', (ev) => { voice = ev; drawSettings(); }, { replay: true });
 
   function switchRow(id, label, note, onClick) {
     const row = el('div', 'jcs-row');
@@ -280,5 +267,17 @@
       .observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
   }
   place();
+  F.on('code_voice_live', (ev) => { live = ev; render(); followShown(); }, { replay: true });
+  F.on('state', (ev) => { hubState = ev.value || 'idle'; render(); });
+  F.on('voicecode', (ev) => { focus = ev.focus || null; render(); });
+  F.on('hello', (ev) => {
+    hubState = ev.state || 'idle';
+    focus = ev.voicecode || null;
+    took(ev.prefs);
+    F.send({ type: 'code_voice_live_status' });
+    render();
+  }, { replay: true });
+  F.on('prefs', took, { replay: true });
+  F.on('voice', (ev) => { voice = ev; drawSettings(); }, { replay: true });
   render();
 })(typeof window === 'object' ? window : globalThis);

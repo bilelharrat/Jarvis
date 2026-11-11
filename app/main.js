@@ -1582,7 +1582,8 @@ const parity = createParity({
   browserData: () => browserStore(), // history and bookmarks: the address bar's suggestions, folders, imports
   saveBrowserData: () => saveBrowserStore(),
   isResearch: (view) => onResearch(view.webContents.getURL()), // it stays in the dock (only Eden Secretary drives it)
-  noSplit: EDEN_CODE, // Eden Code's Browser pane shows one tab at a time
+  // (split view in Eden Code too: its Browser pane lays the right-hand tab beside the page and
+  // steps it aside with the page, web/features/code-browser.js)
 });
 
 // Eden Code's Browser pane, beyond placing the page (browser-pane.js): history menus, the ⋯

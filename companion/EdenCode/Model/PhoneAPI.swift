@@ -8,6 +8,10 @@ protocol CodeBackend: Sendable {
     func options() async throws -> PhoneOptions
     /// The long poll (docs/eden-code-phone.md): answers at once when there is anything new.
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView
+    /// The same, newest first (code_phone.view's tail): with after 0 the newest `tail` entries,
+    /// with `before` the `tail` entries older than that one. A Mac that doesn't know tail
+    /// answers as session() does (its answer has no `before`).
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView
     func send(id: Int, text: String) async throws -> PhoneOK
     /// A message with pictures: the companion's /api/code/send, which takes them (the phone
     /// page's /send is text only).
@@ -59,6 +63,11 @@ struct PhoneTermChunk: Decodable, Sendable, Equatable {
 }
 
 extension CodeBackend {
+    /// A backend without pages answers as an older Mac does: from `after`, oldest first.
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        try await session(id: id, after: after, seen: seen, v: v, wait: wait)
+    }
+
     func action(_ name: String, session: Int?, _ fields: [String: JSONValue] = [:], timeout: TimeInterval = 45) async throws -> CodeActionResult {
         try await action(name, session: session, fields: fields, timeout: timeout)
     }
@@ -95,6 +104,13 @@ struct LiveBackend: CodeBackend {
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView {
         try await get("session", ["id": String(id), "after": String(after), "seen": String(seen), "v": v, "wait": String(wait)],
                       timeout: TimeInterval(wait) + 15)
+    }
+
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        var query = ["id": String(id), "after": String(after), "seen": String(seen), "v": v, "wait": String(wait)]
+        if tail > 0 { query["tail"] = String(tail) }
+        if before > 0 { query["before"] = String(before) }
+        return try await get("session", query, timeout: TimeInterval(wait) + 15)
     }
 
     func send(id: Int, text: String) async throws -> PhoneOK { try await post("send", ["id": .int(id), "text": .string(text)]) }

@@ -56,7 +56,7 @@ def test_the_files_are_read_as_the_format_says():
     assert cs.named_after("test_r1_2_wrong_password_shows_an_error", "R1.2")
     assert cs.named_after("R1.2 when the password is wrong", "R1.2")
     assert not cs.named_after("test_r1_20_other", "R1.2")
-    assert code_ai.model_for("spec_check") == "claude-haiku-4-5"
+    assert code_ai.model_for("spec_check") == "gemini-3.8-flash"
 
 
 @pytest.fixture

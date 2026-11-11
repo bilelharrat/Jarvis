@@ -119,6 +119,23 @@ body.eden-code .jc-settings .jcs-card.ecs .ecs-close svg { width: 12px; height: 
   border-radius: 18px; background: var(--ecs-panel); border: 1px solid var(--ecs-panel-rim);
 }
 .jcs-card.ecs .ecs-head { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--ecs-line); }
+.jcs-card.ecs .ecs-head-text { flex: 1; min-width: 0; }
+.jcs-card.ecs .ecs-head-close {
+  margin-left: auto; width: 30px; height: 30px; flex: none; border: 0; border-radius: 8px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--ecs-close-bg, rgba(255, 255, 255, 0.55)); color: var(--ecs-close-ink, #3a3a3c);
+  box-shadow: inset 0 1px 0 var(--ecs-close-rim, rgba(255, 255, 255, 0.9)), inset 0 0 0 1px var(--ecs-close-edge, rgba(0, 0, 0, 0.1));
+  transition: filter 120ms ease;
+}
+.jcs-card.ecs .ecs-head-close:hover { filter: brightness(0.96); }
+.jcs-card.ecs .ecs-head-close:focus-visible { outline: 2px solid var(--ecs-accent); outline-offset: 2px; }
+.jcs-card.ecs .ecs-head-close svg { width: 13px; height: 13px; stroke-width: 2; }
+@media (prefers-color-scheme: dark) {
+  .jcs-card.ecs .ecs-head-close {
+    background: rgba(255, 255, 255, 0.1); color: #e5e5ea;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+}
 .jcs-card.ecs .ecs-back {
   width: 28px; height: 28px; flex: none; padding: 0 0 2px; border: 0; border-radius: 8px; background: var(--ecs-fill);
   color: var(--ecs-text3); font-size: 18px; line-height: 1; cursor: default;

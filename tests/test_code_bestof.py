@@ -139,7 +139,7 @@ async def test_two_variants_run_in_their_own_copies_are_compared_and_one_is_kept
         assert v["test"] == {"code": 0, "tail": "checked\n"}
     assert group["judge"] == "Sonnet's answer is right; Opus's is too. Both pass."
     prompt, kw = judged[0]
-    assert kw["kind"] == "judge" and code_ai.model_for("judge") == "claude-haiku-4-5"
+    assert kw["kind"] == "judge" and code_ai.model_for("judge") == "gemini-3.8-flash"
     assert "<request>\nwrite the answer\n</request>" in prompt and "tests passed" in prompt
     assert "    1 + claude-sonnet-5-5" in prompt and "    1 + claude-opus-5-5" in prompt
     assert hub.prefs.feature("code_quick_tests") == {"proj": "test -f answer.txt && echo checked"}
@@ -447,7 +447,7 @@ async def test_merge_best_parts_mixes_hunks_tests_them_and_lands_after_review(
     merge = latest(hub)["merge"]
     assert merge["status"] == "ready", merge
     prompt, kw = asked[-1]
-    assert kw["kind"] == "merge" and code_ai.model_for("merge") == "claude-haiku-4-5"
+    assert kw["kind"] == "merge" and code_ai.model_for("merge") == "gemini-3.8-flash"
     assert kw["system"] == bestof_merge.SYSTEM
     assert "<request>\ntag both functions\n</request>" in prompt
     assert [(h["file"], h["label"], h["why"]) for h in merge["hunks"]] == [

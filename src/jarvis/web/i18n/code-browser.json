@@ -88,6 +88,14 @@
     "The screenshot is copied.": "截屏已复制。",
     "The screenshot didn’t work.": "截屏没有成功。",
     "Bookmarked.": "已加入书签。",
-    "Bookmark removed.": "已移除书签。"
+    "Bookmark removed.": "已移除书签。",
+    "Send errors to chat": "把错误发到对话",
+    "Put the console’s errors and the failed requests on your message": "把控制台的错误和失败的请求附加到你的消息",
+    "No errors in the console or the requests.": "控制台和请求里没有错误。",
+    "The errors are on your message.": "错误已附加到你的消息。",
+    "The errors couldn’t be added to your message.": "错误无法附加到你的消息。",
+    "Search tabs…": "搜索标签页…",
+    "Eden’s own profile, signed out of your sites": "Eden 自己的配置文件，未登录你的网站",
+    "Eden’s own profile": "Eden 自己的配置文件"
   }
 }

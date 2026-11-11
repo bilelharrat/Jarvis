@@ -772,6 +772,9 @@
 
   function renderSplit(next) {
     split = next && next.on ? next : { on: false };
+    // Eden Code's window has no dock: its Browser pane lays the right-hand tab out itself
+    // (code-browser.js); a hidden dock here would only take it away (split-bounds: none).
+    if (document.body.dataset.app === 'eden-code') return;
     document.body.classList.toggle('bp-split-on', split.on);
     splitPane.hidden = !split.on;
     splitTitle.textContent = split.on ? split.title || hostOf(split.url || '') || 'New tab' : '';

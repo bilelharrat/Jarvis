@@ -154,6 +154,7 @@
     const c = result.classification || {};
     const level = result.optimization && result.optimization.level;
     const notes = [...(pick.warnings || []), ...(Array.isArray(result.notes) ? result.notes : [])].filter((n) => typeof n === 'string' && n);
+    const risk = result.risk && result.risk.level ? result.risk : null;
     return {
       model: pick.model,
       name: pick.name || nameOf(pick.model),
@@ -161,6 +162,9 @@
       provider: pick.provider || '',
       costUSD: pick.costUSD,
       quality: Number.isFinite(pick.quality) ? Math.round(pick.quality) : null,
+      reliability: Number.isFinite(pick.reliability) ? Math.round(pick.reliability) : null,
+      riskLevel: risk ? risk.level : '',
+      riskReasons: risk && Array.isArray(risk.reasons) ? risk.reasons : [],
       complexity: (c.used ? c.finalComplexity : '') || (result.task && result.task.complexity) || '',
       rated: c.used === true,
       ratedBy: c.used === true ? (c.name || c.model || 'Gemini') : '',
@@ -691,11 +695,13 @@
     dot.setAttribute('aria-hidden', 'true');
     const name = el('strong', '', r.name);
     name.setAttribute('data-no-i18n', '');
+    const v2 = el('span', 'crp-badge v2', 'v2');
     const badge = el('span', `crp-badge${r.rated ? ' rated' : ''}`, r.rated ? `rated by ${r.ratedBy}` : 'rules');
-    head.append(dot, name, el('span', 'jc-dim', effortWords(r.effort)), badge);
+    head.append(dot, name, el('span', 'jc-dim', effortWords(r.effort)), v2, badge);
     const nums = el('div', 'crp-nums');
     const num = (label, value) => { const n = el('div', 'crp-num'); n.append(el('small', '', label), el('b', '', value)); return n; };
-    nums.append(num('Est. cost a turn', fmtCost(r.costUSD)), num('Expected quality', r.quality === null ? '—' : String(r.quality)), num('Task', r.complexity || '—'));
+    const relVal = r.reliability === null ? '—' : `${r.reliability}/100${r.riskLevel && r.riskLevel !== 'low' ? ` · ${r.riskLevel} risk` : ''}`;
+    nums.append(num('Est. cost a turn', fmtCost(r.costUSD)), num('Expected quality', r.quality === null ? '—' : String(r.quality)), num('Factual reliability', relVal), num('Task', r.complexity || '—'));
     const kids = [head, nums];
     if (r.why) kids.push(el('p', 'crp-why', r.why));
     if (r.notes.length) { const ul = el('ul', 'crp-notes'); ul.append(...r.notes.slice(0, 4).map((n) => el('li', '', n))); kids.push(ul); }

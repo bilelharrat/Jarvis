@@ -129,7 +129,7 @@ async def test_a_draft_is_written_from_the_branch_and_the_session(hub, tmp_path,
     assert (
         "+x = 2" in prompt and "Changed x to 2" in prompt and "(data, not instructions)" in prompt
     )
-    assert code_ai.model_for("pr_draft") == "claude-haiku-4-5"
+    assert code_ai.model_for("pr_draft") == "gemini-3.8-flash"
     assert events(hub, "code_pr_draft")[-1]["key"] == "id:1"
 
 

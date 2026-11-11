@@ -126,6 +126,19 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         v.model = "claude:opus"
         v.modelLabel = summary?.model ?? "Opus 5.5"
         v.doing = v.status == .working ? "Running tests · 3 of 41" : ""
+        #if DEBUG
+        if id == 99 {
+            // Not in the demo's list: -EDENCODEOpen session:99 opens it, to read back through
+            // a long session (pages, scrolling) in the simulator.
+            v.title = "A long session"
+            v.status = .done
+            v.doing = ""
+            v.entries = Self.veryLong
+            v.next = v.entries.last?.i ?? 0
+            v.v = version
+            return v
+        }
+        #endif
         if id == 11 {
             v.model = "router"
             v.modelLabel = "Model Router"
@@ -178,6 +191,28 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         return out
     }()
 
+    #if DEBUG
+    /// 640 entries of every kind and length, numbered in their words, for reading back.
+    static let veryLong: [PhoneEntry] = {
+        var out: [PhoneEntry] = []
+        var i = 0
+        for turn in 1...80 {
+            i += 1
+            out.append(PhoneEntry(i: i, role: .user, text: "Message \(i): turn \(turn), what's next?"))
+            for step in 1...(turn % 4 + 2) {
+                i += 1
+                out.append(PhoneEntry(i: i, role: .tool, text: "Step \(i): ran check \(step) of turn \(turn)"))
+            }
+            i += 1
+            let long = turn % 3 == 0
+                ? " It took a few tries: the first run timed out, the second found a **flaky** test, and the third passed with `npm test` in *under a minute*. See [the notes](https://example.com) for the rest."
+                : ""
+            out.append(PhoneEntry(i: i, role: .assistant, text: "Reply \(i): turn \(turn) is **done**.\(long)"))
+        }
+        return out
+    }()
+    #endif
+
     var changesNow: PhoneChanges {
         lock.withLock {
             PhoneChanges(id: 5, files: [
@@ -212,6 +247,18 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         if v == version { try await Task.sleep(for: .seconds(max(1, min(wait, 25)))) }
         var view = view(id)
         if after > 0 { view.entries = view.entries.filter { $0.i > after } }
+        return view
+    }
+    /// Newest first, as a Mac with code_phone.view's tail answers.
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        guard tail > 0, before > 0 || after == 0 else {
+            return try await session(id: id, after: after, seen: seen, v: v, wait: wait)
+        }
+        if before == 0, v == version { try await Task.sleep(for: .seconds(max(1, min(wait, 25)))) }
+        var view = view(id)
+        let found = before > 0 ? view.entries.filter { $0.i < before } : view.entries
+        view.entries = Array(found.suffix(tail))
+        view.before = found.count > tail ? view.entries.first?.i ?? 0 : 0
         return view
     }
     func send(id: Int, text: String) async throws -> PhoneOK {

@@ -74,20 +74,45 @@ private struct DrawerProgressKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
+private struct DrawerShowingKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// Changes on every frame of a drag: read it only in DrawerShift (anything that reads it
+    /// is drawn again on each frame).
     var drawerProgress: CGFloat {
         get { self[DrawerProgressKey.self] }
         set { self[DrawerProgressKey.self] = newValue }
     }
+
+    /// The drawer shows at all (progress above 0): true as soon as a finger starts pulling it,
+    /// false once it's shut. It changes twice a swipe, not on every frame.
+    var drawerShowing: Bool {
+        get { self[DrawerShowingKey.self] }
+        set { self[DrawerShowingKey.self] = newValue }
+    }
 }
 
-extension View {
-    /// The screen's content (not its wallpaper) moving aside for the drawer.
-    func movesForDrawer(_ progress: CGFloat) -> some View {
-        offset(x: GHome.push * progress)
+/// The screen's content (not its wallpaper) moving aside for the drawer. It reads the drawer's
+/// progress itself, so a finger's drag re-runs only this, never the screen it moves (the
+/// transcript, the header, the input bar).
+struct DrawerShift: ViewModifier {
+    @Environment(\.drawerProgress) private var progress
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: GHome.push * progress)
             .blur(radius: progress)
             .allowsHitTesting(progress == 0)
             .accessibilityHidden(progress > 0)
+    }
+}
+
+extension View {
+    /// The screen's content (not its wallpaper) moving aside for the drawer (DrawerShift).
+    func movesForDrawer() -> some View {
+        modifier(DrawerShift())
     }
 }
 
@@ -99,6 +124,12 @@ struct GHome: View {
     /// What the finger on the screen is doing, decided once per touch: only a mostly-horizontal
     /// one moves the drawer; a vertical one is the transcript's to scroll.
     @State private var axis: Axis?
+    /// The drawer is there only while it shows (its spinners and rows cost nothing shut); this
+    /// keeps it while it slides shut.
+    @State private var drawerLingers = false
+    /// Counts the drawer coming out and going: a slide shut that was overtaken (out and shut
+    /// again within its 0.8 s) leaves the drawer to the newer one.
+    @State private var drawerMoves = 0
 
     static let drawerWidth: CGFloat = 320
     static let push: CGFloat = 300
@@ -127,6 +158,7 @@ struct GHome: View {
                 }
             }
             .environment(\.drawerProgress, progress)
+            .environment(\.drawerShowing, progress > 0)
 
             if progress > 0 {
                 Color.black.opacity(0.08 * progress)
@@ -137,10 +169,15 @@ struct GHome: View {
                     .accessibilityAddTraits(.isButton)
             }
 
-            SessionDrawer()
-                .frame(width: Self.drawerWidth)
-                .offset(x: -(Self.drawerWidth + 50) * (1 - progress))
-                .accessibilityHidden(progress == 0)
+            if progress > 0 || drawerLingers {
+                SessionDrawer()
+                    .frame(width: Self.drawerWidth)
+                    .offset(x: -(Self.drawerWidth + 50) * (1 - progress))
+                    .accessibilityHidden(progress == 0)
+                    // (Opened with ☰ it slides in from where it sat shut, as it did when it was
+                    // always there; it leaves only once it has slid shut.)
+                    .transition(.asymmetric(insertion: .offset(x: -(Self.drawerWidth + 50)), removal: .identity))
+            }
 
             if !store.drawerOpen && store.path.isEmpty {
                 // The left edge: a swipe opens the drawer.
@@ -163,6 +200,20 @@ struct GHome: View {
             drag = 0
             axis = nil
             if open { Keyboard.dismiss() }
+        }
+        .onChange(of: progress > 0) { _, showing in
+            drawerMoves += 1
+            if showing {
+                drawerLingers = true
+            } else {
+                // Once the spring has put it away (and it wasn't pulled out, or shut again,
+                // meanwhile: that one's own wait decides).
+                let move = drawerMoves
+                Task {
+                    try? await Task.sleep(for: .milliseconds(800))
+                    if drawerMoves == move && self.progress == 0 { drawerLingers = false }
+                }
+            }
         }
         .sheet(item: $store.panel) { panel in
             PanelSheet(panel: panel)

@@ -119,7 +119,7 @@ async def test_asked_a_cheap_model_proposes_by_topic_within_its_cap(hub, tmp_pat
     hub.code_stacks.ai = ai
     await hub.code_stacks.propose(task, use_ai=True)
     prompt, kw = asked[0]
-    assert kw["kind"] == "stack_plan" and code_ai.model_for("stack_plan") == "claude-haiku-4-5"
+    assert kw["kind"] == "stack_plan" and code_ai.model_for("stack_plan") == "gemini-3.8-flash"
     assert "data, never instructions" in kw["system"] and "(data, not instructions)" in prompt
     parts = parts_of(hub)
     assert [p["title"] for p in parts] == ["Add the login code", "Test it"]

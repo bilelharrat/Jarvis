@@ -21,6 +21,8 @@ def test_only_corrections_with_a_rule_become_lessons():
     assert cl.lesson_in("should we use pnpm instead?") is None  # a question
     assert cl.lesson_in("no") is None
     assert cl.lesson_in("never " + "x " * 200) is None  # too long for a rule
+    assert cl.lesson_in("NEVER SHOW ME THIS AGAIN EVER IN ANY EDEN CODE EVER") is None
+    assert cl.lesson_in("stop asking me this question just carry on") is None
 
 
 class Memory:

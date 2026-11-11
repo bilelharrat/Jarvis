@@ -61,7 +61,13 @@ from .prefs import MODELS
 
 log = logging.getLogger("jarvis")
 
-# kind -> (model key in prefs.MODELS, calls a day)
+# kind -> (model key in GEMINI_MODELS / prefs.MODELS, calls a day)
+GEMINI_MODELS: dict[str, str] = {
+    "haiku": "gemini-3.8-flash",
+    "flash": "gemini-3.8-flash",
+    "sonnet": "gemini-4-argon",
+    "argon": "gemini-4-argon",
+}
 POLICY: dict[str, tuple[str, int]] = {
     "commit_message": ("haiku", 60),
     "review": ("sonnet", 20),
@@ -142,7 +148,8 @@ def budget_for(hub: Any) -> Budget:
 
 
 def model_for(kind: str) -> str:
-    return MODELS[POLICY[kind][0]]
+    key = POLICY[kind][0]
+    return GEMINI_MODELS.get(key, MODELS.get(key, "gemini-3.8-flash"))
 
 
 async def call(prompt: str, **kw: Any) -> str:

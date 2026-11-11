@@ -95,6 +95,14 @@ final class EdenCodeStore {
     }
     /// Face ID said yes to the window this time the app is open.
     var windowUnlocked = false
+    /// The iPad's Mac window (MacWindowView) is on screen. It has everything live over its own
+    /// connection, so the 5 s home poll stands down while it shows (a slow one keeps the Live
+    /// Activities and the badge right) and comes back at once when it goes.
+    var macWindowVisible = false {
+        didSet {
+            if oldValue && !macWindowVisible && polling != nil { startPolling() }
+        }
+    }
 
     struct ShownArtifact: Identifiable, Equatable {
         var session: Int
@@ -125,6 +133,12 @@ final class EdenCodeStore {
     }
 
     private var polling: Task<Void, Never>?
+    /// The sessions opened lately, with what each holds (SessionModel), so opening one again
+    /// carries on from where it was instead of loading it again. The last few only (newest
+    /// last); forgotten when the Mac in use (or the demo) changes.
+    @ObservationIgnored private var sessionModels: [Int: SessionModel] = [:]
+    @ObservationIgnored private var sessionOrder: [Int] = []
+    static let sessionsKept = 8
     private let liveActivities = EdenLiveActivities()
     private var lastPinOpened: Double {
         get { UserDefaults.standard.double(forKey: "edencode.lastPin") }
@@ -163,11 +177,14 @@ final class EdenCodeStore {
         }
         current = pairing
         MacStore.currentID = pairing.map(MacStore.key)
+        forgetSessions()
         backend = pairing.map { LiveBackend(api: $0.api) }
         // The relay (askeden.com, when signed in to the Eden account on this iPhone) is for
         // the Mac in use.
         MacRouter.pairingSource = { [pairing] in pairing }
-        Task { await MacRouter.shared.reload() }
+        let routed = Task { await MacRouter.shared.reload() }
+        // The iPad's Mac window was the Mac before's: closed, and what its page kept with it.
+        MacWindowHolder.shared.forget()
         home = PhoneHome()
         options = PhoneOptions()
         usage = nil
@@ -179,7 +196,8 @@ final class EdenCodeStore {
         path = []
         openSession = nil
         landed = false
-        if pairing != nil { Task { await refreshAll() } }
+        // (once the router knows this Mac, so the first call already goes the right way)
+        if pairing != nil { Task { await routed.value; await refreshAll() } }
     }
 
     func added(_ pairing: Pairing) {
@@ -259,12 +277,19 @@ final class EdenCodeStore {
     }
 
     /// Every 5 s while the app is in front (docs/eden-code-phone.md), and at once on a push.
+    /// Behind the iPad's Mac window, once a minute (macWindowVisible).
     func startPolling() {
         polling?.cancel()
         polling = Task { [weak self] in
+            var waited = 0
             while !Task.isCancelled {
-                await self?.refreshHome()
+                guard let self else { return }
+                if !self.macWindowVisible || waited >= 60 {
+                    await self.refreshHome()
+                    waited = 0
+                }
                 try? await Task.sleep(for: .seconds(5))
+                waited += 5
             }
         }
     }
@@ -272,6 +297,29 @@ final class EdenCodeStore {
     func stopPolling() {
         polling?.cancel()
         polling = nil
+    }
+
+    // MARK: - Sessions on screen
+
+    /// The session's model: the one kept from the last time it was open (it resumes its long
+    /// poll from there, fetching only what's new), else a new one. nil with no Mac.
+    func sessionModel(_ id: Int) -> SessionModel? {
+        guard let backend else { return nil }
+        sessionOrder.removeAll { $0 == id }
+        sessionOrder.append(id)
+        if let kept = sessionModels[id] { return kept }
+        let made = SessionModel(id: id, backend: backend)
+        sessionModels[id] = made
+        while sessionOrder.count > Self.sessionsKept {
+            sessionModels.removeValue(forKey: sessionOrder.removeFirst())?.forget()
+        }
+        return made
+    }
+
+    private func forgetSessions() {
+        for model in sessionModels.values { model.forget() }
+        sessionModels = [:]
+        sessionOrder = []
     }
 
     func note(_ error: Error) {
@@ -458,6 +506,7 @@ final class EdenCodeStore {
         demo = true
         macs = DemoBackend.macs
         current = macs.first
+        forgetSessions()
         backend = fixture
         MacRouter.pairingSource = { nil }
         home = fixture.homeNow

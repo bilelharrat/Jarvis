@@ -21,33 +21,58 @@ enum RelayPump {
     /// byte from it never reached the Mac.
     @discardableResult
     static func run(local: any RelaySocket, upstream: any RelaySocket) async -> Bool {
-        let heard = Flag()
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await copy(from: local, to: upstream, heard: nil) }
-            group.addTask { await copy(from: upstream, to: local, heard: heard) }
-            await group.next()  // one side is done: so is the stream
-            local.close()
-            upstream.close()
-        }
-        return heard.isSet
+        await pump(local: local, upstream: upstream).heard
     }
 
-    private static func copy(from source: any RelaySocket, to sink: any RelaySocket, heard: Flag?) async {
+    /// How a stream ended: whether the Mac ever sent a byte, and whether this side (URLSession,
+    /// WebKit) closed it first, before any answer: that says nothing about the Mac or the relay.
+    struct End: Equatable, Sendable {
+        var heard: Bool
+        var closedHere: Bool
+    }
+
+    /// `run`, telling `heard` the moment the Mac's first byte arrives (a stream that lives for
+    /// minutes, the window's socket, counts from then, not from its end).
+    static func pump(local: any RelaySocket, upstream: any RelaySocket, heard onHeard: @escaping @Sendable () -> Void = {}) async -> End {
+        let heard = Flag()
+        let closedHere = await withTaskGroup(of: Bool.self) { group -> Bool in
+            // Each says whether it was the local end closing (not the relay failing a send).
+            group.addTask { await copy(from: local, to: upstream, heard: nil, onHeard: nil) }
+            group.addTask {
+                _ = await copy(from: upstream, to: local, heard: heard, onHeard: onHeard)
+                return false
+            }
+            let first = await group.next() ?? false  // one side is done: so is the stream
+            local.close()
+            upstream.close()
+            return first
+        }
+        return End(heard: heard.isSet, closedHere: closedHere && !heard.isSet)
+    }
+
+    /// Copies until either end stops; true when it was the source that ended (rather than the
+    /// sink refusing a send).
+    private static func copy(from source: any RelaySocket, to sink: any RelaySocket, heard: Flag?,
+                             onHeard: (@Sendable () -> Void)?) async -> Bool {
         while !Task.isCancelled {
-            guard let data = try? await source.receive() else { return }
+            guard let data = try? await source.receive() else { return true }
             guard !data.isEmpty else { continue }
-            heard?.set()
+            if let heard, !heard.isSet {
+                heard.set()
+                onHeard?()
+            }
             var offset = 0
             while offset < data.count {  // never a frame over 64 KiB
                 let end = min(offset + maxFrame, data.count)
                 do {
                     try await sink.send(data.subdata(in: offset..<end))
                 } catch {
-                    return
+                    return false
                 }
                 offset = end
             }
         }
+        return true
     }
 
     final class Flag: @unchecked Sendable {
@@ -58,7 +83,8 @@ enum RelayPump {
     }
 }
 
-/// The iPhone's end of the encrypted relay: a listener on 127.0.0.1 (a random port) that
+/// The iPhone's end of the encrypted relay: a listener on 127.0.0.1 (a random port, the same
+/// one again when iOS takes it away) that
 /// turns each connection URLSession makes into one relay stream to the Mac, a WebSocket to
 /// `wss://askeden.com/api/relay/connect?to=<the Mac's device id>`. So JarvisAPI simply talks
 /// to `https://127.0.0.1:<port>` with the Mac's pinned fingerprint, and TLS runs end to end:
@@ -72,6 +98,13 @@ final class RelayTunnel: @unchecked Sendable {
     private let lock = NSLock()
     private var listener: NWListener?
     private var readyPort: UInt16?
+    /// The port it listened on last: asked for first when it listens again, so a page loaded
+    /// from it (the iPad's Mac window, whose address is this port) keeps working.
+    private var lastPort: UInt16?
+    /// The listener being made, shared by every request that asks meanwhile.
+    private var starting: Task<UInt16, Error>?
+    /// How many times it was stopped (a listener made before the last stop is closed at once).
+    private var stops = 0
     private var lastRefused: Date?
     private var lastHeard: Date?
 
@@ -97,15 +130,67 @@ final class RelayTunnel: @unchecked Sendable {
     /// The port it listens on, once it is.
     var port: UInt16? { lock.withLock { readyPort } }
 
-    /// Starts listening (once); the port.
+    /// Starts listening (once; callers meanwhile wait for the same listener); the port. When
+    /// iOS took the listener away, the next call listens again, on the same port when it's free.
     func start() async throws -> UInt16 {
-        if let port { return port }
+        let (ready, making): (UInt16?, Task<UInt16, Error>?) = lock.withLock {
+            if let readyPort { return (readyPort, nil) }
+            if let starting { return (nil, starting) }
+            let task = Task { try await self.listen() }
+            starting = task
+            return (nil, task)
+        }
+        if let ready { return ready }
+        guard let making else { throw NWError.posix(.EADDRNOTAVAIL) }
+        return try await making.value
+    }
+
+    private func listen() async throws -> UInt16 {
+        let (previous, stops) = lock.withLock { (lastPort, self.stops) }
+        do {
+            var made: (NWListener, UInt16)?
+            if let previous { made = try? await open(on: previous) }
+            if made == nil { made = try await open(on: nil) }
+            guard let (listener, port) = made else { throw NWError.posix(.EADDRNOTAVAIL) }
+            let kept = lock.withLock { () -> Bool in
+                guard stops == self.stops else { return false }  // stopped meanwhile
+                starting = nil
+                self.listener = listener
+                readyPort = port
+                lastPort = port
+                return true
+            }
+            guard kept else {
+                listener.cancel()
+                throw CancellationError()
+            }
+            return port
+        } catch {
+            lock.withLock { if stops == self.stops { starting = nil } }
+            throw error
+        }
+    }
+
+    /// A listener on loopback: on `port`, or on any free port (nil).
+    private func open(on port: UInt16?) async throws -> (NWListener, UInt16) {
         let parameters = NWParameters.tcp
         parameters.requiredInterfaceType = .loopback  // nothing off this iPhone can connect
-        let listener = try NWListener(using: parameters)
+        let listener: NWListener
+        if let port {
+            guard let wanted = NWEndpoint.Port(rawValue: port) else { throw NWError.posix(.EADDRNOTAVAIL) }
+            listener = try NWListener(using: parameters, on: wanted)
+        } else {
+            listener = try NWListener(using: parameters)
+        }
         listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
-        let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
+        let ready: UInt16 = try await withCheckedThrowingContinuation { continuation in
             let resumed = RelayPump.Flag()
+            let fail: @Sendable (Error) -> Void = { error in
+                guard !resumed.isSet else { return }
+                resumed.set()
+                listener.cancel()
+                continuation.resume(throwing: error)
+            }
             listener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
@@ -118,11 +203,15 @@ final class RelayTunnel: @unchecked Sendable {
                     }
                 case .failed(let error):
                     guard !resumed.isSet else {
-                        self?.dropped(listener)  // iOS took it away: the next request starts another
+                        // iOS took it away: the next request starts another. Cancelled, so its
+                        // port is free again for that one (and these handlers let go of it).
+                        self?.dropped(listener)
+                        listener.cancel()
                         return
                     }
-                    resumed.set()
-                    continuation.resume(throwing: error)
+                    fail(error)
+                case .waiting(let error) where port != nil:
+                    fail(error)  // that port isn't to be had: any other will do
                 case .cancelled:
                     self?.dropped(listener)
                 default:
@@ -131,11 +220,7 @@ final class RelayTunnel: @unchecked Sendable {
             }
             listener.start(queue: queue)
         }
-        lock.withLock {
-            self.listener = listener
-            readyPort = port
-        }
-        return port
+        return (listener, ready)
     }
 
     private func dropped(_ listener: NWListener) {
@@ -146,9 +231,14 @@ final class RelayTunnel: @unchecked Sendable {
         }
     }
 
+    /// The listener goes as when iOS takes it away (tests).
+    func dropListener() {
+        lock.withLock { listener }?.cancel()
+    }
+
     func stop() {
         let listener = lock.withLock {
-            defer { self.listener = nil; readyPort = nil }
+            defer { self.listener = nil; readyPort = nil; starting = nil; stops += 1 }
             return self.listener
         }
         listener?.cancel()
@@ -165,14 +255,23 @@ final class RelayTunnel: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         let local = ConnectionRelaySocket(connection, queue: queue)
-        guard let upstream = makeUpstream() else {
-            local.close()
-            return
-        }
         Task {
-            let heard = await RelayPump.run(local: local, upstream: upstream)
-            self.lock.withLock {
-                if heard { self.lastHeard = Date() } else { self.lastRefused = Date() }
+            // The account's token is read here, off the queue every local connection's
+            // callbacks run on.
+            guard let upstream = self.makeUpstream() else {
+                local.close()
+                return
+            }
+            let end = await RelayPump.pump(local: local, upstream: upstream) {
+                self.lock.withLock { self.lastHeard = Date() }
+            }
+            // A stream that heard the Mac worked (even after it said nothing for a while); one
+            // closed from this side before any answer (a request given up, a socket WebKit
+            // opened and never used) says nothing; any other never reached the Mac.
+            if end.heard {
+                self.lock.withLock { self.lastHeard = Date() }
+            } else if !end.closedHere {
+                self.lock.withLock { self.lastRefused = Date() }
             }
         }
     }

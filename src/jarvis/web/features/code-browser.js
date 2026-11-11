@@ -2,7 +2,7 @@
 // pane beside the conversation (the title bar's globe, ⌥⌘B), the same as Terminal and Changes.
 // - The engine is the app's (app/main.js): its tabs, ad blocker, per-site permissions,
 //   downloads and sign-ins, in Eden Code's own profile. The page is a native view laid over
-//   the pane's slot (jarvisApp.browser.place), so it goes where it's told: the slot is watched
+//   the pane's slot (edenCodeApp.browser.place), so it goes where it's told: the slot is watched
 //   every frame while the pane is open (a window resized, full screen, the pane dragged wider)
 //   and the view is moved, or taken off when the pane closes or another pane takes its place.
 // - A native view is drawn above every element of the page, so when anything of the page lies
@@ -20,6 +20,12 @@
 //   copied), sizes (Desktop, Tablet, Phone), light or dark, the console and requests (what
 //   the agent reads), the page's source, zoom, find, print, save as PDF, the default browser.
 //   The app side of these is app/browser-pane.js; the page's own keys come through main.js.
+// - Full screen, as the old dock had it (the toolbar's last button, ⌃⌘F from anywhere in the
+//   window): the browser takes the window, its tabs, toolbar, find and downloads kept, its top
+//   clear of the window's buttons. Esc leaves it first, from the window and from the page; Esc
+//   in the pane closes its own lists and panels, then full screen, then the browser, and never
+//   reaches the conversation (where it would stop a session at work). A page's own full screen
+//   (a video) hides the chrome too, and ending it puts back what was there before.
 // - Dev servers (devservers.py, through code_verify's cv_state and devservers events): the
 //   project's running server is offered above the page, and opened by itself when the pane
 //   shows only an empty tab or the start page; a configured one that isn't running offers
@@ -303,29 +309,106 @@
     return rows;
   }
 
-  // A key the pane hears while its toolbar, address or tabs have the keyboard (the page's own
-  // come from the app as browser:shortcut): the same keys as Chrome's and the Claude app's.
-  function keyAction(e) {
-    const key = String((e && e.key) || '').toLowerCase();
-    const cmd = Boolean(e && e.metaKey);
-    if (e && e.ctrlKey && !cmd && key === 'tab') return e.shiftKey ? 'previous' : 'next';
-    if (!cmd || (e.ctrlKey && key !== 'f')) return '';
-    if (e.ctrlKey) return 'full';
+  // A key the window hears for the browser (the page's own come from the app as
+  // browser:shortcut): the same keys as Chrome's and the Claude app's. ⌘ on a Mac is Ctrl
+  // elsewhere (mac false), and ⌃⌘F's ⌃ is then the Windows key, as app.js's cmd() and other().
+  function keyAction(e, mac = true) {
+    if (!e) return '';
+    const key = String(e.key || '').toLowerCase();
+    const cmd = Boolean(mac ? e.metaKey : e.ctrlKey);
+    const other = Boolean(mac ? e.ctrlKey : e.metaKey);
+    if (e.ctrlKey && !e.metaKey && !e.altKey && key === 'tab') return e.shiftKey ? 'previous' : 'next';
+    if (!cmd) return '';
+    if (other) return key === 'f' || e.code === 'KeyF' ? 'full' : '';
     if (e.altKey) return key === 'i' || e.code === 'KeyI' ? 'devtools' : '';
     if (e.shiftKey) {
       if (key === 't') return 'reopen';
+      if (key === 'a' || e.code === 'KeyA') return 'tab-search';
+      if (key === 'n' || e.code === 'KeyN') return 'private-tab';
       if (key === '[' || key === '{') return 'previous';
       if (key === ']' || key === '}') return 'next';
       return '';
     }
-    const plain = { t: 'new-tab', w: 'close-tab', l: 'address', f: 'find', r: 'reload', '[': 'back', ']': 'forward', p: 'print', '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset' };
+    const plain = { t: 'new-tab', w: 'close-tab', l: 'address', f: 'find', d: 'bookmark', y: 'history', r: 'reload', '[': 'back', ']': 'forward', p: 'print', '=': 'zoom-in', '+': 'zoom-in', '-': 'zoom-out', '0': 'zoom-reset' };
     if (plain[key]) return plain[key];
     if (/^[1-9]$/.test(key)) return `tab${key}`;
     return '';
   }
 
+  // Where the window hears a browser key while the pane is open, as the old dock did: 'any'
+  // from anywhere, even typing in a field of the window's own (⌘T, ⌘W, ⌃Tab, ⌃⌘F, ⌥⌘I, ⇧⌘T,
+  // ⇧⌘[ ⇧⌘], ⇧⌘N); 'window' from anywhere but such a field (⌘L, ⌘D, ⌘Y, ⌘R, ⌘[ ⌘], ⌘P, zoom);
+  // 'pane' only while the pane has the keyboard, since Eden Code has the same keys for itself
+  // (⌘F finds in the conversation, ⇧⌘A is Needs attention, ⌘1–6 are split view's panes).
+  const ANY_KEYS = new Set(['new-tab', 'close-tab', 'next', 'previous', 'full', 'devtools', 'reopen', 'private-tab']);
+  function keyWhere(action) {
+    if (action === 'find' || action === 'tab-search' || /^tab[1-9]$/.test(action)) return 'pane';
+    return ANY_KEYS.has(action) ? 'any' : 'window';
+  }
+  // Whether the browser takes a key: pressed in the pane, any of its; elsewhere, by keyWhere.
+  function keyHeard(action, { inPane = false, typing = false } = {}) {
+    if (!action) return false;
+    if (inPane) return true;
+    const where = keyWhere(action);
+    return where === 'any' || (where === 'window' && !typing);
+  }
+
+  // Tab search (⇧⌘A): every word typed is in the tab's title or address (features/browser.js tabMatches).
+  function tabMatches(tab, query) {
+    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = `${(tab && tab.title) || ''} ${String((tab && tab.url) || '').replace(/^[a-z]+:\/\/(www\.)?/i, '')}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  }
+
+  // Every folder the bookmarks are in, and the folders those are in, sorted ("Work",
+  // "Work/Reading"); and how many bookmarks each holds, its subfolders' too (features/browser.js folderTree).
+  function folderTree(bookmarks) {
+    const counts = new Map();
+    for (const b of bookmarks || []) {
+      const parts = String((b && b.folder) || '').split('/').filter(Boolean);
+      for (let i = 1; i <= parts.length; i++) {
+        const path = parts.slice(0, i).join('/');
+        counts.set(path, (counts.get(path) || 0) + 1);
+      }
+    }
+    return [...counts.keys()].sort((a, b) => a.localeCompare(b)).map((path) => ({ path, count: counts.get(path), depth: path.split('/').length - 1 }));
+  }
+
+  // ★ lit: the page on show is one of the bookmarks.
+  function bookmarked(bookmarks, url) {
+    const u = String(url || '');
+    return /^https?:/i.test(u) && (bookmarks || []).some((b) => b && b.url === u);
+  }
+
+  // The ad-block shield in the address (main.js's st.shields): on a web page only, lit while
+  // blocking there, with how many it blocked; its tooltip says what a click and an ⌥-click do.
+  function shieldView(sh, url, tr = (x) => x) {
+    if (!sh || !sh.ready || sh.research || !/^https?:/i.test(String(url || ''))) return { hidden: true, pressed: false, count: '', title: '' };
+    const on = Boolean(sh.on && !sh.allowed);
+    const n = Math.max(0, Number(sh.blocked) || 0);
+    const site = String(sh.site || '');
+    const title = !sh.on ? tr('Ad blocking is off everywhere · ⌥-click to turn it on')
+      : sh.allowed ? `${tr('Ads allowed on')} ${site} · ${tr('click to block them again')}`
+        : `${n} ${tr('ads and trackers blocked on this page')} · ${tr('click to allow them on')} ${site} · ${tr('⌥-click: off everywhere')}`;
+    return { hidden: false, pressed: on, count: on && n ? (n > 999 ? '999+' : String(n)) : '', title };
+  }
+
+  // What "Send errors to chat" puts on the message: the console's errors and the requests that
+  // failed, on the page on show ('' when there are none). The page's own words: they go as a
+  // document on the message, never as the owner's.
+  function errorReport(url, consoleEntries = [], networkEntries = [], limit = 40) {
+    const errors = logRows('console', consoleEntries).filter((r) => r.level === 'error').slice(-limit);
+    const failed = logRows('network', networkEntries).filter((r) => r.level === 'error').slice(-limit);
+    if (!errors.length && !failed.length) return '';
+    const lines = [`Errors in the browser on ${String(url || '') || 'the page'}`];
+    if (errors.length) lines.push('', 'Console:', ...errors.map((r) => `${r.text}${r.meta ? ` (${r.meta})` : ''}`));
+    if (failed.length) lines.push('', 'Failed requests:', ...failed.map((r) => `${r.head} ${r.text}`));
+    return lines.join('\n');
+  }
+
   // The ⋯ menu's rows (app/browser-pane-lib.js menuTemplate shows them natively and answers
-  // with the id picked), with the pane's state checked. tr: the window's translator.
+  // with the id picked), with the pane's state checked. tr: the window's translator. What the
+  // toolbar drops when the pane is narrow (bookmarks, history, the console) is here too.
   function menuSpec(st = {}, view = {}, tr = (x) => x) {
     const pane = st.pane || {};
     const web = /^https?:/i.test(String(st.url || ''));
@@ -333,6 +416,12 @@
     const radio = (id, label, checked) => ({ id, label: tr(label), type: 'radio', checked });
     return [
       { id: 'private', label: tr('New private tab') },
+      { id: 'tab-search', label: tr('Search tabs…') },
+      { id: 'bookmarks', label: tr('Bookmarks'), type: 'checkbox', checked: view.panel === 'bookmarks' },
+      { id: 'history', label: tr('History'), type: 'checkbox', checked: view.panel === 'history' },
+      { type: 'separator' },
+      { id: 'split', label: tr(view.split ? 'Close split view' : 'Split view') },
+      { id: 'popout', label: tr('Open in a window'), enabled: page },
       { type: 'separator' },
       { label: tr('Screenshot'), enabled: page, submenu: [
         { id: 'shot:attach', label: tr('Attach to your message') },
@@ -371,26 +460,61 @@
   // Where a tab dropped on another's near or far half goes in the list without it (features/browser.js dropIndex).
   const dropIndex = (from, target, after) => target + (after ? 1 : 0) - (from < target ? 1 : 0);
 
+  // Split view: where the right-hand tab's page goes (the window's CSS pixels, as
+  // browser-parity.js split-bounds takes them), its area beside the page; null while that
+  // doesn't show (none, or too small to see), and the app takes it off.
+  function splitBounds(rect) {
+    if (!rect || !(rect.width >= 8) || !(rect.height >= 8)) return null;
+    return { x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) };
+  }
+
+  // The full screen button's tooltip (the old dock's words): its key to go in, Esc to come out.
+  function fullTitle(on) {
+    return on ? 'Leave full screen (Esc)' : 'Full screen (⌃⌘F)';
+  }
+
+  // What Esc does in the browser, the most specific thing first, as Eden Code's own Esc: one of
+  // the pane's lists or panels closes ('popup'), then full screen ends ('full'), then, pressed in
+  // the pane itself, the browser closes ('close'). Pressed in the page, only full screen ends: a
+  // page's Esc is its own (its dialog). While a page's own full screen (a video) has the window,
+  // its Esc is the page's: one pressed in the window does nothing ('hold'). '' when the Esc isn't
+  // the browser's: pressed elsewhere in the window beside a browser that isn't full screen, it's
+  // the conversation's. Nothing here ever stops a session at work.
+  //   popup: a list or panel of the pane's is open; full: the browser's full screen; pageFull:
+  //   a page's own; inside: pressed in the pane; page: pressed in the page.
+  function escapeStep({ popup = false, full = false, pageFull = false, inside = false, page = false } = {}) {
+    if (page) return full && !pageFull ? 'full' : '';
+    if (pageFull) return 'hold';
+    if (!inside && !full) return '';
+    if (popup) return 'popup';
+    if (full) return 'full';
+    return 'close';
+  }
+
   const api = {
     hostOf, isLocalUrl, fieldText, addressKind, tabTitle, sessionOf, blankish, devOffer, paneWidth,
     probePoints, covered, rectKey, pickBlocked, agentWords, security, inlineCompletion, presetRect, findLabel,
-    fileSize, downloadNote, downloadShare, logRows, keyAction, menuSpec, dropIndex, PRESETS,
+    fileSize, downloadNote, downloadShare, logRows, keyAction, menuSpec, dropIndex, fullTitle, escapeStep, PRESETS,
+    keyWhere, keyHeard, tabMatches, folderTree, bookmarked, shieldView, errorReport, splitBounds,
     HELD, NOT_LOCAL, NO_APP, ACTIVE_MS, MIN_W, MAIN_MIN,
   };
   if (typeof module === 'object' && module.exports) { module.exports = api; return; }
 
-  const F = root.jarvisFeatures;
+  const F = root.edenCodeFeatures || root.jarvisFeatures;
   if (!F) return;
   const { el, t } = F;
   const mine = (node) => { node.setAttribute('data-no-i18n', ''); return node; };
-  const browser = () => (root.jarvisApp && root.jarvisApp.browser && root.jarvisApp.browser.place ? root.jarvisApp.browser : null);
+  const appRoot = () => root.edenCodeApp || root.jarvisApp;
+  const browser = () => { const a = appRoot(); return a && a.browser && a.browser.place ? a.browser : null; };
   const inCode = () => document.body.dataset.app === 'eden-code' || document.body.classList.contains('eden-code');
   const paneEl = () => F.$('jc-pane');
   const shownNow = () => { const p = paneEl(); return Boolean(p && !p.hidden && p.dataset.kind === 'browser'); };
+  // A Mac's keys (⌘), else Ctrl's: app.js's IS_MAC where it's loaded.
+  const mac = () => (typeof IS_MAC !== 'undefined' ? Boolean(IS_MAC) : !(typeof navigator === 'object' && navigator && /Win|Linux|CrOS/i.test(String(navigator.platform || ''))));
 
   function note(text) {
     if (typeof jcNote === 'function') jcNote(t(text));
-    const a11y = root.jarvisAccessibility;
+    const a11y = root.edenCodeAccessibility || root.jarvisAccessibility;
     if (a11y && a11y.announce) a11y.announce(t(text));
   }
 
@@ -419,6 +543,20 @@
     clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.3"/>',
     sound: '<path d="M2.5 6.2h2.2L8 3.5v9L4.7 9.8H2.5z"/><path d="M10.5 5.8a3.2 3.2 0 010 4.4"/>',
     muted: '<path d="M2.5 6.2h2.2L8 3.5v9L4.7 9.8H2.5z"/><path d="M10.6 6.3l3.4 3.4M14 6.3l-3.4 3.4"/>',
+    expand: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
+    shrink: '<path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/>',
+    shield: '<path d="M8 1.6l5.4 2v4.1c0 3.3-2.3 5.7-5.4 6.7-3.1-1-5.4-3.4-5.4-6.7V3.6z"/>',
+    book: '<path d="M3 2.5h7.5a2 2 0 012 2v9H5a2 2 0 01-2-2z"/><path d="M3 11.5a2 2 0 012-2h7.5"/>',
+    history: '<path d="M2.7 8.6A5.4 5.4 0 104.2 4.2"/><path d="M2.3 2.4v2.8h2.8"/><path d="M8 5.2V8l2 1.3"/>',
+    console: '<rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M4.8 6.5L6.8 8l-2 1.5M8.5 10h2.7"/>',
+    private: '<path d="M1.8 6.6c1.9-.8 3.9-1.1 6.2-1.1s4.3.3 6.2 1.1"/><path d="M2.6 7l.6 2.9a1.9 1.9 0 001.9 1.5h.4a1.9 1.9 0 001.9-1.6M13.4 7l-.6 2.9a1.9 1.9 0 01-1.9 1.5h-.4a1.9 1.9 0 01-1.9-1.6M7 9.6h2"/>',
+    agent: '<path d="M8 1.8l1.4 3.9 3.9 1.4-3.9 1.4L8 12.4 6.6 8.5 2.7 7.1l3.9-1.4z"/>',
+    window: '<rect x="1.8" y="3" width="12.4" height="10" rx="1.8"/><path d="M1.8 5.8h12.4"/>',
+    folder: '<path d="M2 4.6A1.6 1.6 0 013.6 3h2.6l1.5 1.6h4.7A1.6 1.6 0 0114 6.2v5.2A1.6 1.6 0 0112.4 13H3.6A1.6 1.6 0 012 11.4z"/>',
+    chevron: '<path d="M6 4l4 4-4 4"/>',
+    pencil: '<path d="M10.8 2.8l2.4 2.4L6 12.4 3 13l.6-3z"/>',
+    split: '<rect x="2" y="3" width="12" height="10" rx="1.8"/><path d="M8 3v10"/>',
+    swap: '<path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/>',
   };
   function icon(name, size = 15) {
     const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -432,7 +570,7 @@
     const b = el('button', 'cb-btn');
     b.type = 'button';
     b.title = t(label);
-    b.setAttribute('aria-label', t(label.replace(/ \((?:⌘|⇧|↩|Esc|hold)[^)]*\)$/, '')));  // (its key or hint only in the tooltip)
+    b.setAttribute('aria-label', t(label.replace(/ \((?:⌘|⌃|⇧|↩|Esc|hold)[^)]*\)$/, '')));  // (its key or hint only in the tooltip)
     b.append(icon(name));
     b.addEventListener('click', run);
     return b;
@@ -447,6 +585,10 @@
     project: '', configs: [], servers: [], autoOpened: new Set(), wantOpen: '',
     activity: null, held: false, inflight: 0, peekAt: 0, peekTimer: 0, picking: false, devtools: '',
     preset: '', drawer: false, drawerKind: 'console', logs: null, logTimer: 0, findText: '', unsafe: false, dragTab: null, dtShare: 0,
+    // the panel in the page's place ('tabs', 'library' or ''), and what it shows
+    panel: '', panelFrom: null, libKind: 'bookmarks', lib: { bookmarks: [], history: [] }, openFolders: new Set(), editing: '',
+    tabAt: 0, tabsFound: [], tabFocus: null, docked: null,
+    split: null, splitPlaced: '',  // split view: browser-parity.js's { tab, title, url } while it's on; where its page was last laid
   };
 
   function titleOf(id) {
@@ -460,7 +602,8 @@
   const pane = () => { const b = browser(); return b && b.pane ? b.pane : null; };
   const ask = (msg) => { const p = pane(); return p ? Promise.resolve(p(msg)).catch(() => null) : Promise.resolve(null); };
   const feature = (name, msg) => {
-    const f = root.jarvisApp && root.jarvisApp.feature;
+    const a = appRoot();
+    const f = a && a.feature;
     return f ? Promise.resolve(f.invoke(`feature:browser:${name}`, msg)).catch(() => null) : Promise.resolve(null);
   };
   const nav = (action, url) => { const b = browser(); if (b) b.nav(action, url); };
@@ -490,8 +633,17 @@
     tabs.setAttribute('aria-label', t('Tabs'));
     const newTab = tool('plus', 'New tab (⌘T)', () => { const b = browser(); if (b) b.tab('new'); setTimeout(focusAddress, 120); });
     newTab.classList.add('cb-newtab');
+    // every open tab, found by its title or address (⇧⌘A), as the old dock's tabs button
+    const tabSearch = tool('tab', 'Search tabs (⌘⇧A)', () => toggleTabSearch());
+    tabSearch.classList.add('cb-newtab');
+    tabSearch.setAttribute('aria-pressed', 'false');
+    const closePaneBtn = tool('close', 'Close browser', () => {
+      if (typeof closePane === 'function') closePane();
+      else F.openPane('');
+    });
+    closePaneBtn.classList.add('cb-newtab', 'cb-pane-close');
     const strip = el('div', 'cb-strip');
-    strip.append(tabs, newTab);
+    strip.append(tabs, newTab, tabSearch, closePaneBtn);
 
     const bar = el('form', 'cb-bar');
     bar.setAttribute('role', 'toolbar');
@@ -526,7 +678,32 @@
     const suggest = el('div', 'cb-suggest');
     suggest.hidden = true;
     suggest.setAttribute('role', 'listbox');
-    field.append(site, input, chips, zoom, suggest);
+    // "Private" while the tab on show is a private one
+    const privatePill = el('span', 'cb-private', 'Private');
+    privatePill.hidden = true;
+    privatePill.prepend(icon('private', 12));
+    // the ad-block shield: what it blocked here; a click allows the site (or blocks it again),
+    // ⌥-click (⌥↩ from the keyboard) turns blocking off or on everywhere
+    const shield = el('button', 'cb-shield');
+    shield.type = 'button';
+    shield.hidden = true;
+    shield.setAttribute('aria-label', t('Ad blocking'));
+    shield.setAttribute('aria-pressed', 'true');
+    const blocked = mine(el('span', 'cb-blocked'));
+    shield.append(icon('shield', 13), blocked);
+    shield.addEventListener('click', (e) => shields(e.altKey ? 'toggle' : 'site'));
+    shield.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.altKey) { e.preventDefault(); e.stopPropagation(); shields('toggle'); }
+    });
+    // ★: lit when the page is a bookmark; a click (⌘D) adds it or takes it off
+    const star = el('button', 'cb-star');
+    star.type = 'button';
+    star.title = t('Bookmark this page (⌘D)');
+    star.setAttribute('aria-label', t('Bookmark this page'));
+    star.setAttribute('aria-pressed', 'false');
+    star.append(icon('star', 13));
+    star.addEventListener('click', () => toggleBookmark());
+    field.append(site, privatePill, input, chips, zoom, shield, star, suggest);
     field.addEventListener('mousedown', (e) => { if (e.target === field) { e.preventDefault(); input.focus(); } });
     const pick = tool('pick', 'Select element: send it with your next message', () => selectElement());
     pick.classList.add('cb-pick');
@@ -534,8 +711,23 @@
     const shot = tool('camera', 'Screenshot', () => shotMenu());
     const tools = tool('tools', 'Developer tools', () => ask({ action: 'devtools', mode: 'docked', toggle: true }).then(drawState));
     tools.setAttribute('aria-pressed', 'false');
+    // the console and the requests (the drawer under the page, where its errors go to the chat)
+    const logsBtn = tool('console', 'Console and network', () => setDrawer(!S.drawer));
+    logsBtn.classList.add('cb-narrow-1');
+    logsBtn.setAttribute('aria-pressed', 'false');
+    // bookmarks and history (⌘Y), one panel in the page's place with a tab for each
+    const marksBtn = tool('book', 'Bookmarks', () => toggleLibrary('bookmarks'));
+    marksBtn.classList.add('cb-narrow-1');
+    marksBtn.setAttribute('aria-pressed', 'false');
+    const historyBtn = tool('history', 'History (⌘Y)', () => toggleLibrary('history'));
+    historyBtn.classList.add('cb-narrow-2');
+    historyBtn.setAttribute('aria-pressed', 'false');
     const more = tool('more', 'More', () => moreMenu());
-    bar.append(back, fwd, reload, field, pick, shot, tools, more);
+    // full screen: last, after ⋯, as in the old dock (its label stays; aria-pressed says which)
+    const full = tool('expand', fullTitle(false), () => setFull(!isFull()));
+    full.classList.add('cb-full-btn');
+    full.setAttribute('aria-pressed', 'false');
+    bar.append(back, fwd, reload, field, pick, shot, tools, logsBtn, marksBtn, historyBtn, more, full);
     bar.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = input.value.trim();
@@ -635,7 +827,25 @@
     dtGrip.setAttribute('aria-label', t('Resize the developer tools'));
     dt.append(dtGrip, el('p', 'cb-dt-note', 'Developer tools'));
     gripDrag(dtGrip, stage);
-    stage.append(slot, dt);
+    // tab search, and bookmarks and history: a panel in the page's place (the page steps aside
+    // while it shows, its picture behind: a native view would be drawn over anything here)
+    const panel = el('section', 'cb-panel');
+    panel.hidden = true;
+    panel.addEventListener('keydown', panelKey);
+    // split view (⋯, or a tab's own menu: Show beside): the right-hand tab beside the page, its
+    // own page laid over .cb-split-area by the app (browser-parity.js) and stepped aside with it
+    const split = el('div', 'cb-split');
+    split.hidden = true;
+    split.setAttribute('role', 'region');
+    split.setAttribute('aria-label', t('Split view'));
+    const splitHead = el('div', 'cb-split-head');
+    const splitTitle = mine(el('span', 'cb-split-title'));
+    const swap = tool('swap', 'Swap sides', () => feature('split', { action: 'swap' }));
+    const unsplit = tool('close', 'Close split view', () => feature('split', { action: 'close' }));
+    splitHead.append(icon('split', 13), splitTitle, swap, unsplit);
+    const splitArea = el('div', 'cb-split-area');
+    split.append(splitHead, splitArea);
+    stage.append(slot, split, dt, panel);
 
     // the page's console and requests: what the agent reads too (browser_console, browser_network)
     const drawer = el('section', 'cb-drawer');
@@ -654,8 +864,13 @@
     const segNetwork = segBtn('network', 'Network');
     seg.append(segConsole, segNetwork);
     const drawerNote = el('small', 'cb-drawer-note', 'Eden reads these too');
+    // the console's errors and the failed requests, onto the message as a document of the page's
+    const sendErrors = el('button', 'jc-mini cb-send-errors', 'Send errors to chat');
+    sendErrors.type = 'button';
+    sendErrors.title = t('Put the console’s errors and the failed requests on your message');
+    sendErrors.addEventListener('click', () => errorsToChat());
     const drawerX = tool('close', 'Close', () => setDrawer(false));
-    drawerHead.append(seg, drawerNote, drawerX);
+    drawerHead.append(seg, drawerNote, sendErrors, drawerX);
     const logs = el('ol', 'cb-logs');
     drawer.append(drawerHead, logs);
 
@@ -666,9 +881,11 @@
     box.append(strip, bar, find, progress, agent, asks, offer, msg, stage, drawer, dls);
     box.addEventListener('keydown', paneKey);
     S.parts = {
-      box, tabs, back, fwd, reload, field, site, input, setKind, chips, zoom, suggest, pick, shot, tools, more,
+      box, tabs, back, fwd, reload, field, site, input, setKind, chips, zoom, suggest, pick, shot, tools, more, full,
       find, findInput, findCount, progress, offer, agent, agentPic, agentWhat, agentWhere, take, give, asks, msg, msgText,
       stage, slot, snap, empty, size, dt, drawer, segConsole, segNetwork, drawerNote, logs, dls,
+      tabSearch, privatePill, shield, blocked, star, logsBtn, marksBtn, historyBtn, panel, sendErrors,
+      split, splitTitle, splitArea,
     };
     adoptAsks();
     return box;
@@ -772,6 +989,12 @@
     p.size.hidden = !S.preset;
     if (S.preset) p.size.textContent = `${PRESETS[S.preset].w} × ${PRESETS[S.preset].h}${info.fit && info.fit < 1 ? ` · ${Math.round(info.fit * 100)}%` : ''}`;
     if (st.error) { p.msgText.textContent = String(st.error); p.msg.hidden = false; } else if (!st.loading) p.msg.hidden = true;
+    const onShow = (st.tabs || []).find((x) => x.active);
+    p.privatePill.hidden = !(onShow && onShow.private);
+    drawShield();
+    drawStar();
+    p.logsBtn.setAttribute('aria-pressed', String(S.drawer));
+    drawFull();
     drawTabs(st.tabs || []);
   }
 
@@ -785,15 +1008,34 @@
     return c;
   }
 
+  // A tab's mark before its name: in a window of its own, private, or in Eden's own profile
+  // (signed out of the owner's sites), as the old dock marked them.
+  function tabMark(name, words, said) {
+    const mark = el('span', `cb-tab-mark ${name}`);
+    mark.append(icon(name, 11));
+    mark.title = t(words);
+    mark.setAttribute('aria-label', t(said));
+    mark.setAttribute('role', 'img');
+    return mark;
+  }
+
   let tabsKey = '';
   function drawTabs(list) {
-    const shown = list.filter((x) => !x.popout);
-    const key = JSON.stringify(shown.map((x) => [x.id, x.title, x.url, x.active, x.loading, x.owner, (x.favicon || '').length, x.private, x.pinned, x.audible, x.muted]));
+    // every tab, those in a window of their own too (a click brings that window forward)
+    const shown = list;
+    const key = JSON.stringify(shown.map((x) => [x.id, x.title, x.url, x.active, x.loading, x.owner, (x.favicon || '').length, x.private, x.pinned, x.audible, x.muted, x.popout, x.agentProfile, x.split]));
     if (key === tabsKey) return;
     tabsKey = key;
     const { tabs } = S.parts;
+    // a tab with the keyboard keeps it through the redraw (or hands it to the tab an arrow picked)
+    const focused = tabs.contains(document.activeElement) ? document.activeElement.closest('.cb-tab') : null;
+    const want = focused ? (S.tabFocus !== null ? S.tabFocus : Number(focused.dataset.tab)) : null;
+    S.tabFocus = null;
+    const clearDrops = () => { for (const node of tabs.querySelectorAll('.cb-tab')) node.classList.remove('drop-before', 'drop-after', 'dragging'); };
     tabs.replaceChildren(...shown.map((tab, at) => {
-      const item = el('div', `cb-tab${tab.active ? ' on' : ''}${tab.loading ? ' loading' : ''}${tab.pinned ? ' pinned' : ''}${tab.private ? ' private' : ''}`);
+      const cls = ['cb-tab', tab.active && 'on', tab.loading && 'loading', tab.pinned && 'pinned', tab.private && 'private', tab.popout && 'popout', tab.agentProfile && 'agent', tab.split === 'right' && 'split-right'];
+      const item = el('div', cls.filter(Boolean).join(' '));
+      item.dataset.tab = String(tab.id);
       item.setAttribute('role', 'tab');
       item.setAttribute('aria-selected', String(Boolean(tab.active)));
       item.tabIndex = tab.active ? 0 : -1;
@@ -806,6 +1048,9 @@
         img.alt = '';
         item.append(img);
       } else item.append(icon('globe', 12));
+      if (tab.popout) item.append(tabMark('window', 'In a window of its own', 'In a window of its own'));
+      if (tab.private) item.append(tabMark('private', 'Private: nothing it visits or keeps stays after it closes', 'Private'));
+      else if (tab.agentProfile) item.append(tabMark('agent', 'Eden’s own profile, signed out of your sites', 'Eden’s own profile'));
       item.append(mine(el('span', 'cb-tab-name', name === 'New tab' ? t(name) : name)));
       if (tab.audible || tab.muted) {
         const sound = el('button', 'cb-tab-sound');
@@ -829,21 +1074,41 @@
       x.append(icon('close', 11));
       x.addEventListener('click', (e) => { e.stopPropagation(); const b = browser(); if (b) b.tab('close', tab.id); });
       if (shown.length > 1) item.append(x);
+      // (a tab in a window of its own: select brings that window forward, main.js selectTab)
       item.addEventListener('click', () => { const b = browser(); if (b && !tab.active) b.tab('select', tab.id); });
       item.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); item.click(); }
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           e.preventDefault();
           const next = shown[(at + (e.key === 'ArrowRight' ? 1 : -1) + shown.length) % shown.length];
+          if (!next) return;
+          // to one in a window of its own: the keyboard moves there (↩ brings its window forward)
+          const there = tabs.querySelector(`.cb-tab[data-tab="${next.id}"]`);
+          if (next.popout) { if (there) there.focus(); return; }
           const b = browser();
-          if (b && next) b.tab('select', next.id);
+          S.tabFocus = next.id;
+          if (b) b.tab('select', next.id);
         }
       });
       item.addEventListener('auxclick', (e) => { if (e.button === 1 && shown.length > 1) { const b = browser(); if (b) b.tab('close', tab.id); } });
-      // its own menu (reload, duplicate, pin, mute, close others) and dragged into order
+      // its own menu (reload, duplicate, pin, mute, show beside, a window of its own, close
+      // others) and dragged into order, a mark where it'll land
       item.addEventListener('contextmenu', (e) => { e.preventDefault(); feature('tab', { action: 'menu', id: tab.id, x: e.clientX, y: e.clientY }); });
-      item.addEventListener('dragstart', (e) => { S.dragTab = tab.id; if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(tab.id)); } });
-      item.addEventListener('dragover', (e) => { if (S.dragTab !== null && S.dragTab !== undefined) e.preventDefault(); });
+      item.addEventListener('dragstart', (e) => {
+        S.dragTab = tab.id;
+        item.classList.add('dragging');
+        if (e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(tab.id)); }
+      });
+      item.addEventListener('dragover', (e) => {
+        if (S.dragTab === null || S.dragTab === undefined) return;
+        e.preventDefault();
+        if (S.dragTab === tab.id) return;
+        const r = item.getBoundingClientRect();
+        const after = e.clientX > r.left + r.width / 2;
+        item.classList.toggle('drop-after', after);
+        item.classList.toggle('drop-before', !after);
+      });
+      item.addEventListener('dragleave', () => item.classList.remove('drop-before', 'drop-after'));
       item.addEventListener('drop', (e) => {
         e.preventDefault();
         const from = shown.findIndex((x2) => x2.id === S.dragTab);
@@ -851,12 +1116,17 @@
         const after = e.clientX > r.left + r.width / 2;
         if (from >= 0 && shown[from].id !== tab.id) feature('tab', { action: 'move', id: S.dragTab, to: dropIndex(from, at, after) });
         S.dragTab = null;
+        clearDrops();
       });
-      item.addEventListener('dragend', () => { S.dragTab = null; });
+      item.addEventListener('dragend', () => { S.dragTab = null; clearDrops(); });
       return item;
     }));
     const on = tabs.querySelector('.cb-tab.on');
     if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (want !== null && !Number.isNaN(want)) {
+      const back = tabs.querySelector(`.cb-tab[data-tab="${want}"]`) || on;
+      if (back) back.focus();
+    }
   }
 
   // ── the address: suggestions from the open tabs, bookmarks and history, and inline completion ──
@@ -988,11 +1258,87 @@
     S.findText = text;
   }
 
+  // ── full screen (⌃⌘F, the toolbar's last button; Esc leaves it) ──
+
+  const isFull = () => document.body.classList.contains('cb-full');
+  const isPageFull = () => document.body.classList.contains('cb-page-full');
+  function setFull(on) {
+    const want = Boolean(on) && shownNow();
+    if (want === isFull()) { drawFull(); return; }
+    document.body.classList.toggle('cb-full', want);
+    S.placed = '';  // the page moves at once, not when the slot's next change is seen
+    drawFull();
+  }
+  function drawFull() {
+    if (!S.parts) return;
+    const on = isFull();
+    const b = S.parts.full;
+    b.setAttribute('aria-pressed', String(on));
+    b.title = t(fullTitle(on));
+    b.replaceChildren(icon(on ? 'shrink' : 'expand'));
+  }
+
+  // ── Esc: the pane's own lists and panels, then full screen, then the browser (escapeStep) ──
+
+  // One of the pane's lists or panels is open: the first Esc is theirs.
+  function popupOpen() {
+    return Boolean(S.parts) && (!S.parts.suggest.hidden || Boolean(S.panel) || !S.parts.find.hidden);
+  }
+  // The most specific one closes: the address's suggestions, an edit in a panel, the panel
+  // (tab search, bookmarks and history), then find in page.
+  function closePopup() {
+    if (!S.parts) return false;
+    if (!S.parts.suggest.hidden) { closeSuggest(); S.parts.input.value = fieldText(S.st.url); S.parts.setKind(); return true; }
+    if (S.panel && S.editing) { S.editing = ''; drawLibrary(); return true; }
+    if (S.panel) return closePanel();
+    if (!S.parts.find.hidden) { closeFind(); return true; }
+    return false;
+  }
+  function escape(step) {
+    if (step === 'popup') closePopup();
+    else if (step === 'full') setFull(false);
+    else if (step === 'close' && typeof closePane === 'function') closePane();
+  }
+  // Whether an Esc is for something drawn in front of the full-screen browser (Settings, ⌘K, a
+  // sheet or a menu with the keyboard): the element it went to shows at its own place. Under
+  // the full-screen pane, nothing of the window does, the composer included.
+  function inFront(node) {
+    if (!node || node.nodeType !== 1 || node === document.body || node === document.documentElement || !node.getBoundingClientRect) return false;
+    const r = node.getBoundingClientRect();
+    if (!(r.width >= 1 && r.height >= 1)) return false;
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return Boolean(top) && (top === node || node.contains(top));
+  }
+  // Esc pressed in the window (the window's capture phase, before any field or the
+  // conversation's Esc hears it): only while the browser covers the window, and never for what's
+  // drawn in front of it. Pressed in the pane, its own fields hear it first, then escHere.
+  function escWindow(e) {
+    if (!shownNow() || !S.parts || e.defaultPrevented) return;
+    const pane = paneEl();
+    if (pane && pane.contains(e.target)) return;
+    if (inFront(e.target)) return;
+    const step = escapeStep({ popup: popupOpen(), full: isFull(), pageFull: isPageFull() });
+    if (!step) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    escape(step);
+  }
+  // Esc in the pane that none of its fields took: never on to the conversation's Esc (which
+  // stops a session at work).
+  function escHere(e) {
+    if (e.key !== 'Escape' || e.isComposing || !shownNow()) return;
+    e.stopPropagation();
+    if (e.defaultPrevented) return;  // (something of the pane's took it already)
+    e.preventDefault();
+    escape(escapeStep({ popup: popupOpen(), full: isFull(), pageFull: isPageFull(), inside: true }));
+  }
+
   // ── ⋯, the screenshot, sizes and light or dark ──
 
   async function moreMenu() {
     const r = S.parts.more.getBoundingClientRect();
-    const id = await ask({ action: 'menu', x: r.left, y: r.bottom + 4, items: menuSpec(S.st, { preset: S.preset, drawer: S.drawer }, t) });
+    const panel = S.panel === 'library' ? S.libKind : S.panel;
+    const id = await ask({ action: 'menu', x: r.left, y: r.bottom + 4, items: menuSpec(S.st, { preset: S.preset, drawer: S.drawer, panel, split: Boolean(S.split) }, t) });
     if (id) runMenu(String(id));
   }
   async function shotMenu() {
@@ -1005,6 +1351,10 @@
     const [what, arg = ''] = id.split(':');
     switch (what) {
       case 'private': return feature('private-tab');
+      case 'tab-search': return openTabSearch();
+      case 'bookmarks': case 'history': return toggleLibrary(what);
+      case 'popout': return feature('pop-out');  // (its tab stays in the strip: a click brings its window forward)
+      case 'split': return feature('split', { action: 'toggle' });  // (beside the tab last on show, else a new one)
       case 'shot': return screenshot(arg);
       case 'size': return setPreset(arg === 'desktop' ? '' : arg);
       case 'scheme': return setScheme(arg);
@@ -1045,6 +1395,7 @@
     S.drawer = Boolean(on);
     if (!S.parts) return;
     S.parts.drawer.hidden = !S.drawer;
+    S.parts.logsBtn.setAttribute('aria-pressed', String(S.drawer));
     clearInterval(S.logTimer);
     S.logTimer = 0;
     if (S.drawer) { drawLogs(); readLogs(); S.logTimer = setInterval(() => { if (shownNow() && S.drawer) readLogs(); }, 1500); }
@@ -1074,6 +1425,436 @@
       return li;
     }));
     p.logs.scrollTop = p.logs.scrollHeight;
+  }
+  // "Send errors to chat": the console's errors and the failed requests, read afresh, go on the
+  // message as a document (the page's words, never the owner's); nothing is sent until they send.
+  async function errorsToChat() {
+    const [cons, net] = await Promise.all([ask({ action: 'logs', kind: 'console' }), ask({ action: 'logs', kind: 'network' })]);
+    const text = errorReport(S.st.url, (cons && cons.entries) || [], (net && net.entries) || []);
+    if (!text) { note('No errors in the console or the requests.'); return; }
+    const put = F.attach || (typeof attachItems === 'function' ? attachItems : null);
+    const added = put ? put([{ media_type: 'text/plain', data: text, name: `Browser errors · ${hostOf(S.st.url) || 'page'}` }]) : 0;
+    note(added ? 'The errors are on your message.' : 'The errors couldn’t be added to your message.');
+  }
+
+  // ── the address's shield (ad blocking) and ★ (a bookmark) ──
+
+  function shields(action) {
+    const b = browser();
+    if (b && b.shields) b.shields(action);
+  }
+  function drawShield() {
+    if (!S.parts) return;
+    const v = shieldView(S.st.shields, S.st.url, t);
+    const { shield, blocked } = S.parts;
+    shield.hidden = v.hidden;
+    shield.setAttribute('aria-pressed', String(v.pressed));
+    shield.title = v.title;
+    blocked.textContent = v.count;
+  }
+  // The bookmarks and history (main.js browser:data), read when the pane opens, when the
+  // library opens and after each change made here: never on every page.
+  async function refreshLib(action, url, title) {
+    const b = browser();
+    if (!b || !b.data) return S.lib;
+    const r = await Promise.resolve(b.data(action, url, title)).catch(() => null);
+    if (r && Array.isArray(r.bookmarks)) S.lib = { bookmarks: r.bookmarks, history: Array.isArray(r.history) ? r.history : [] };
+    drawStar();
+    if (S.panel === 'library') drawLibrary();
+    return S.lib;
+  }
+  function drawStar() {
+    if (!S.parts) return;
+    const web = /^https?:/i.test(String(S.st.url || ''));
+    S.parts.star.disabled = !web;
+    S.parts.star.setAttribute('aria-pressed', String(bookmarked(S.lib.bookmarks, S.st.url)));
+  }
+  // ★ or ⌘D: the page on show added to the bookmarks, or taken off them.
+  async function toggleBookmark() {
+    const url = String(S.st.url || '');
+    if (!/^https?:/i.test(url)) return;
+    const lib = await refreshLib('bookmark', url, S.st.title || url);
+    note(bookmarked(lib.bookmarks, url) ? 'Bookmarked.' : 'Bookmark removed.');
+  }
+
+  // ── panels in the page's place: tab search (⇧⌘A) and bookmarks and history (⌘Y) ──
+
+  function openPanel(kind) {
+    if (!S.parts) return;
+    closeSuggest();
+    if (!S.panel) S.panelFrom = document.activeElement;
+    S.panel = kind;
+    S.editing = '';
+    S.parts.panel.hidden = false;
+    S.parts.panel.dataset.kind = kind;
+    S.placed = '';
+    drawPanelButtons();
+  }
+  // focus: where the keyboard goes once it's gone (the button it was opened from, else the page)
+  function closePanel(focus = true) {
+    if (!S.parts || !S.panel) return false;
+    const inside = S.parts.panel.contains(document.activeElement);
+    S.panel = '';
+    S.editing = '';
+    S.parts.panel.hidden = true;
+    S.parts.panel.replaceChildren();
+    drawPanelButtons();
+    if (focus && inside) {
+      const from = S.panelFrom;
+      if (from && from.isConnected && S.parts.box.contains(from) && from.focus) from.focus(); else ask({ action: 'focus' });
+    }
+    S.panelFrom = null;
+    return true;
+  }
+  function drawPanelButtons() {
+    if (!S.parts) return;
+    const p = S.parts;
+    p.tabSearch.setAttribute('aria-pressed', String(S.panel === 'tabs'));
+    p.marksBtn.setAttribute('aria-pressed', String(S.panel === 'library' && S.libKind === 'bookmarks'));
+    p.historyBtn.setAttribute('aria-pressed', String(S.panel === 'library' && S.libKind === 'history'));
+  }
+  // Keys in a panel: Esc closes it (an edit in it first), never on to the conversation's.
+  function panelKey(e) {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (S.editing) { S.editing = ''; drawLibrary(); return; }
+    closePanel();
+  }
+  // The head every panel has: its search field (the keyboard starts there) and Done.
+  function panelHead(placeholder, onInput, extra = []) {
+    const head = el('div', 'cb-panel-head');
+    const search = mine(el('input', 'cb-panel-search'));
+    search.type = 'text';
+    search.spellcheck = false;
+    search.autocomplete = 'off';
+    search.placeholder = t(placeholder);
+    search.setAttribute('aria-label', t(placeholder));
+    search.addEventListener('input', onInput);
+    const done = el('button', 'jc-mini', 'Done');
+    done.type = 'button';
+    done.addEventListener('click', () => closePanel());
+    head.append(...extra, search, done);
+    return { head, search };
+  }
+
+  // ── tab search: every open tab, found by its title or address; ↑↓, ↩, Esc, × from the list ──
+
+  function toggleTabSearch() { if (S.panel === 'tabs') closePanel(); else openTabSearch(); }
+  function openTabSearch() {
+    if (!S.parts) return;
+    openPanel('tabs');
+    const box = S.parts.panel;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', t('Search tabs'));
+    const { head, search } = panelHead('Search tabs', () => { S.tabAt = 0; drawTabSearch(); });
+    search.setAttribute('role', 'combobox');
+    search.setAttribute('aria-expanded', 'true');
+    search.setAttribute('aria-controls', 'cb-tablist');
+    search.addEventListener('keydown', tabSearchKey);
+    const list = el('ul', 'cb-panel-list');
+    list.id = 'cb-tablist';
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', t('Tabs'));
+    box.replaceChildren(head, list);
+    S.tabAt = Math.max(0, (S.st.tabs || []).findIndex((x) => x.active));
+    S.tabsFound = [];
+    drawTabSearch();
+    search.focus();
+  }
+  function drawTabSearch() {
+    if (!S.parts || S.panel !== 'tabs') return;
+    const box = S.parts.panel;
+    const search = box.querySelector('.cb-panel-search');
+    const list = box.querySelector('.cb-panel-list');
+    if (!search || !list) return;
+    const all = S.st.tabs || [];
+    const found = all.filter((x) => tabMatches(x, search.value));
+    S.tabsFound = found;
+    S.tabAt = Math.min(S.tabAt || 0, Math.max(0, found.length - 1));
+    if (!found.length) {
+      list.replaceChildren(el('li', 'cb-panel-empty', 'No open tab matches.'));
+      search.removeAttribute('aria-activedescendant');
+      return;
+    }
+    list.replaceChildren(...found.map((tab, i) => {
+      const li = el('li', `cb-row${i === S.tabAt ? ' on' : ''}`);
+      li.id = `cb-tabrow-${tab.id}`;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === S.tabAt));
+      const go = el('button', 'cb-row-go');
+      go.type = 'button';
+      go.tabIndex = -1;
+      go.append(icon(tab.audible && !tab.muted ? 'sound' : tab.popout ? 'window' : 'tab', 13));
+      const words = el('span', 'cb-row-words');
+      words.append(mine(el('span', 'cb-row-title', tabTitle(tab) === 'New tab' ? t('New tab') : tabTitle(tab))), mine(el('small', 'cb-row-sub', hostOf(tab.url))));
+      go.append(words);
+      const badge = tab.active ? 'Current tab' : tab.popout ? 'In a window of its own' : tab.pinned ? 'Pinned tab' : '';
+      if (badge) go.append(el('span', 'cb-row-badge', badge));
+      go.addEventListener('mousedown', (e) => e.preventDefault());  // (the search keeps the keyboard)
+      go.addEventListener('click', () => pickTab(tab));
+      li.append(go);
+      if (all.length > 1) {
+        const x = el('button', 'cb-row-x');
+        x.type = 'button';
+        x.tabIndex = -1;
+        x.setAttribute('aria-label', t('Close tab'));
+        x.title = t('Close tab');
+        x.append(icon('close', 11));
+        x.addEventListener('mousedown', (e) => e.preventDefault());
+        x.addEventListener('click', () => { const b = browser(); if (b) b.tab('close', tab.id); });
+        li.append(x);
+      }
+      return li;
+    }));
+    const on = found[S.tabAt];
+    if (on) search.setAttribute('aria-activedescendant', `cb-tabrow-${on.id}`);
+    const row = list.querySelector('.cb-row.on');
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+  }
+  function pickTab(tab) {
+    closePanel(false);
+    const b = browser();
+    if (b && !tab.active) b.tab('select', tab.id);
+    ask({ action: 'focus' });
+  }
+  function tabSearchKey(e) {
+    const n = (S.tabsFound || []).length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (n) { S.tabAt = ((S.tabAt || 0) + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; drawTabSearch(); }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (S.tabsFound[S.tabAt]) pickTab(S.tabsFound[S.tabAt]);
+    }
+  }
+
+  // ── bookmarks and history: one panel, a tab for each (⌘Y opens History); bookmarks in their
+  // folders, each renamed or moved in place (features/browser.js's), history by day ──
+
+  const LIB_MAX = 300;  // rows drawn at once
+  const pathLabel = (path) => String(path || '').split('/').join(' › ');
+  const newTabClick = (e) => Boolean(e && (mac() ? e.metaKey : e.ctrlKey));
+  function toggleLibrary(kind) {
+    if (S.panel === 'library' && S.libKind === kind) { closePanel(); return; }
+    S.libKind = kind;
+    if (S.panel === 'library') { drawPanelButtons(); drawLibrary(); return; }
+    openLibrary();
+  }
+  function openLibrary() {
+    if (!S.parts) return;
+    openPanel('library');
+    const box = S.parts.panel;
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', t('Bookmarks and history'));
+    const seg = el('div', 'cb-seg');
+    seg.setAttribute('role', 'tablist');
+    const segBtn = (kind, label) => {
+      const b = el('button', 'cb-seg-btn', label);
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.dataset.kind = kind;
+      b.addEventListener('click', () => { S.libKind = kind; S.editing = ''; drawPanelButtons(); drawLibrary(); });
+      b.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        S.libKind = S.libKind === 'bookmarks' ? 'history' : 'bookmarks';
+        drawPanelButtons();
+        drawLibrary();
+        const to = seg.querySelector(`[data-kind="${S.libKind}"]`);
+        if (to) to.focus();
+      });
+      return b;
+    };
+    seg.append(segBtn('bookmarks', 'Bookmarks'), segBtn('history', 'History'));
+    const { head, search } = panelHead('Search', () => drawLibrary(), [seg]);
+    const list = el('ul', 'cb-panel-list');
+    const foot = el('div', 'cb-panel-foot');
+    const clear = el('button', 'jc-mini cb-clear', 'Clear history');
+    clear.type = 'button';
+    clear.addEventListener('click', () => refreshLib('clear-history'));
+    foot.append(clear);
+    const names = el('datalist');
+    names.id = 'cb-folders';
+    box.replaceChildren(head, list, foot, names);
+    drawLibrary();
+    refreshLib();
+    search.focus();
+  }
+  function drawLibrary() {
+    if (!S.parts || S.panel !== 'library') return;
+    const box = S.parts.panel;
+    const search = box.querySelector('.cb-panel-search');
+    const list = box.querySelector('.cb-panel-list');
+    if (!search || !list) return;
+    for (const b of box.querySelectorAll('.cb-seg-btn')) {
+      const on = b.dataset.kind === S.libKind;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    const q = search.value.trim().toLowerCase();
+    const clear = box.querySelector('.cb-clear');
+    clear.hidden = S.libKind !== 'history' || !S.lib.history.length;
+    if (S.libKind === 'bookmarks') drawBookmarks(list, q);
+    else drawHistory(list, q);
+  }
+  function libRow(cls, depth = 0) {
+    const li = el('li', `cb-row ${cls}`);
+    if (depth) li.style.paddingLeft = `${depth * 16}px`;  // (a folder's own rows, in under it)
+    return li;
+  }
+  function libGo(title, sub, onGo) {
+    const go = el('button', 'cb-row-go');
+    go.type = 'button';
+    const words = el('span', 'cb-row-words');
+    words.append(mine(el('span', 'cb-row-title', title)), mine(el('small', 'cb-row-sub', sub)));
+    go.append(words);
+    go.addEventListener('click', onGo);
+    return go;
+  }
+  function rowAction(name, label, run) {
+    const b = el('button', 'cb-row-act');
+    b.type = 'button';
+    b.title = t(label);
+    b.setAttribute('aria-label', t(label));
+    b.append(icon(name, 12));
+    b.addEventListener('click', (e) => { e.stopPropagation(); run(); });
+    return b;
+  }
+  function openFromLibrary(url, e) {
+    const b = browser();
+    if (!b) return;
+    if (newTabClick(e)) b.tab('new', undefined, url); else b.nav('go', url);
+    closePanel(false);
+    ask({ action: 'focus' });
+  }
+  function drawHistory(list, q) {
+    const items = S.lib.history.filter((x) => x && (!q || `${x.title || ''} ${x.url}`.toLowerCase().includes(q))).slice(0, LIB_MAX);
+    if (!items.length) { list.replaceChildren(el('li', 'cb-panel-empty', q ? 'Nothing matches.' : 'No history yet.')); return; }
+    const rows = [];
+    let day = '';
+    for (const x of items) {
+      const when = new Date(Number(x.at) || 0);
+      const d = when.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+      if (d !== day) { day = d; rows.push(mine(el('li', 'cb-day', d))); }
+      const li = libRow('cb-hist');
+      const go = libGo(x.title || hostOf(x.url) || x.url, hostOf(x.url) || x.url, (e) => openFromLibrary(x.url, e));
+      go.append(mine(el('span', 'cb-row-time', when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))));
+      li.append(go);
+      rows.push(li);
+    }
+    list.replaceChildren(...rows);
+  }
+  function drawBookmarks(list, q) {
+    const all = S.lib.bookmarks.slice().reverse();  // the newest first
+    const tree = folderTree(all);
+    const names = S.parts.panel.querySelector('#cb-folders');
+    if (names) names.replaceChildren(...tree.map((f) => { const o = el('option'); o.value = pathLabel(f.path); return o; }));
+    const rows = [];
+    if (q) {
+      for (const b of all) {
+        if (rows.length >= LIB_MAX) break;
+        if (`${b.title || ''} ${b.url} ${b.folder || ''}`.toLowerCase().includes(q)) rows.push(bookmarkRow(b, 0, true));
+      }
+      list.replaceChildren(...(rows.length ? rows : [el('li', 'cb-panel-empty', 'Nothing matches.')]));
+      return;
+    }
+    const inFolder = new Map();
+    for (const b of all) {
+      const f = b.folder || '';
+      if (!inFolder.has(f)) inFolder.set(f, []);
+      inFolder.get(f).push(b);
+    }
+    for (const b of inFolder.get('') || []) { if (rows.length >= LIB_MAX) break; rows.push(bookmarkRow(b, 0)); }
+    const open = S.openFolders;
+    const shown = (path) => path.split('/').every((_, i, parts) => i === parts.length - 1 || open.has(parts.slice(0, i + 1).join('/')));
+    for (const f of tree) {
+      if (rows.length >= LIB_MAX) break;
+      if (!shown(f.path)) continue;  // inside a closed folder
+      rows.push(folderRow(f));
+      if (!open.has(f.path)) continue;
+      for (const b of inFolder.get(f.path) || []) { if (rows.length >= LIB_MAX) break; rows.push(bookmarkRow(b, f.depth + 1)); }
+    }
+    list.replaceChildren(...(rows.length ? rows : [el('li', 'cb-panel-empty', 'No bookmarks yet. Press ★ in the address bar (⌘D) to add this page.')]));
+  }
+  function bookmarkRow(b, depth, withFolder = false) {
+    if (S.editing === b.url) return bookmarkEditor(b, depth);
+    const li = libRow('cb-bm', depth);
+    const where = withFolder && b.folder ? `${hostOf(b.url)} · ${pathLabel(b.folder)}` : hostOf(b.url);
+    li.append(libGo(b.title || hostOf(b.url) || b.url, where || b.url, (e) => openFromLibrary(b.url, e)),
+      rowAction('pencil', 'Rename or move', () => { S.editing = b.url; drawLibrary(); }),
+      rowAction('close', 'Remove bookmark', () => refreshLib('bookmark', b.url)));
+    return li;
+  }
+  // A bookmark renamed, or moved to a folder ("Work › Reading"; none: the top).
+  function bookmarkEditor(b, depth) {
+    const li = libRow('cb-edit', depth);
+    const form = el('form', 'cb-edit-form');
+    const name = mine(el('input', 'cb-edit-field'));
+    name.value = b.title || '';
+    name.placeholder = t('Name');
+    name.setAttribute('aria-label', t('Name'));
+    const folder = mine(el('input', 'cb-edit-field'));
+    folder.value = pathLabel(b.folder || '');
+    folder.placeholder = t('Folder (none: the top)');
+    folder.setAttribute('aria-label', t('Folder'));
+    folder.setAttribute('list', 'cb-folders');
+    for (const f of [name, folder]) { f.type = 'text'; f.autocomplete = 'off'; f.spellcheck = false; }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await feature('bookmark', { url: b.url, title: name.value, folder: folder.value.split('›').map((p) => p.trim()).filter(Boolean).join('/') });
+      S.editing = '';
+      await refreshLib();
+    });
+    const save = el('button', 'jc-mini primary', 'Save');
+    save.type = 'submit';
+    const cancel = el('button', 'jc-mini', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => { S.editing = ''; drawLibrary(); });
+    form.append(name, folder, save, cancel);
+    li.append(form);
+    setTimeout(() => { if (name.isConnected) name.focus(); }, 0);
+    return li;
+  }
+  function folderRow({ path, count, depth }) {
+    if (S.editing === `folder:${path}`) {
+      const li = libRow('cb-edit', depth);
+      const form = el('form', 'cb-edit-form');
+      const input = mine(el('input', 'cb-edit-field'));
+      input.type = 'text';
+      input.value = pathLabel(path);
+      input.setAttribute('aria-label', t('Folder'));
+      input.autocomplete = 'off';
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const to = input.value.split('›').map((p) => p.trim()).filter(Boolean).join('/');
+        await feature('folder', { from: path, to });
+        if (S.openFolders.delete(path) && to) S.openFolders.add(to);
+        S.editing = '';
+        await refreshLib();
+      });
+      const save = el('button', 'jc-mini primary', 'Save');
+      save.type = 'submit';
+      const cancel = el('button', 'jc-mini', 'Cancel');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => { S.editing = ''; drawLibrary(); });
+      form.append(input, save, cancel);
+      li.append(form);
+      setTimeout(() => { if (input.isConnected) input.focus(); }, 0);
+      return li;
+    }
+    const open = S.openFolders.has(path);
+    const li = libRow(`cb-folder${open ? ' open' : ''}`, depth);
+    const go = el('button', 'cb-row-go');
+    go.type = 'button';
+    go.setAttribute('aria-expanded', String(open));
+    const words = el('span', 'cb-row-words');
+    words.append(mine(el('span', 'cb-row-title', path.split('/').pop())));
+    go.append(icon('chevron', 11), icon('folder', 13), words, mine(el('span', 'cb-row-count', String(count))));
+    go.addEventListener('click', () => { if (open) S.openFolders.delete(path); else S.openFolders.add(path); drawLibrary(); });
+    li.append(go, rowAction('pencil', 'Rename folder', () => { S.editing = `folder:${path}`; drawLibrary(); }));
+    return li;
   }
 
   // ── downloads: each asks Save first (a page can't put a file on the Mac by itself), then
@@ -1123,12 +1904,36 @@
 
   function paneKey(e) {
     if (e.defaultPrevented) return;
-    const action = keyAction(e);
+    const action = keyAction(e, mac());
     if (!action) return;
     // a field of the pane's own keeps the keys it types with (⌘A, ⌘C…: none of these)
     e.preventDefault();
     e.stopPropagation();
-    key(action);
+    key(action, true);
+  }
+
+  // Whether the focus is in a field of the window's own (the composer, a search box): its
+  // keys then stay its own, but for ⌘T, ⌘W and the others the old dock took even there.
+  function typingIn(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.isContentEditable || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT') return true;
+    return node.tagName === 'INPUT' && !/^(button|checkbox|radio|range|submit|reset|color|file|image)$/i.test(String(node.type || 'text'));
+  }
+  // The window's keys for the browser while the pane is open, heard before anything else of the
+  // window's (its capture phase), so a key the pane has the keyboard for is never another's
+  // (⇧⌘A isn't Needs attention there, ⌘F isn't the conversation's find): Esc (escWindow), and
+  // the browser's keys by keyHeard (⌃⌘F from anywhere).
+  function windowKey(e) {
+    if (!inCode() || !shownNow() || !S.parts || e.isComposing) return;
+    if (e.key === 'Escape') { escWindow(e); return; }
+    if (e.defaultPrevented) return;
+    const action = keyAction(e, mac());
+    const pane = paneEl();
+    const inPane = Boolean(pane && pane.contains(e.target));
+    if (!keyHeard(action, { inPane, typing: typingIn(e.target) })) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    key(action, true);
   }
 
   // ── the native view over the slot ──
@@ -1139,15 +1944,35 @@
   };
   function slotRect() { return box(S.parts.slot); }
 
-  // Something of the window over the page's place (or the docked DevTools'): the stage's own
-  // parts don't count (the picture standing in, a certificate warning in the page's place).
-  function overlayOver(rect) {
+  // Something of the window over the page's place (or the docked DevTools', or split view's
+  // other page: splitRect): the stage's own parts don't count (the picture standing in, a
+  // certificate warning in the page's place).
+  function overlayOver(rect, splitRect = null) {
     const stage = S.parts.stage;
     const inside = (node) => node === stage || stage.contains(node);
     const hit = (x, y) => document.elementFromPoint(x, y);
     const sug = S.parts.suggest;  // (open over the page: the page steps aside, whatever the probes find)
     if (!sug.hidden) { const r = box(sug); if (r.bottom > rect.top && r.top < rect.bottom && r.right > rect.left && r.left < rect.right) return true; }
-    return covered(rect, hit, inside) || (S.devtools === 'docked' && covered(box(S.parts.dt), hit, inside));
+    return covered(rect, hit, inside) || (S.devtools === 'docked' && covered(box(S.parts.dt), hit, inside)) || Boolean(splitRect && covered(splitRect, hit, inside));
+  }
+
+  // ── split view: the right-hand tab beside the page, laid and stepped aside with it ──
+
+  function drawSplit() {
+    if (!S.parts) return;
+    const on = Boolean(S.split);
+    S.parts.split.hidden = !on;
+    S.parts.stage.classList.toggle('split', on);
+    S.parts.splitTitle.textContent = on ? String(S.split.title || hostOf(S.split.url) || t('New tab')) : '';
+    S.placed = '';  // the page's own place is half the stage now (or all of it again)
+    S.splitPlaced = '';
+  }
+  // The right-hand tab's page over its area (null: taken off), told to the app only when it moves.
+  function placeSplit(bounds) {
+    const key = bounds ? rectKey(bounds) : 'none';
+    if (key === S.splitPlaced) return;
+    S.splitPlaced = key;
+    feature('split-bounds', bounds);
   }
 
   async function park() {
@@ -1158,7 +1983,7 @@
     const picture = await (S.parking = b.park().catch(() => ''));
     S.parking = null;
     if (!S.parts) return;
-    if (picture && S.parked) { S.parts.snap.src = picture; S.parts.snap.hidden = false; }
+    if (typeof picture === 'string' && picture.startsWith('data:image/') && S.parked) { S.parts.snap.src = picture; S.parts.snap.hidden = false; }
   }
 
   async function place(rect) {
@@ -1189,19 +2014,44 @@
     S.parked = false;
     if (S.parts) S.parts.snap.hidden = true;
     closeSuggest();
+    closePanel(false);
     setDrawer(false);
     const b = browser();
     if (b) b.hide();
+    if (S.split) placeSplit(null);
+    S.splitPlaced = '';
+    tellDock(false);
+  }
+
+  // The app hears whether the browser is on show, as the old dock told it (browser-parity.js
+  // dock): closing it stops every video and sound in its tabs (one in a window of its own
+  // plays on).
+  function tellDock(open) {
+    if (S.docked === open || !browser()) return;
+    S.docked = open;
+    feature('dock', { open });
+  }
+
+  // A panel of the pane's in the page's place (tab search, bookmarks and history, the reader):
+  // the page steps aside while it shows. Drawn inside the stage, it isn't found over the slot
+  // (the stage's own parts never are), so it's asked for by name.
+  function panelOver() {
+    const r = F.$('bai-reader');
+    return Boolean(S.panel) || Boolean(r && !r.hidden);
   }
 
   function startLoop() {
     if (S.loop || !browser()) return;
+    tellDock(true);
+    refreshLib();  // (★ for the page on show: the bookmarks as they are now)
     const tick = () => {
       S.loop = 0;
       if (!shownNow() || !S.parts || !S.parts.box.isConnected) { hideView(); return; }
       const rect = slotRect();
-      const off = S.dragging || document.hidden || rect.width < 8 || rect.height < 8 || overlayOver(rect);
-      if (off) park(); else place(rect);
+      const splitRect = S.split ? box(S.parts.splitArea) : null;
+      const off = S.dragging || document.hidden || rect.width < 8 || rect.height < 8 || panelOver() || overlayOver(rect, splitRect);
+      // (split view's other page goes and comes back with the page: both are native views)
+      if (off) { park(); if (S.split) placeSplit(null); } else { place(rect); if (S.split) placeSplit(splitBounds(splitRect)); }
       S.loop = requestAnimationFrame(tick);
     };
     S.loop = requestAnimationFrame(tick);
@@ -1218,21 +2068,26 @@
     F.send({ type: 'code_browser_pane', open });
   }
 
-  // The pane closed, or another took its place: the view comes off.
+  // The pane closed, or another took its place: the view comes off, and full screen with it.
+  // Esc pressed in the pane that none of its own took ends here (escHere).
   function watchPane() {
     const pane = paneEl();
     if (!pane) return;
     new MutationObserver(() => {
       tellPane();
-      if (!shownNow()) { if (S.loop || S.placed) hideView(); document.body.classList.remove('cb-page-full', 'cb-full'); } else startLoop();
+      if (!shownNow()) { if (S.loop || S.placed) hideView(); document.body.classList.remove('cb-page-full', 'cb-full'); drawFull(); } else startLoop();
     }).observe(pane, { attributes: true, attributeFilter: ['hidden', 'data-kind'] });
+    pane.addEventListener('keydown', escHere);
   }
 
   // ── width: half the window by default, the left edge dragged to change it ──
 
   function savedWidth() { try { return Number(localStorage.getItem(WIDTH_KEY)) || 0; } catch (_) { return 0; } }
   function applyWidth(px) {
-    const w = paneWidth(px || savedWidth(), window.innerWidth);
+    const main = typeof document !== 'undefined' && document.querySelector ? document.querySelector('.jc-main') : null;
+    const left = main && typeof main.getBoundingClientRect === 'function' ? Math.max(0, Math.round(main.getBoundingClientRect().left)) : 0;
+    const avail = left > 0 ? Math.max(PANE_MIN + MAIN_MIN, window.innerWidth - left - 16) : window.innerWidth;
+    const w = paneWidth(px || savedWidth(), avail);
     document.body.style.setProperty('--cb-w', `${w}px`);
     return w;
   }
@@ -1413,7 +2268,8 @@
     peekSoon(ev.session);
   }
   function peekSoon(session) {
-    const feature = root.jarvisApp && root.jarvisApp.feature;
+    const a = appRoot();
+    const feature = a && a.feature;
     if (!feature || S.peekTimer) return;
     const wait = Math.max(0, PEEK_MS - (Date.now() - S.peekAt));
     S.peekTimer = setTimeout(async () => {
@@ -1431,7 +2287,7 @@
   // ── point and tell ──
 
   async function selectElement() {
-    const pick = root.jarvisCodePick;
+    const pick = root.edenCodeCodePick || root.jarvisCodePick;
     if (!pick || !pick.available()) { note(NO_APP); return; }
     const blocked = pickBlocked(S.st.url);
     if (blocked && !S.picking) { note(blocked); return; }
@@ -1448,26 +2304,38 @@
     if (!b || hookApp.done) return;
     hookApp.done = true;
     b.onState((st) => {
-      const was = S.st && S.st.url;
+      const before = S.st || {};
+      const was = before.url;
       S.st = st || {};
       if (S.parts && was !== S.st.url && !S.parts.find.hidden && S.findText) { S.findText = ''; S.parts.findCount.textContent = ''; }
+      // a page went on its way: bookmarks and history make way for it (as the old dock's)
+      if (S.panel === 'library' && S.st.loading && !before.loading) closePanel();
       drawState();
       drawOffer();
+      if (S.panel === 'tabs') drawTabSearch();
     });
-    b.onPageFullscreen((on) => { if (shownNow()) document.body.classList.toggle('cb-page-full', Boolean(on)); });
+    // A page's own full screen (a video) is a class of its own: ending it leaves the browser's
+    // full screen as it was before (on or off).
+    b.onPageFullscreen((on) => { if (shownNow() || !on) { document.body.classList.toggle('cb-page-full', Boolean(on) && shownNow()); S.placed = ''; } });
+    // Esc pressed in the page (main.js): the browser's full screen ends; the rest of a page's
+    // Esc is its own.
+    if (b.onEscape) b.onEscape(() => { if (shownNow()) escape(escapeStep({ full: isFull(), pageFull: isPageFull(), page: true })); });
     if (b.onFound) b.onFound((r) => { if (S.parts) S.parts.findCount.textContent = t(findLabel(r, S.parts.findInput.value)); });
     if (b.onDownload) b.onDownload((d) => { if (inCode()) onDownload(d); });
     if (b.onNote) b.onNote((n) => { if (inCode() && shownNow() && n && n.text) note(n.text); });
-    const bridge = root.jarvisApp && root.jarvisApp.feature;
+    const a = appRoot();
+    const bridge = a && a.feature;
     if (bridge && bridge.on) {
       bridge.on('feature:browser:site-state', (site) => { S.unsafe = Boolean(site && site.unsafe); if (S.parts) S.parts.setKind(); });
       bridge.on('feature:browser:ask', () => adoptAsks());
+      // split view on or off, or its right-hand tab changed (browser-parity.js sendSplit)
+      bridge.on('feature:browser:split', (next) => { S.split = next && next.on ? next : null; drawSplit(); });
     }
   }
 
-  // A key: the page's (main.js browserShortcut, through app.js browserKey) or the pane's own
-  // (paneKey), while the pane is the browser on show.
-  function key(action) {
+  // A key: the page's (main.js browserShortcut, through app.js browserKey) or the window's own
+  // (own: the window's capture of it, or paneKey), while the pane is the browser on show.
+  function key(action, own = false) {
     if (!S.parts) return;
     const b = browser();
     const tabsNow = (S.st.tabs || []).filter((x) => !x.popout);
@@ -1475,7 +2343,7 @@
       case 'address': focusAddress(); break;
       case 'find': openFind(); break;
       case 'close': if (typeof closePane === 'function') closePane(); break;
-      case 'full': document.body.classList.toggle('cb-full'); S.placed = ''; break;
+      case 'full': setFull(!isFull()); break;
       case 'new-tab': if (b) b.tab('new'); setTimeout(focusAddress, 120); break;
       case 'close-tab': if (tabsNow.length > 1) { if (b) b.tab('close'); } else if (typeof closePane === 'function') closePane(); break;
       case 'reload': nav('reload'); break;
@@ -1483,9 +2351,11 @@
       case 'forward': nav('forward'); break;
       case 'print': ask({ action: 'print' }); break;
       case 'devtools': ask({ action: 'devtools', mode: 'docked', toggle: true }).then(drawState); break;
-      case 'bookmark':
-        if (b && b.data && /^https?:/.test(S.st.url || '')) b.data('bookmark', S.st.url, S.st.title).then((r) => { note(r && r.bookmarks && r.bookmarks.some((x) => x.url === S.st.url) ? 'Bookmarked.' : 'Bookmark removed.'); }, () => {});
-        break;
+      case 'bookmark': toggleBookmark(); break;
+      case 'history': toggleLibrary('history'); break;
+      case 'tab-search': toggleTabSearch(); break;
+      // (the page's ⇧⌘N: features/browser.js opens it, on the same browser:shortcut)
+      case 'private-tab': if (own) feature('private-tab'); break;
       default:
         if (['reopen', 'next', 'previous', 'zoom-in', 'zoom-out', 'zoom-reset'].includes(action) || /^tab[1-9]$/.test(action)) shortcut(action);
     }
@@ -1496,7 +2366,9 @@
   }
 
   F.registerPane('browser', { title: 'Browser', render: (body) => render(body) });
-  root.jarvisCodeBrowser = { agentStart, agentEnd, checkStart, checkEnd, key, toggle, run: (id) => runMenu(String(id || '')), open: (url) => { F.openPane('browser'); const b = browser(); if (b && url) b.nav('go', url); } };
+  const browserHandle = { agentStart, agentEnd, checkStart, checkEnd, key, toggle, run: (id) => runMenu(String(id || '')), open: (url) => { F.openPane('browser'); const b = browser(); if (b && url) b.nav('go', url); } };
+  root.edenCodeCodeBrowser = browserHandle;
+  root.jarvisCodeBrowser = browserHandle;
 
   // The globe only where there's a browser to show (the app); a window in a web browser has none.
   function showButton() {
@@ -1506,6 +2378,7 @@
   showButton();
   hookApp();
   watchPane();
+  window.addEventListener('keydown', windowKey, true);
   // ⌥⌘B: the Browser pane (⇧⌘B is the Agent board's).
   document.addEventListener('keydown', (e) => {
     if (!inCode() || !browser() || (F.$('cc') && F.$('cc').hidden)) return;

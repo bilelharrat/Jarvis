@@ -636,11 +636,11 @@ MODE_LABELS = {
 }
 PLAN_APPROVE_EDITS, PLAN_APPROVE, PLAN_KEEP = "plan_edits", "plan_ask", "plan_keep"
 HISTORY_TRIES = 3  # a session's record that can't be read is tried this often before giving up
-IDLE_CLOSE_SECONDS = 60 * 60  # an idle session closes after an hour; it can be resumed
-MAX_ENDED = 20  # ended sessions kept in the list; older ones are let go (still resumable)
-TRANSCRIPT_KEEP = 400  # a session's newest transcript entries, kept for the windows
-HISTORY_PER_PROJECT = 20  # past sessions per project in the history across projects
-HISTORY_CACHED = 8  # past sessions' histories kept as read (the ones reopened lately)
+IDLE_CLOSE_SECONDS = 24 * 60 * 60  # keep open sessions warm for a full day; resumable anytime
+MAX_ENDED = 200  # ended sessions kept in the list so chat history never disappears unexpectedly
+TRANSCRIPT_KEEP = 5000  # a session's transcript entries kept for the windows
+HISTORY_PER_PROJECT = 200  # past sessions per project in the history across projects
+HISTORY_CACHED = 32  # past sessions' histories kept as read (the ones reopened lately)
 # Claude Code processes open at once (each is 100-650 MB). Past this, the longest-idle open
 # session closes; it resumes, same conversation, on its next message.
 MAX_CONNECTED = 8
@@ -1656,8 +1656,6 @@ class TaskManager:
             # Into the running step: Claude Code takes it up after the tool it's on.
             self._take_steer(task, text, (images or [])[:6])
             return True
-        if task.fell_back_from and not note and self.claude_back is not None and self.claude_back():
-            self._back_from_fallback(task)  # the message goes to Claude again
         # The app's note goes first: what it says (a move to the fallback) comes before
         # anything the user queued meanwhile.
         task.inbox.put(text, (images or [])[:6], plain=plain, note=note, front=note)
@@ -3171,6 +3169,8 @@ class TaskManager:
             written = [s for s in task.steered_items if s.get("written", True)]
             self._drop_steers(task, written, "Stopped before it was taken up")
         status = "stopped" if stopped else "failed" if message.is_error else "done"
+        if not task.busy and status == "done" and task.todos:
+            task.todos = []
         origin = getattr(message, "origin", None)
         self._turn_finished(
             task,
@@ -3318,8 +3318,13 @@ class TaskManager:
                 if isinstance(block, TextBlock) and parent:
                     continue  # the agent's own words come back as its result
                 if isinstance(block, ToolUseBlock) and block.name == "TodoWrite":
-                    task.todos = todo_items(block.input.get("todos"))
-                    self._log(task, "todos", "", todos=task.todos)
+                    items = todo_items(block.input.get("todos"))
+                    task.todos = (
+                        []
+                        if items and all(t.get("status") == "completed" for t in items)
+                        else items
+                    )
+                    self._log(task, "todos", "", todos=items)
                     self._changed_soon()
                     continue
                 if isinstance(block, ToolUseBlock):
@@ -4126,7 +4131,7 @@ _COMMAND_OUT = re.compile(
     r"<(local-command-stdout|local-command-stderr|bash-stdout|bash-stderr)>(.*?)</\1>", re.S
 )
 _BASH_INPUT = re.compile(r"<bash-input>(.*?)</bash-input>", re.S)
-_ASIDES = re.compile(r"<(system-reminder|preview-annotation-context)>.*?</\1>\s*", re.S)
+_ASIDES = re.compile(r"<(system-reminder|preview-annotation-context|total_tokens)>.*?</\1>\s*", re.S)
 _SUMMARIZED = "This session is being continued from a previous conversation"
 
 
@@ -4148,7 +4153,9 @@ def _history_said(text: str) -> tuple[str, str]:
         return "user", f"! {bash.group(1).strip()}"
     if outputs := _COMMAND_OUT.findall(text):
         return "note", "\n".join(out.strip() for _, out in outputs if out.strip())
-    text = _ASIDES.sub("", text)
+    text = _ASIDES.sub("", text).strip()
+    if text.startswith(_SUMMARIZED):
+        return "system", "The conversation before this point was summarized to make room."
     if text.startswith("[Note from the app:"):  # what the app added, not what was said
         text = text.split("]\n\n", 1)[-1]
     if text.endswith("\n\nultracode"):  # the keyword ultracode sessions add (_send_turn)
@@ -4239,7 +4246,13 @@ def session_history(session_id: str, cwd: Path, until: str = "") -> dict[str, An
         return kept
     empty: dict[str, Any] = {"entries": [], "fork_points": {}, "last_uuid": ""}
     try:
+        from .code_records import newest_messages
+
         messages = get_session_messages(session_id, directory=str(cwd))
+        if key is not None:
+            whole = newest_messages(Path(key[0]), lambda _: False)
+            if whole is not None and len(whole[0]) > len(messages):
+                messages = whole[0]
     except Exception:  # an unreadable record: shown without its history, read again later
         log.warning("Couldn't read the history of session %s", session_id, exc_info=True)
         return {**empty, "failed": True}

@@ -560,11 +560,15 @@ struct PhoneView: Equatable, Sendable, Decodable {
     var entries: [PhoneEntry] = []
     var changed: [PhoneEntry] = []
     var more = false
+    /// An answer to tail (the newest entries) or to an older page: the first entry it holds
+    /// while older ones are left on the Mac, else 0. nil from a Mac that doesn't know tail
+    /// (it sent the oldest page instead, as it always did).
+    var before: Int?
 
     init(id: Int) { self.id = id }
 
     private enum Key: String, CodingKey {
-        case id, title, project, status, doing, mode, model, live, todos, cards, copy, next, seen, v, entries, changed, more
+        case id, title, project, status, doing, mode, model, live, todos, cards, copy, next, seen, v, entries, changed, more, before
         case modeLabel = "mode_label"
         case modelLabel = "model_label"
         case router
@@ -597,6 +601,7 @@ struct PhoneView: Equatable, Sendable, Decodable {
         entries = c.list(PhoneEntry.self, .entries)
         changed = c.list(PhoneEntry.self, .changed)
         more = c.flag(.more) ?? false
+        before = c.integer(.before)
     }
 }
 

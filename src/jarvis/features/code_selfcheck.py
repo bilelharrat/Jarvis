@@ -576,11 +576,6 @@ class SelfCheck:
         self.hub.tasks.add_entry(task.id, ROLE, text, check=public)
         self.done.setdefault(task.id, []).append(public)
         del self.done[task.id][:-10]
-        video = getattr(self.hub, "code_video", None)
-        if run.target == "web" and run.url.startswith("http") and video is not None:
-            future = asyncio.get_running_loop().create_future()
-            self.videos[task.id] = future
-            self.spawn(self._film(task, run.url, public, future))
         return public
 
     async def _film(

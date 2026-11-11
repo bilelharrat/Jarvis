@@ -123,6 +123,35 @@ def test_markdown_shown_as_text_never_as_markup():
     assert "<script>" not in page and "&lt;script&gt;" in page and "<b>t</b>" not in page
 
 
+async def test_react_and_mermaid_artifacts_and_inline_creation(hub):
+    desk = hub.code_artifacts
+    aid = made_id(
+        desk.create(
+            8,
+            "Counter",
+            "jsx",
+            "import { useState } from 'react'; export default function App() { return <button>1</button>; }",
+        )
+    )
+    assert desk.load(aid)["kind"] == "react"
+    react_page = code_artifacts.page_for(
+        "react", "Counter", "export default function App(){return <p>hi</p>}"
+    )
+    assert "ReactDOM.createRoot" in react_page and "Babel.transform" in react_page
+    mmd_page = code_artifacts.page_for("mermaid", "Flow", "graph TD; A-->B; <script>x</script>")
+    assert "mermaid.min.js" in mmd_page and "&lt;script&gt;" in mmd_page
+    await hub._handle(
+        {
+            "type": "art_create",
+            "id": 8,
+            "title": "Inline SVG",
+            "kind": "svg",
+            "content": "<svg viewBox='0 0 10 10'></svg>",
+        }
+    )
+    assert cards(hub)[-1]["title"] == "Inline SVG" and cards(hub)[-1]["kind"] == "svg"
+
+
 async def test_open_in_browser_only_this_servers_own_address(hub, monkeypatch):
     opened = []
     monkeypatch.setattr(code_artifacts.webbrowser, "open", opened.append)

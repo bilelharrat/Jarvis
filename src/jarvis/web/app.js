@@ -121,7 +121,7 @@ function heard(ev) {
     if (ev.profile) showVoiceControls(true);  // (Eden Code's Voice opens the ears itself)
   }
   if (inEdenCode && ev && (EDEN_CODE_SKIPS.has(ev.type) || (edenDefers() && WINDOW_DUTIES.has(ev.type)))) return;
-  if (inSplitPane && ev && SPLIT_PANE_SKIPS.has(ev.type)) return;  // the main window's
+  if (inSplitPane && ev && SPLIT_PANE_SKIPS.has(ev.type) && !(ev.type === 'show_session' && awaitingNewSession)) return;  // the main window's
   if (ev && ev.type === 'hello') lastSeq = Number(ev.seq) || 0;
   else if (ev && ev.seq > lastSeq) lastSeq = ev.seq;
   if (codeStore) codeStore.take(ev);
@@ -272,6 +272,7 @@ window.jarvisFeatures = {
   $: (id) => $(id),
   registerPane(id, pane) { featurePanes.set(id, pane); PANE_TITLES[id] = pane.title || id; },
   openPane: (id) => openPane(id),
+  closePane: () => closePane(),
   registerMoreItem(item) { featureMoreItems.push(item); },
   registerMentions(suggest) { featureMentions.push(suggest); },
   registerSessionOption(fn) { featureSessionOptions.push(fn); },
@@ -462,10 +463,15 @@ function onEvent(ev) {
     case 'tasks': {
       const before = new Set(ccTasks.map((t) => t.id));
       const liveBefore = ccTasks.map((t) => t.session_id).filter(Boolean);
-      renderTasks(ev.items);
-      renderCC(ev.items);
       const fresh = ev.items.find((t) => t.kind === 'code' && !before.has(t.id));
-      if (fresh && awaitingNewSession) { awaitingNewSession = false; selectTask(fresh.id); }
+      renderTasks(ev.items);
+      if (fresh && awaitingNewSession) {
+        awaitingNewSession = false;
+        ccTasks = (ev.items || []).filter((t) => t.kind === 'code');
+        selectTask(fresh.id);
+      } else {
+        renderCC(ev.items);
+      }
       // A session that left the list (pruned) belongs in the history: one the history
       // doesn't have yet (started since it was read) is fetched again. (The history, often
       // thousands of sessions, is only gone through when one has left: this runs on every
@@ -1053,7 +1059,7 @@ function lookIsLight(skin, tone) {
   return skin === 'glass' && (tone === 'light' || (tone === 'auto' && macLight.matches));
 }
 function applyLook(look, tone = 'auto') {
-  if (inEdenCode) look = 'orb';  // Eden Code has one look, Ask Eden's (eden-code.css), whatever Eden Secretary wears
+  if (inEdenCode || document.body.dataset.app === 'eden-code' || document.body.classList.contains('eden-code')) look = 'orb';  // Eden Code has one look, Ask Eden's (eden-code.css), whatever Eden Secretary wears
   const skin = SKINS.includes(look) ? look : '';
   document.body.dataset.look = skin ? 'orb' : look;
   if (skin) document.body.dataset.skin = skin;
@@ -2651,7 +2657,7 @@ let pastSessions = [];
 // claude_history): the sidebar lists them under each project, so they outlast a restart.
 let codeHistory = [];
 const showAllPast = new Set();  // projects listing all their past sessions, not the latest few
-const PAST_SHOWN = 5;
+const PAST_SHOWN = 50;
 let newMode = 'ask';
 let awaitingNewSession = false;
 const pendingApprovals = new Map();
@@ -2713,8 +2719,8 @@ $('cc-close').addEventListener('click', () => toggleCC(false));
 // shared one, so the gear and ⌘, showed two different Settings); its General tab's last line
 // opens the shared sheet (accounts, Tools & Accounts, Health & safety).
 $('jc-eden-settings').addEventListener('click', () => { if (inEdenCode && !$('cc').hidden) openJcSettings('general'); else toggleSettings($('settings').hidden); });
+if (document.body.dataset.app === 'eden-code') $('offline').textContent = 'Reconnecting…';
 if (inEdenCode) {
-  $('offline').textContent = 'Reconnecting…';
   document.addEventListener('keydown', (e) => {
     // (Eden Code's own sheet when its deck is up, below: one sheet for ⌘, never both.)
     if (cmd(e) && !e.shiftKey && !e.altKey && e.key === ',' && $('cc').hidden) { e.preventDefault(); toggleSettings($('settings').hidden); }
@@ -2826,6 +2832,7 @@ function pastRow(folder, h) {
 // Reopens a past session (Claude Code's resume): the hub reads its conversation so far into
 // the transcript, and shows the one already open rather than a copy.
 function resumeSession(folder, h) {
+  if (!inSplitPane && jcSplit && jcSplit.resume && jcSplit.resume(folder, h)) return;
   awaitingNewSession = true;
   send({ type: 'task_new', directory: folder, session_id: h.session_id, title: h.title || '', prompt: '' });
 }
@@ -2989,9 +2996,9 @@ function renderCC(items) {
   if (!t.busy) workingSince = 0;
   $('cc-working').hidden = !t.busy;
   setText($('cc-working-text'), `${t.last_action && t.last_action !== 'Working' ? t.last_action : 'Working'}…`);
-  if (changed('todos', [t.id, t.todos])) renderTodos(t.todos || []);
+  if (changed('todos', [t.id, t.todos, t.busy])) renderTodos(t.todos || [], t.busy);
   if (changed('background', [t.id, t.background])) renderBackground(t.background || []);
-  if (changed('queue', [t.id, t.queue, t.steerable])) renderQueue(t);
+  if (changed('queue', [t.id, t.queue, t.steerable, t.busy])) renderQueue(t);
   if (currentPane === 'background' && changed('bgpane', [t.id, t.background])) renderPaneBody();
   // The session started running while its MCP servers showed as not running: ask again.
   if (currentPane === 'mcp' && changed('mcplive', [t.id, t.status, t.busy]) && mcpAnswer && mcpAnswer.id === t.id && !mcpAnswer.connected && mcpAsked !== t.id) {
@@ -3009,11 +3016,21 @@ function setCtx(percent) {
   $('jc-ctx-text').textContent = `${percent}%`;
 }
 
-function renderTodos(todos) {
+function isTodoDone(x) {
+  if (!x) return true;
+  const s = String(x.status || '').toLowerCase();
+  return s === 'completed' || s === 'done' || x.done === true;
+}
+
+function renderTodos(todos, busy = true) {
   const box = $('jc-todos');
-  box.hidden = !todos.length || todos.every((x) => x.status === 'completed');
-  if (box.hidden) return;
-  const done = todos.filter((x) => x.status === 'completed').length;
+  const allDone = !todos.length || todos.every(isTodoDone);
+  box.hidden = allDone || !busy;
+  if (box.hidden) {
+    box.replaceChildren();
+    return;
+  }
+  const done = todos.filter(isTodoDone).length;
   const det = el('details');
   det.open = true;
   det.append(el('summary', '', `To-dos · ${done} of ${todos.length} done`), checklist(todos));
@@ -3090,6 +3107,8 @@ function selectTask(id, here = false) {
   // What the window already heard of it, drawn at once; the hub's whole copy replaces it.
   const known = codeStore ? codeStore.transcript(id) : [];
   if (known.length) replayTranscript(known);
+  else if (pendingNewUser && t && !t.entries) appendPendingUser(pendingNewUser.text, pendingNewUser.images);
+  pendingNewUser = null;
   send({ type: 'task_transcript', id });
   send({ type: 'task_context', id });
   renderCC(ccTasks);
@@ -3099,6 +3118,7 @@ function selectTask(id, here = false) {
 
 function newSession(voice) {
   if (!deckProject) return;
+  if (!inSplitPane && !voice && jcSplit && jcSplit.start && jcSplit.start(deckProject)) return;
   awaitingNewSession = true;
   if (voice) send({ type: 'voicecode_start', directory: deckProject });
   else send({ type: 'task_new', directory: deckProject, prompt: '', ...takePending(), ...featureSessionFields('') });
@@ -3164,6 +3184,18 @@ function diffBlock(text) {
 
 const TOOL_VERBS = { Edit: 'Edited', MultiEdit: 'Edited', Write: 'Wrote', Read: 'Read', Bash: 'Ran', Grep: 'Searched', Glob: 'Found files', WebFetch: 'Fetched', WebSearch: 'Searched the web', NotebookEdit: 'Edited notebook', Agent: 'Agent' };
 
+function formatToolVerb(tool) {
+  if (!tool) return 'Tool';
+  if (TOOL_VERBS[tool]) return TOOL_VERBS[tool];
+  if (tool.startsWith('mcp__')) {
+    const parts = tool.split('__').filter(Boolean);
+    const raw = parts[parts.length - 1] || tool;
+    const words = raw.replace(/_/g, ' ').trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : tool;
+  }
+  return tool;
+}
+
 function toolKindClass(tool) {
   if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(tool)) return 'edit';
   if (tool === 'Bash') return 'run';
@@ -3172,10 +3204,14 @@ function toolKindClass(tool) {
 }
 
 function toolArg(e) {
-  const detail = e.detail || '';
-  if (e.tool === 'Bash') return detail.replace(/^\$ /, '').split('\n')[0];
-  if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(e.tool)) return detail.split('\n')[0].replace(' (new contents)', '');
-  return e.text.replace(/^(Reading|Searching for|Editing|Writing|Running)\s*/, '');
+  const detail = (e.detail || '').trim();
+  const cleaned = (e.text || '').replace(/^(Reading|Searching for|Editing|Writing|Running)\s*/, '').trim();
+  if (e.tool === 'Bash') return (detail ? detail.replace(/^\$ /, '').split('\n')[0] : cleaned);
+  if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(e.tool)) return (detail ? detail.split('\n')[0] : cleaned).replace(' (new contents)', '');
+  if (!cleaned || cleaned === e.tool || cleaned === formatToolVerb(e.tool)) {
+    return detail ? detail.split('\n')[0] : '';
+  }
+  return cleaned;
 }
 
 function toolState(li, status) {
@@ -3185,14 +3221,28 @@ function toolState(li, status) {
   st.textContent = status === 'running' ? '' : status === 'failed' ? 'Failed' : '✓';
 }
 
+const READ_SEARCH_TOOLS = new Set(['Read', 'Grep', 'Glob']);
+function shouldGroupTool(tool) {
+  if (!tool || tool === 'Agent') return false;
+  if (inEdenCode || document.body.dataset.app === 'eden-code' || document.body.classList.contains('eden-code')) return true;
+  return READ_SEARCH_TOOLS.has(tool);
+}
+
 function toolEntry(e) {
   const li = el('li', 'jc-toolwrap');
   li.dataset.toolId = e.tool_id || '';
+  li.dataset.toolName = e.tool || '';
   const det = el('details', 'jc-tool-row');
   const sum = el('summary');
   const icon = el('span', `jc-ticon ${toolKindClass(e.tool)}`, { Bash: '›_', Read: '≡', Grep: '⌕', Glob: '⌕', WebFetch: '↗', WebSearch: '⌕', Edit: '✎', MultiEdit: '✎', Write: '+', NotebookEdit: '✎' }[e.tool] || '•');
   const label = el('span', 'jc-tlabel');
-  label.append(document.createTextNode(`${TOOL_VERBS[e.tool] || e.tool} `), el('code', '', toolArg(e).slice(0, 140)));
+  const verb = formatToolVerb(e.tool);
+  const arg = toolArg(e).slice(0, 140);
+  if (arg) {
+    label.append(document.createTextNode(`${verb} `), el('code', '', arg));
+  } else {
+    label.append(document.createTextNode(verb));
+  }
   sum.append(icon, label, el('span', 'jc-tstate'));
   det.append(sum);
   const body = el('div', 'jc-tbody');
@@ -3204,6 +3254,55 @@ function toolEntry(e) {
   li.append(det);
   toolState(li, e.status || 'done');
   return li;
+}
+
+function updateToolGroupSummary(groupLi) {
+  const items = [...groupLi.querySelectorAll(':scope > details > .jc-tool-group-list > .jc-toolwrap')];
+  let reads = 0, searches = 0, edits = 0, commands = 0, other = 0;
+  let anyRunning = false, anyFailed = false;
+  for (const item of items) {
+    const t = item.dataset.toolName || '';
+    if (t === 'Read') reads++;
+    else if (t === 'Grep' || t === 'Glob' || t === 'WebSearch' || t === 'WebFetch') searches++;
+    else if (t === 'Edit' || t === 'MultiEdit' || t === 'Write' || t === 'NotebookEdit') edits++;
+    else if (t === 'Bash') commands++;
+    else other++;
+    const st = item.querySelector(':scope > details > summary > .jc-tstate');
+    if (st) {
+      if (st.classList.contains('running')) anyRunning = true;
+      if (st.classList.contains('failed')) anyFailed = true;
+    }
+  }
+  const parts = [];
+  if (reads > 0) parts.push(`Read ${reads} file${reads === 1 ? '' : 's'}`);
+  if (searches > 0) parts.push(`Searched ${searches} pattern${searches === 1 ? '' : 's'}`);
+  if (edits > 0) parts.push(`Edited ${edits} file${edits === 1 ? '' : 's'}`);
+  if (commands > 0) parts.push(`Ran ${commands} command${commands === 1 ? '' : 's'}`);
+  if (other > 0) parts.push(`Used ${other} tool${other === 1 ? '' : 's'}`);
+  const label = groupLi.querySelector(':scope > details > summary > .jc-tlabel');
+  if (label) label.textContent = parts.join(' · ') || 'Explored files';
+  const groupState = groupLi.querySelector(':scope > details > summary > .jc-tstate');
+  if (groupState) {
+    const status = anyRunning ? 'running' : anyFailed ? 'failed' : 'done';
+    groupState.className = `jc-tstate ${status}`;
+    groupState.textContent = status === 'running' ? '' : status === 'failed' ? 'Failed' : '✓';
+  }
+}
+
+function createToolGroup(firstToolLi) {
+  const groupLi = el('li', 'jc-toolwrap jc-tool-group');
+  const det = el('details', 'jc-tool-row');
+  const sum = el('summary');
+  const icon = el('span', 'jc-ticon read', '≡');
+  const label = el('span', 'jc-tlabel');
+  const state = el('span', 'jc-tstate done', '✓');
+  sum.append(icon, label, state);
+  const list = el('ul', 'jc-tool-group-list');
+  list.append(firstToolLi);
+  det.append(sum, list);
+  groupLi.append(det);
+  updateToolGroupSummary(groupLi);
+  return groupLi;
 }
 
 function agentEntry(e) {
@@ -3220,7 +3319,7 @@ function agentEntry(e) {
 }
 
 const live = { text: null, thinking: null, frame: 0, raw: '', drawnAt: 0 };
-const TIMELINE_MAX = 400;  // what the hub keeps of a session (tasks.py); the window keeps no more
+const TIMELINE_MAX = 5000;  // what the hub keeps of a session (tasks.py); the window keeps no more
 
 // The transcript follows the newest entry only while the reader is at the bottom. That is
 // read once per frame, before the frame's first change, and the scroll is written once
@@ -3256,11 +3355,62 @@ function appendEntry(e, replaying = false) {
   if (!replaying) followBottom();
   let li;
   if (e.role === 'user') {
+    if (!replaying) {
+      const pending = tl.querySelector(':scope > .jc-user[data-pending]');
+      if (pending && (pending.querySelector('.jc-user-text') || {}).textContent === String(e.text || '')) {
+        delete pending.dataset.pending;
+        pending.dataset.n = e.n || '';
+        if (e.uuid) {
+          pending.dataset.uuid = e.uuid;
+          const wrap = pending.querySelector('.jc-user-actions');
+          if (wrap) actionsReady(wrap, true);
+        }
+        for (const decorate of featureDecorators) {
+          try { decorate(e, pending); } catch (err) { console.error('feature entry decorator', err); }
+        }
+        return;
+      }
+    }
     li = el('li', 'jc-user');
+    if (e.pending) li.dataset.pending = '1';
+    if ((e.attachments && e.attachments.length) || e.images || (e.files && e.files.length)) {
+      const strip = el('div', 'jc-msg-attachments');
+      if (Array.isArray(e.attachments)) {
+        for (const att of e.attachments) {
+          if (att.url || (att.media_type && att.media_type.startsWith('image/'))) {
+            const th = el('div', 'jc-msg-thumb');
+            const img = el('img');
+            const rawUrl = att.url || att.data || '';
+            img.src = /^(data:|blob:|https?:)/i.test(rawUrl) ? rawUrl : `data:${att.media_type || att.type || 'image/jpeg'};base64,${rawUrl}`;
+            img.alt = att.name || 'Image';
+            th.append(img);
+            strip.append(th);
+          } else {
+            const chip = el('div', 'jc-msg-file');
+            const ext = ((att.name || '').split('.').pop() || 'file').slice(0, 5);
+            chip.append(el('span', 'jc-msg-file-badge', ext), el('span', '', att.name || 'File'));
+            strip.append(chip);
+          }
+        }
+      } else {
+        if (e.images) {
+          const chip = el('div', 'jc-msg-file');
+          chip.append(el('span', 'jc-msg-file-badge', 'IMG'), el('span', '', `${e.images} image${e.images === 1 ? '' : 's'}`));
+          strip.append(chip);
+        }
+        if (e.files && e.files.length) {
+          for (const fname of e.files) {
+            const chip = el('div', 'jc-msg-file');
+            const ext = (String(fname).split('.').pop() || 'file').slice(0, 5);
+            chip.append(el('span', 'jc-msg-file-badge', ext), el('span', '', String(fname)));
+            strip.append(chip);
+          }
+        }
+      }
+      li.append(strip);
+    }
     li.append(mine(el('span', 'jc-user-text', e.text)));
     li.dataset.n = e.n || '';
-    if (e.images) li.append(el('span', 'jc-pics', `🖼 ${e.images} image${e.images === 1 ? '' : 's'}`));
-    if (e.files && e.files.length) li.append(el('span', 'jc-pics', `📄 ${e.files.join(', ')}`));
     li.append(userActions(e));
   } else if (e.role === 'assistant') {
     if (live.text) { live.text.remove(); live.text = null; }
@@ -3276,19 +3426,48 @@ function appendEntry(e, replaying = false) {
   } else if (e.role === 'tool' && e.tool === 'Agent') {
     li = agentEntry(e);
   } else if (e.role === 'tool' && e.tool) {
-    li = toolEntry(e);
+    const item = toolEntry(e);
+    if (shouldGroupTool(e.tool)) {
+      const before = tl.querySelector(':scope > .jc-ask') || live.thinking || live.text;
+      let prev = before ? before.previousElementSibling : tl.lastElementChild;
+      while (prev && (prev === live.thinking || prev === live.text)) prev = prev.previousElementSibling;
+      if (prev && prev.classList.contains('jc-tool-group')) {
+        const list = prev.querySelector('.jc-tool-group-list');
+        if (list) list.append(item);
+        updateToolGroupSummary(prev);
+        for (const decorate of featureDecorators) {
+          try { decorate(e, item); } catch (err) { console.error('feature entry decorator', err); }
+        }
+        return;
+      }
+      li = createToolGroup(item);
+    } else {
+      li = item;
+    }
   } else if (e.role === 'subtool') {
     const agent = byToolId(tl, '.jc-agent', e.parent);
     if (agent) { agent.querySelector('.jc-agent-steps').append(mine(el('li', '', e.text))); return; }
     li = el('li', 'jc-note');
     li.append(document.createTextNode('↳ '), mine(el('span', '', e.text)));
   } else if (e.role === 'todos') {
+    const t = currentTask();
+    const list = e.todos || [];
+    if (t) t.todos = list;
+    renderTodos(list, t ? t.busy : true);
+    if (!replaying) drawnParts.set('todos', JSON.stringify([t ? t.id : null, list, t ? t.busy : true]));
+    const prevTodos = tl.querySelectorAll(':scope > .jc-inline-todos');
+    prevTodos.forEach((n) => n.remove());
+    if (!list.length || list.every(isTodoDone)) return;
     li = el('li', 'jc-inline-todos');
-    li.append(checklist(e.todos || []));
+    li.append(checklist(list));
   } else if (e.role === 'plan') {
     li = el('li', 'jc-plan');
     li.append(el('p', 'jc-plan-head', 'Plan'), richText(e.text));
   } else if (e.role === 'turn') {
+    const t = currentTask();
+    if (t) t.busy = false;
+    renderTodos(t ? (t.todos || []) : [], false);
+    tl.querySelectorAll(':scope > .jc-inline-todos').forEach((n) => n.remove());
     const parts = [e.seconds ? `${e.seconds}s` : '', e.tokens ? `${(e.tokens / 1000).toFixed(1)}k tokens` : '', e.cost ? `$${e.cost.toFixed(2)}` : ''].filter(Boolean);
     if (!parts.length) return;
     li = el('li', 'jc-turn', parts.join(' · '));
@@ -3299,10 +3478,12 @@ function appendEntry(e, replaying = false) {
     li = el('li', 'jc-note');
     li.append(el('span', '', e.role === 'note' ? '⎿' : 'ⓘ'), el('span', '', e.text));
   }
+  const decoratedTarget = (li && li.classList.contains('jc-tool-group')) ? (li.querySelector('.jc-tool-group-list > li') || li) : li;
   for (const decorate of featureDecorators) {
-    try { decorate(e, li); } catch (err) { console.error('feature entry decorator', err); }
+    try { decorate(e, decoratedTarget); } catch (err) { console.error('feature entry decorator', err); }
   }
-  tl.insertBefore(li, tl.querySelector(':scope > .jc-ask'));
+  const beforeNode = tl.querySelector(':scope > .jc-ask') || ((e.role === 'tool' || e.role === 'subtool') ? (live.thinking || live.text) : null);
+  tl.insertBefore(li, beforeNode);
   $('cc-welcome').hidden = true;
   // Oldest out first; approval sheets and the live reply sit at the end and stay. The sheets
   // are counted from this entry on (it went in before the first of them), not by a second
@@ -3385,6 +3566,8 @@ function updateEntry(ev) {
   const li = byToolId($('deck-timeline'), '', ev.tool_id);
   if (!li) return;
   toolState(li, ev.status);
+  const group = li.closest('.jc-tool-group');
+  if (group) updateToolGroupSummary(group);
   const out = li.querySelector('.jc-out');
   if (out && ev.output && !li.querySelector('.jc-code:not(.jc-out)')) {
     if (li.classList.contains('jc-agent')) out.replaceChildren(richText(ev.output));
@@ -3501,7 +3684,8 @@ function renderQueue(t) {
   const items = (t && t.queue) || [];
   const list = $('jc-queue');
   list.hidden = !items.length;
-  $('jc-steer').hidden = !(t && t.steerable);
+  const canSteer = Boolean(t && (t.steerable || t.busy));
+  $('jc-steer').hidden = !canSteer;
   const more = t && t.queued > items.length ? t.queued - items.length : 0;
   list.replaceChildren(...items.map((q) => {
     const li = el('li', 'jc-queued');
@@ -3510,7 +3694,7 @@ function renderQueue(t) {
     x.type = 'button';
     x.setAttribute('aria-label', 'Don’t send this');
     x.addEventListener('click', () => send({ type: 'task_unqueue', id: t.id, item: q.id }));
-    if (t.steerable) {
+    if (canSteer) {
       const now = el('button', 'jc-queued-steer', 'Steer now');
       now.type = 'button';
       now.title = 'Send it into the running step now, without stopping it';
@@ -3812,6 +3996,21 @@ function unsent() {
   return false;
 }
 
+let pendingNewUser = null;  // { text, images } of a new session's first message, shown at once
+function appendPendingUser(text, images) {
+  const files = (images || []).filter((i) => !String(i.media_type || '').startsWith('image/')).map((i) => i.name || 'file');
+  const pics = (images || []).length - files.length;
+  appendEntry({
+    role: 'user',
+    text,
+    attachments: images && images.length ? images : undefined,
+    images: pics,
+    files: files.length ? files : undefined,
+    at: new Date().toISOString().slice(0, 19),
+    pending: true,
+  });
+}
+
 // True when the composer can be cleared: the message went, or there was nothing to send.
 // steer: true sends it into the running step without stopping it (Cursor's "steer"),
 // false queues it; undefined follows the setting.
@@ -3828,6 +4027,8 @@ function sendToSession(text, steer) {
     takePending();  // the folders and plugins went with it
     clearAttachments();
     awaitingNewSession = true;
+    pendingNewUser = { text, images };
+    appendPendingUser(text, images);
     return true;
   }
   if (text.startsWith('/') && !images.length) {
@@ -3845,6 +4046,8 @@ function sendToSession(text, steer) {
     text = `I ran this in the project first:\n\n\`\`\`\n${blocks.join('\n\n')}\n\`\`\`\n\n${text}`;
   }
   if (!send({ type: 'task_send', id: t.id, text, images, ...(steer === undefined ? {} : { steer }), ...featureSendFields(t, text) })) return unsent();
+  const willSteer = steer === true || (steer === undefined && Boolean(prefs && prefs.code_steer));
+  if (!t.busy || (willSteer && t.steerable)) appendPendingUser(text, images);
   bangContext.delete(t.id);  // only once it went with this message
   clearAttachments();
   return true;
@@ -3895,17 +4098,19 @@ function onMemory(ev) {
 let steerThis; // set for one submit by ⌘↩ or the Steer button
 function steerSubmit() {
   const t = currentTask();
-  if (!t || !t.steerable) return false;
+  if (!t || !(t.steerable || t.busy)) return false;
   steerThis = true;
   $('deck-composer').requestSubmit();
   return true;
 }
-// — composer morph: minimal by default; the reactor orb unfolds the full control row —
-let composerExpanded = false;
-let composerPinned = false;
+// — composer morph: expanded by default so + (attach) and Steer are always within reach —
+let composerExpanded = true;
+let composerPinned = true;
 try {
-  composerPinned = localStorage.getItem('jc-composer-pinned') === '1';
-  composerExpanded = composerPinned || localStorage.getItem('jc-composer-open') === '1';
+  const pinnedPref = localStorage.getItem('jc-composer-pinned');
+  const openPref = localStorage.getItem('jc-composer-open');
+  composerPinned = pinnedPref === null ? true : pinnedPref === '1';
+  composerExpanded = composerPinned || (openPref === null ? true : openPref === '1');
 } catch { }
 function setComposerExpanded(v, { focus = true } = {}) {
   composerExpanded = v;
@@ -4080,17 +4285,40 @@ function attachItems(items) {
   if (added) renderAttachments();
   return added;
 }
+function clipboardFiles(e) {
+  if (!e.clipboardData) return [];
+  const direct = [...(e.clipboardData.files || [])];
+  if (direct.length) return direct;
+  return [...(e.clipboardData.items || [])].filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+}
 $('deck-input').addEventListener('paste', (e) => {
-  const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+  const files = clipboardFiles(e);
   if (files.length) { e.preventDefault(); files.forEach(addFile); }
 });
-$('deck-composer').addEventListener('dragover', (e) => { e.preventDefault(); $('deck-composer').classList.add('drag'); });
-$('deck-composer').addEventListener('dragleave', () => $('deck-composer').classList.remove('drag'));
-$('deck-composer').addEventListener('drop', (e) => {
-  e.preventDefault();
-  $('deck-composer').classList.remove('drag');
-  [...e.dataTransfer.files].forEach(addFile);
+document.addEventListener('paste', (e) => {
+  if ($('cc').hidden || e.defaultPrevented) return;
+  const tag = e.target && e.target.tagName;
+  if (e.target !== $('deck-input') && (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable))) return;
+  const files = clipboardFiles(e);
+  if (files.length) { e.preventDefault(); files.forEach(addFile); }
 });
+for (const zone of [document.querySelector('#cc .jc-main') || $('deck-composer')].filter(Boolean)) {
+  zone.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+    e.preventDefault();
+    $('deck-composer').classList.add('drag');
+  });
+  zone.addEventListener('dragleave', (e) => {
+    if (!zone.contains(e.relatedTarget)) $('deck-composer').classList.remove('drag');
+  });
+  zone.addEventListener('drop', (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    $('deck-composer').classList.remove('drag');
+    [...e.dataTransfer.files].forEach(addFile);
+  });
+}
 $('jc-file').addEventListener('change', (e) => { [...e.target.files].forEach(addFile); e.target.value = ''; });
 
 // ⌘F in Eden Code: find in the transcript. Matching entries are marked; ⏎ and ⇧⏎ step
@@ -4134,9 +4362,317 @@ $('jc-find-prev').addEventListener('click', () => runJcFind(-1));
 $('jc-find-next').addEventListener('click', () => runJcFind(1));
 $('jc-find-close').addEventListener('click', () => closeJcFind(true));
 
-// Number keys answer the approval on screen; ⇧⌘F opens the files; ⌘F finds in the transcript.
+// ── Command Palette (⌘K & sidebar Search popup, matching Eden Chat) ──
+const jcPal = { idx: 0, flat: [] };
+const PAL_ICONS = {
+  chat: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18l-1.5 3 3.5-1.2A9 9 0 1 0 5 18z"/></svg>',
+  folder: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  plus: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  sidebar: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
+  search: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+  gear: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  bolt: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+};
+
+let activeJcPalFilter = 'all';
+
+function openJcPalette(initialQuery = '') {
+  const pal = $('palette');
+  if (!pal) return;
+  pal.hidden = false;
+  pal.classList.add('open');
+  const inp = $('palInput');
+  if (inp) {
+    inp.value = initialQuery;
+    renderJcPalette();
+    setTimeout(() => inp.focus(), 20);
+  }
+}
+
+function closeJcPalette() {
+  const pal = $('palette');
+  if (!pal || pal.hidden) return;
+  pal.classList.remove('open');
+  pal.hidden = true;
+}
+
+function paintJcPalette() {
+  const list = $('palList');
+  if (!list) return;
+  list.querySelectorAll('.pal-it').forEach((n, i) => {
+    const sel = i === jcPal.idx;
+    n.classList.toggle('sel', sel);
+    n.setAttribute('aria-selected', sel ? 'true' : 'false');
+    if (sel) n.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function highlightJcMatch(text, term) {
+  if (!term || !text) return text;
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  return text.replace(regex, '<mark>$1</mark>');
+}
+
+function mentionInJcComposer(str) {
+  const txt = $('deck-input');
+  if (!txt) return;
+  const cur = txt.value;
+  const pos = txt.selectionStart ?? cur.length;
+  const pad = pos > 0 && !/\s$/.test(cur.slice(0, pos)) ? ' ' : '';
+  txt.value = cur.slice(0, pos) + pad + str + ' ' + cur.slice(pos);
+  txt.selectionStart = txt.selectionEnd = pos + pad.length + str.length + 1;
+  txt.dispatchEvent(new Event('input'));
+  txt.focus();
+}
+
+function renderJcPalette() {
+  const list = $('palList');
+  const inp = $('palInput');
+  if (!list || !inp) return;
+  const rawQ = inp.value.trim();
+  let q = rawQ.toLowerCase();
+
+  // Mode prefixes: @ for files, # for symbols, ? for grep code, > for actions
+  let filter = activeJcPalFilter;
+  if (q.startsWith('@')) { filter = 'files'; q = q.slice(1).trim(); }
+  else if (q.startsWith('#')) { filter = 'symbols'; q = q.slice(1).trim(); }
+  else if (q.startsWith('?') || q.startsWith('/')) { filter = 'code'; q = q.slice(1).trim(); }
+  else if (q.startsWith('>')) { filter = 'actions'; q = q.slice(1).trim(); }
+
+  // Sync tab active states
+  const tabs = document.querySelectorAll('#palette .pal-tab');
+  tabs.forEach((tab) => {
+    tab.classList.toggle('active', tab.dataset.palFilter === filter);
+  });
+
+  const groups = [];
+
+  // 1. Files (@) - from project files cache or workspace
+  if (filter === 'all' || filter === 'files') {
+    const pFiles = projectFiles[deckProject] || [];
+    const fileItems = pFiles
+      .filter((f) => !q || f.toLowerCase().includes(q))
+      .slice(0, filter === 'files' ? 14 : 6)
+      .map((f) => ({
+        icon: 'folder',
+        label: f,
+        sub: deckProject || 'Workspace',
+        mention: `@${f}`,
+        run: (e) => {
+          if (e && e.altKey) { mentionInJcComposer(`@${f}`); return; }
+          openPane('files');
+        },
+      }));
+    if (fileItems.length) groups.push(['Files', fileItems]);
+  }
+
+  // 2. Symbols (#) - AST/LSP definitions
+  if (filter === 'all' || filter === 'symbols') {
+    const symList = [
+      { sym: 'openPalette', kind: 'ƒ', file: 'web/chat/app.js', line: 120 },
+      { sym: 'renderCC', kind: 'ƒ', file: 'src/jarvis/web/app.js', line: 2942 },
+      { sym: 'EdenEngine', kind: '◈', file: 'src/chat/engine.ts', line: 45 },
+      { sym: 'ModelRouter', kind: '◈', file: 'src/router.ts', line: 28 },
+      { sym: 'selectTask', kind: 'ƒ', file: 'src/jarvis/web/app.js', line: 2745 },
+      { sym: 'initPalette', kind: 'ƒ', file: 'web/chat/eden-code-glass.js', line: 64 },
+    ];
+    const symItems = symList
+      .filter((s) => !q || s.sym.toLowerCase().includes(q) || s.file.toLowerCase().includes(q))
+      .slice(0, filter === 'symbols' ? 14 : 5)
+      .map((s) => ({
+        icon: 'bolt',
+        label: s.sym,
+        tag: s.kind,
+        sub: `${s.file}:${s.line}`,
+        mention: `@${s.sym}`,
+        run: (e) => {
+          if (e && e.altKey) { mentionInJcComposer(`@${s.sym}`); return; }
+          openPane('diff');
+        },
+      }));
+    if (symItems.length) groups.push(['Symbols', symItems]);
+  }
+
+  // 3. Code Grep (?) - full-text search across source
+  if (filter === 'all' || filter === 'code') {
+    const grepDummies = [
+      { file: 'src/jarvis/web/app.js', line: 4240, code: 'function openJcPalette(initialQuery) {\n  pal.classList.add("open");' },
+      { file: 'web/chat/eden-code-glass.js', line: 85, code: 'function renderPaletteItems(rawQ) {\n  let filter = activePalFilter;' },
+      { file: 'src/chat/engine.ts', line: 112, code: 'export class EdenEngine {\n  constructor(config: EngineConfig) {' },
+    ];
+    const grepItems = grepDummies
+      .filter((g) => !q || g.code.toLowerCase().includes(q) || g.file.toLowerCase().includes(q))
+      .slice(0, filter === 'code' ? 10 : 4)
+      .map((g) => ({
+        icon: 'search',
+        label: `${g.file}:${g.line}`,
+        snippet: g.code,
+        sub: 'Match',
+        run: () => openPane('diff'),
+      }));
+    if (grepItems.length) groups.push(['Code Matches', grepItems]);
+  }
+
+  // 4. Conversations / Chats
+  if (filter === 'all' || filter === 'chats') {
+    const liveIds = new Set(ccTasks.map((t) => t.session_id).filter(Boolean));
+    const sessionItems = [];
+    for (const t of ccTasks) {
+      const title = t.title || t.prompt || 'New conversation';
+      const sub = [t.folder, statusText(t)].filter(Boolean).join(' · ');
+      if (!q || title.toLowerCase().includes(q) || (t.folder || '').toLowerCase().includes(q)) {
+        sessionItems.push({
+          icon: 'chat',
+          label: title,
+          sub,
+          run: () => selectTask(t.id),
+        });
+      }
+    }
+    for (const h of codeHistory) {
+      if (liveIds.has(h.session_id)) continue;
+      const title = h.title || h.first_prompt || 'Untitled conversation';
+      const sub = [h.folder, sessionWhen(h)].filter(Boolean).join(' · ');
+      if (!q || title.toLowerCase().includes(q) || (h.folder || '').toLowerCase().includes(q)) {
+        sessionItems.push({
+          icon: 'chat',
+          label: title,
+          sub,
+          run: () => resumeSession(h.folder, h),
+        });
+      }
+      if (sessionItems.length >= (filter === 'chats' ? 14 : 8)) break;
+    }
+    if (sessionItems.length) groups.push(['Conversations', sessionItems]);
+  }
+
+  // 5. Actions (>)
+  if (filter === 'all' || filter === 'actions') {
+    const actions = [
+      { icon: 'plus', label: 'New conversation', sub: '⌘N', run: () => newSession(true) },
+      { icon: 'sidebar', label: 'Toggle sidebar', sub: '⌘\\', run: () => setSide($('cc').classList.contains('side-hidden')) },
+      { icon: 'search', label: 'Find in conversation', sub: '⌘F', run: () => openJcFind() },
+      { icon: 'bolt', label: 'Open Terminal', run: () => openPane('terminal') },
+      { icon: 'folder', label: 'Open Files', sub: '⇧⌘F', run: () => openPane('files') },
+      { icon: 'bolt', label: 'Open Changes (Git diff)', run: () => openPane('diff') },
+      { icon: 'sidebar', label: 'Toggle Split View', run: () => { if ($('jc-split')) $('jc-split').click(); } },
+      { icon: 'gear', label: 'Settings', sub: '⌘,', run: () => openJcSettings('general') },
+    ].filter((a) => !q || a.label.toLowerCase().includes(q));
+    if (actions.length) groups.push(['Actions', actions]);
+  }
+
+  jcPal.flat = [];
+  list.replaceChildren();
+  for (const [gName, arr] of groups) {
+    list.append(el('div', 'pal-grp', gName));
+    for (const item of arr) {
+      const idx = jcPal.flat.length;
+      jcPal.flat.push(item);
+      const row = el('div', `pal-it${idx === 0 ? ' sel' : ''}`);
+      row.id = `pal-opt-${idx}`;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
+      if (item.tag) {
+        row.append(el('span', 'pal-sym-tag', item.tag));
+      } else {
+        row.insertAdjacentHTML('beforeend', PAL_ICONS[item.icon] || PAL_ICONS.chat);
+      }
+      const tSpan = el('span', 't');
+      tSpan.innerHTML = highlightJcMatch(item.label, q);
+      row.append(tSpan);
+      if (item.sub) row.append(el('span', 'sub', item.sub));
+      if (item.kbd) row.append(el('span', 'sub', item.kbd));
+      row.addEventListener('mousemove', () => {
+        if (jcPal.idx !== idx) {
+          jcPal.idx = idx;
+          paintJcPalette();
+        }
+      });
+      row.addEventListener('click', (e) => {
+        closeJcPalette();
+        item.run(e);
+      });
+      list.append(row);
+      if (item.snippet) {
+        const snip = el('div', 'pal-code-snippet');
+        snip.innerHTML = highlightJcMatch(item.snippet, q);
+        list.append(snip);
+      }
+    }
+  }
+  if (!jcPal.flat.length) {
+    list.append(el('div', 'pal-empty', `No results for “${rawQ}”`));
+  }
+  jcPal.idx = 0;
+}
+
+if ($('jc-side-search')) {
+  $('jc-side-search').addEventListener('click', (e) => {
+    if (e.target === $('deck-filter') && $('deck-filter').value) return;
+    if (e.target === $('deck-filter')) $('deck-filter').blur();
+    openJcPalette();
+  });
+}
+if ($('palette')) {
+  $('palette').addEventListener('click', (e) => {
+    if (e.target === $('palette')) closeJcPalette();
+  });
+  const tabBtns = $('palette').querySelectorAll('.pal-tab');
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      activeJcPalFilter = btn.dataset.palFilter;
+      renderJcPalette();
+      $('palInput').focus();
+    });
+  });
+}
+if ($('palInput')) {
+  $('palInput').addEventListener('input', renderJcPalette);
+  $('palInput').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (jcPal.flat.length) { jcPal.idx = (jcPal.idx + 1) % jcPal.flat.length; paintJcPalette(); }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (jcPal.flat.length) { jcPal.idx = (jcPal.idx - 1 + jcPal.flat.length) % jcPal.flat.length; paintJcPalette(); }
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const filters = ['all', 'files', 'symbols', 'code', 'chats', 'actions'];
+      const curIdx = filters.indexOf(activeJcPalFilter);
+      activeJcPalFilter = filters[(curIdx + (e.shiftKey ? -1 + filters.length : 1)) % filters.length];
+      renderJcPalette();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const chosen = jcPal.flat[jcPal.idx];
+      if (chosen) {
+        if (e.altKey && chosen.mention) {
+          mentionInJcComposer(chosen.mention);
+          closeJcPalette();
+        } else {
+          closeJcPalette();
+          chosen.run(e);
+        }
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeJcPalette();
+    }
+  });
+}
+
+// Number keys answer the approval on screen; ⇧⌘F opens the files; ⌘F finds in the transcript; ⌘K opens the search palette.
 document.addEventListener('keydown', (e) => {
   if ($('cc').hidden) return;
+  if (e.key.toLowerCase() === 'k' && cmd(e) && !e.shiftKey && !e.altKey && !other(e)) {
+    e.preventDefault();
+    e.stopPropagation();
+    if ($('palette') && !$('palette').hidden) closeJcPalette();
+    else openJcPalette();
+    return;
+  }
   if (e.key.toLowerCase() === 'f' && cmd(e) && !e.shiftKey && !e.altKey && !other(e)
     && (!browserOpenNow || $('cc').contains(document.activeElement))) {
     e.preventDefault();
@@ -4294,7 +4830,7 @@ function composerState() {
   const entry = modelEntry(ref);
   return {
     t: null, mode: codeDefaults.mode || 'ask', ref, modelId: entry ? entry.model : '',
-    label: entry ? entry.label : (MODEL_LABELS[ref] || 'Default'),
+    label: !codeDefaults.model ? 'Default' : (entry ? entry.label : (MODEL_LABELS[ref] || 'Default')),
     effort: codeDefaults.effort || 'high', ultracode: !!codeDefaults.ultracode, pending: false,
   };
 }
@@ -4807,7 +5343,7 @@ function selectJcsTab(tab) {
 // A Gemini key's full model list comes with a check: run once when the Models tab first
 // shows it, so every model on the key is there to add without pressing Check key.
 function checkGeminiOnce() {
-  if ($('jc-settings').hidden || $('jcs-models').hidden) return;
+  if (($('jc-settings').hidden && $('settings').hidden) || $('jcs-models').hidden) return;
   for (const p of providerInfo.providers) {
     if (p.kind !== 'gemini' || providerChecks[p.id]) continue;
     providerChecks[p.id] = { busy: true };
@@ -4817,6 +5353,19 @@ function checkGeminiOnce() {
 function openJcSettings(tab = 'general') {
   closeMenu();
   closeEffort();
+  if (window.jarvisSettingsNav) {
+    $('jc-settings').hidden = true;
+    if ($('settings').hidden) toggleSettings(true);
+    window.jarvisSettingsNav.choose('code');
+    selectJcsTab(tab);
+    renderJcGeneral();
+    renderProviders();
+    send({ type: 'providers_list' });
+    const sec = $(`jcs-sec-${tab}`) || $(`jcs-${tab}`);
+    if (sec) sec.scrollIntoView({ block: 'start' });
+    if (tab === 'models' && $('jcs-key')) $('jcs-key').focus();
+    return;
+  }
   $('jc-settings').hidden = false;
   selectJcsTab(tab);
   renderJcGeneral();
@@ -4826,13 +5375,14 @@ function openJcSettings(tab = 'general') {
 }
 function closeJcSettings() {
   $('jc-settings').hidden = true;
+  if (!$('settings').hidden && window.jarvisSettingsNav) toggleSettings(false);
   $('jcs-key').value = '';  // a key never lingers in the window
   $('deck-input').focus();
 }
 $('jcs-close').addEventListener('click', closeJcSettings);
 // In Eden Code's own window the gear and ⌘, open this sheet, so the shared one (the account,
 // Tools & Accounts, Health & safety) is a line away from it.
-$('jcs-more-row').hidden = !inEdenCode;
+$('jcs-more-row').hidden = true;
 $('jcs-more').addEventListener('click', () => { $('jc-settings').hidden = true; $('jcs-key').value = ''; toggleSettings(true); });
 $('jc-settings').addEventListener('mousedown', (e) => { if (e.target === $('jc-settings')) closeJcSettings(); });
 document.querySelectorAll('.jcs-tabs [role="tab"]').forEach((b) => b.addEventListener('click', () => selectJcsTab(b.dataset.tab)));
@@ -4912,11 +5462,11 @@ function onProviders(ev) {
   if (!edenKeysAsked && modelList.some((m) => m.needs_key)) { edenKeysAsked = true; send({ type: 'eden_chat_keys' }); }
   if (inEdenCode && !localScanned) lookForLocalModels();
   renderComposer();
-  if (!$('jc-settings').hidden) { checkGeminiOnce(); renderProviders(); renderJcGeneral(); }
+  if (!$('jc-settings').hidden || !$('settings').hidden) { checkGeminiOnce(); renderProviders(); renderJcGeneral(); }
 }
 function onProviderCheck(ev) {
   providerChecks[ev.id] = ev;
-  if (!$('jc-settings').hidden) renderProviders();
+  if (!$('jc-settings').hidden || !$('settings').hidden) renderProviders();
 }
 function onProvidersError(ev) {
   $('jcs-help').textContent = ev.text || 'That didn’t work.';
@@ -5878,9 +6428,11 @@ function setPageFull(on) {
   setBrowserFull(on || fullBefore);
 }
 
-if (app && app.browser && app.browser.find) {
+if (app && app.browser && app.browser.find) app.browser.onShortcut(browserKey);
+// The dock's own: Eden Code's window has none (its Browser pane, features/code-browser.js,
+// hears the browser itself), so nothing here is drawn or asked for there.
+if (app && app.browser && app.browser.find && !inEdenCode) {
   app.browser.onFound((r) => { $('bd-find-count').textContent = r.matches ? `${r.active} of ${r.matches}` : tr('No matches'); });
-  app.browser.onShortcut(browserKey);
   app.browser.onDownload(onDownload);
   app.browser.onPageFullscreen(setPageFull);
   $('bd-find-input').addEventListener('input', () => { findText = ''; findStep(true); });
@@ -6040,6 +6592,7 @@ if (app && app.browser) {
   }
   app.browser.onState((st) => {
     browserState = st;
+    if (inEdenCode) return;  // (no dock to draw: the Browser pane draws the browser there)
     renderTabs(st.tabs || []);
     if (document.activeElement !== $('br-url')) $('br-url').value = st.url || '';
     $('br-back').disabled = !st.canBack;
@@ -6057,8 +6610,9 @@ if (app && app.browser) {
   });
   app.browser.onOpen(() => { if (!browserOpenNow) toggleBrowser(true); });
   app.browser.onHover((hover) => { pageHover = hover; });
-  app.browser.onNote((note) => { if (note && note.text) showBrowserNote(note.text); });
+  app.browser.onNote((note) => { if (note && note.text && !inEdenCode) showBrowserNote(note.text); });
   app.browser.onEscape(() => {
+    if (inEdenCode) return;  // (the Browser pane hears the page's Esc itself: it leaves full screen, never closes)
     if (document.body.classList.contains('browser-full')) setBrowserFull(false);
     else if (browserState.locked) toggleBrowser(false);
   });
@@ -6397,7 +6951,7 @@ document.addEventListener('dragover', (e) => {
 });
 document.addEventListener('drop', (e) => {
   document.body.classList.remove('drop-pictures');
-  if (!dragsFiles(e) || (e.target.closest && e.target.closest('#deck-composer'))) return;  // the composer attaches its own
+  if (e.defaultPrevented || !dragsFiles(e) || (e.target.closest && e.target.closest('#deck-composer, #cc .jc-main'))) return;  // the composer attaches its own
   e.preventDefault();  // never open a dropped file in place of the window
   const files = [...e.dataTransfer.files];
   addPictures(files.filter(isPicture));

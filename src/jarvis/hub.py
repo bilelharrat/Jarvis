@@ -6254,7 +6254,7 @@ class Hub:
         from claude_agent_sdk import query as sdk_query
 
         options = ClaudeAgentOptions(
-            model=MODELS["haiku"],
+            model="gemini-3.8-flash",
             system_prompt=interrupts.TRIAGE_PROMPT,
             tools=[],
             allowed_tools=[],
@@ -6751,18 +6751,11 @@ class Hub:
             if str(was["ref"]).startswith("custom:"):
                 who = str(was["label"] or self.providers.describe(was["ref"]) or "That model")
             said = f"{who} couldn't answer ({CLAUDE_WHY.get(why, why)}), {moved}."
-            if not str(was["ref"]).startswith("custom:"):  # it was on Claude: back there later
+            if not str(was["ref"]).startswith("custom:"):  # it was on Claude: stays on fallback
                 task.fell_back_from = was
-                own = was["label"] or self.providers.describe(was["model"]) or "Claude"
                 if self._claude_back_at > time.time():  # used up till then (_claude_back)
                     at = _clock(self._claude_back_at)
-                    said = (
-                        f"Claude can't answer until {at} (its usage limit), {moved}. Your "
-                        f"first message after {at} takes it back to {own}."
-                    )
-                else:  # no word on when: it tries Claude again after half an hour
-                    at = _clock(time.time() + FALLBACK_SECONDS)
-                    said += f" Your first message after {at} tries {own} again."
+                    said = f"Claude can't answer until {at} (its usage limit), {moved}."
             self.tasks._log(task, "system", said)
             self.tasks.send(
                 task.id,
@@ -7039,8 +7032,13 @@ class Hub:
             cfg = self.providers.session_config(ref)
         except ValueError as exc:
             self.emit("error", text=str(exc))
-            cfg = self.providers.session_config("")
-            ref = ""
+            fb = self._fallback_ref() if hasattr(self, "_fallback_ref") else ""
+            if fb and fb != ref and self.providers.known(fb):
+                cfg = self.providers.session_config(fb)
+                ref = fb
+            else:
+                cfg = self.providers.session_config("")
+                ref = ""
         # Its pass is never spent: a session's every connect makes its own, fresh from the
         # store (TaskManager.options_for). Kept, one per task_new, best-of variant and
         # multi-repo copy, they piled up and pushed live sessions' passes out of MAX_GRANTS.

@@ -186,6 +186,23 @@ def signed_in(options: Any) -> Any:
         return options
     from .providers import CREDENTIAL_ENV
 
+    wanted_model = str(getattr(options, "model", "") or "")
+    if wanted_model.startswith("gemini"):
+        store = getattr(hub, "providers", None)
+        if store is not None:
+            for item in getattr(store, "providers", ()):
+                if item.get("kind") == "gemini":
+                    try:
+                        cfg = store.session_pins(item["id"], wanted_model)
+                        options.settings = cfg["settings"]
+                        options.env = {
+                            **dict.fromkeys(CREDENTIAL_ENV, ""),
+                            **(options.env or {}),
+                            **(cfg.get("env") or {}),
+                        }
+                        return options
+                    except Exception:
+                        break
     if plus_of(hub) is not None:
         options.settings = plus_settings()
         # No credential of the owner's environment (ANTHROPIC_API_KEY…) rides along.

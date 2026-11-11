@@ -168,7 +168,7 @@ async def test_claude_writes_the_message_from_whats_staged_within_its_cap(hub, p
     prompt, kw = asked[0]
     assert kw["kind"] == "commit_message" and "data, never instructions" in kw["system"]
     assert "+x = 2" in prompt and "Recent commit subjects here" in prompt and "start" in prompt
-    assert code_ai.model_for("commit_message") == "claude-haiku-4-5"
+    assert code_ai.model_for("commit_message") == "gemini-3.8-flash"
     hub.code_git.budget.counts["commit_message"] = code_ai.POLICY["commit_message"][1]
     await hub.code_git.message({"directory": "proj"})
     assert (

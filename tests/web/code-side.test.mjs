@@ -192,9 +192,9 @@ test('every look places the sidebar and the main column from --jc-side-w, and th
   assert.doesNotMatch(app, /\.jc-main \{ left: 284px; \}/);
   assert.match(eden, /body:not\(\[data-skin\]\) \.deck\.jc \{ --jc-side-w: 260px; --jc-main-l: calc\(var\(--jc-side-w\) \+ 24px\); \}/);
   assert.match(eden, /body:not\(\[data-skin\]\) \.jc-main \{ inset: 12px 12px 0 var\(--jc-main-l\); \}/);
-  assert.match(read('features/code-split.css'), /--sv-l: var\(--jc-main-l, 284px\)/);
+  assert.match(read('features/code-split/window.css'), /--sv-l: var\(--jc-main-l, 284px\)/);
   assert.match(read('features/code-logbook.css'), /\.jc-side \{ top: 0; left: 0; bottom: 0; width: var\(--jc-side-w\)/);
-  assert.match(read('features/code-split.js'), /addEventListener\('jc-side-resize'/);
+  assert.match(read('features/code-split/window.js'), /addEventListener\('jc-side-resize'/);
   const zh = JSON.parse(read('i18n/code-side.json'));
   assert.ok(zh.strings['Resize sidebar']);
   assert.equal('300 px'.replace(new RegExp(zh.patterns[0][0]), zh.patterns[0][1]), '300 像素');

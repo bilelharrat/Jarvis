@@ -37,7 +37,7 @@ def calls(monkeypatch):
 
 def test_haiku_unless_the_owner_picks_another(settings, quiet_speaker, isolated):
     hub = make_hub(settings, quiet_speaker, isolated)
-    assert utility_model.ref(hub.prefs) == "haiku"
+    assert utility_model.ref(hub.prefs) == "gemini-3.8-flash"
     hub.set_feature_prefs({"utility_model": "sonnet"})
     assert utility_model.ref(hub.prefs) == "sonnet"
     hub.set_feature_prefs({"utility_model": "gpt-5; rm -rf"})  # not a model ref: kept as it was
@@ -56,7 +56,7 @@ async def test_a_call_runs_on_the_chosen_model_with_nothing_of_the_owners_loaded
         == "an answer"
     )
     options = calls[0]["options"]
-    assert options.model == MODELS["haiku"] and options.system_prompt == "You sort."
+    assert options.model == "gemini-3.8-flash" and options.system_prompt == "You sort."
     assert options.tools == [] and options.allowed_tools == [] and options.setting_sources == []
     assert options.strict_mcp_config and options.max_turns == 1
     assert options.env["ENABLE_TOOL_SEARCH"] == "false"
@@ -104,7 +104,7 @@ async def test_an_added_model_is_used_and_a_removed_one_means_the_default(
     )
     store.remove_model(ref)
     await utility_model.complete(hub, "sum up", system="s", purpose="demo_summary")
-    assert calls[-1]["options"].model == MODELS["haiku"] and calls[-1]["options"].settings is None
+    assert calls[-1]["options"].model == "gemini-3.8-flash" and calls[-1]["options"].settings is None
 
 
 def test_a_damaged_usage_file_starts_the_day_over(tmp_path):

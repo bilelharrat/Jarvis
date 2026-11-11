@@ -684,7 +684,7 @@ class Router:
             return "queued"  # what's waiting goes on the model it was sent for
         if not hub.providers.known(ref):
             return "unknown"
-        claude = ref in MODELS
+        claude = ref in MODELS or hub.providers.kind_of(ref) == "anthropic"
         if claude and str(task.model_ref).startswith("custom:") and not hub._claude_back():
             # Claude can't answer yet (its limit, an outage): onto it, the message would only
             # fail and fall back again. The session stays where the fallback put it, and

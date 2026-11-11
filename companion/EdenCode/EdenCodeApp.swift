@@ -7,8 +7,17 @@ import UIKit
 @main
 struct EdenCodeApp: App {
     @UIApplicationDelegateAdaptor(EdenCodeAppDelegate.self) private var delegate
-    @State private var store = EdenCodeStore()
+    @State private var store: EdenCodeStore
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        // Every call to the Mac, and the iPad's Mac window, goes straight to its address while
+        // that answers, else through the encrypted relay (as the companion does, iOS/AppModel):
+        // set before the store's first request. Machines paired through the relay go there at once.
+        MacRoute.router = MacRouter.shared
+        MacRouter.relayOnlySource = { MacStore.isRelayOnly($0) }
+        _store = State(initialValue: EdenCodeStore())
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -23,6 +32,9 @@ struct EdenCodeApp: App {
                 }
                 .onChange(of: phase) { _, phase in
                     if phase == .active { store.startPolling() } else { store.stopPolling() }
+                    // Signed in or out of the Eden account (in the Eden app) meanwhile: the
+                    // relay is on or off for it.
+                    if phase == .active { Task { await MacRouter.shared.reload() } }
                 }
         }
     }

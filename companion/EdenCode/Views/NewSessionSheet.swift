@@ -6,7 +6,6 @@ import SwiftUI
 /// (POST /new) and its session fills the screen.
 struct NewSessionScreen: View {
     @Environment(EdenCodeStore.self) private var store
-    @Environment(\.drawerProgress) private var drawer
     @State private var project = ""
     @State private var text = ""
     @State private var mode = "ask"
@@ -36,7 +35,7 @@ struct NewSessionScreen: View {
             Color.clear
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .movesForDrawer(drawer)
+        .movesForDrawer()
         .safeAreaBar(edge: .top, spacing: 0) {
             VStack(spacing: 10) {
                 header
@@ -48,11 +47,11 @@ struct NewSessionScreen: View {
             }
             .padding(.top, 5)
             .padding(.bottom, 6)
-            .movesForDrawer(drawer)
+            .movesForDrawer()
             .background { GBarScrim(edge: .top) }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            bottom.padding(.top, 6).movesForDrawer(drawer)
+            bottom.padding(.top, 6).movesForDrawer()
         }
         .background { EdenBackground() }
         .toolbar(.hidden, for: .navigationBar)

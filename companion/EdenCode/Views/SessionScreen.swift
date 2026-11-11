@@ -11,7 +11,6 @@ import SwiftUI
 struct SessionScreen: View {
     let id: Int
     @Environment(EdenCodeStore.self) private var store
-    @Environment(\.drawerProgress) private var drawer
     @State private var model: SessionModel?
     @State private var text = ""
     @State private var dictation = Dictation()
@@ -21,6 +20,14 @@ struct SessionScreen: View {
     @State private var answered: Set<String> = []
     /// "Reply instead": the card whose question the input bar answers in words.
     @State private var replyingTo: String?
+    /// The owner has scrolled the transcript, and it's within a screen of its top: the older
+    /// pages load then (readBack).
+    @State private var scrolled = false
+    @State private var nearTop = false
+    @State private var position = ScrollPosition()
+    @State private var keepPlace = KeepPlace()
+    /// This screen started the model's long poll (and stops it once, as it goes).
+    @State private var watching = false
     private let speaker = Speaker.shared
 
     var body: some View {
@@ -43,13 +50,13 @@ struct SessionScreen: View {
                 header
                     .padding(.top, 5)
                     .padding(.bottom, 6)
-                    .movesForDrawer(drawer)
+                    .movesForDrawer()
                     .background { GBarScrim(edge: .top) }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 bottom
                     .padding(.top, 6)
-                    .movesForDrawer(drawer)
+                    .movesForDrawer()
                     .background { GBarScrim(edge: .bottom) }
             }
             .scrollEdgeEffectStyle(.soft, for: .all)
@@ -57,16 +64,18 @@ struct SessionScreen: View {
         .background { EdenBackground() }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            if model == nil, let backend = store.backend {
-                model = SessionModel(id: id, backend: backend)
+            // The store keeps the last few sessions' models: one opened again carries on from
+            // where it was (only what's new comes) instead of loading it all again.
+            if model == nil, let kept = store.sessionModel(id) {
+                model = kept
                 #if DEBUG
                 if let typed = EdenDebug.typed { text = typed }
                 #endif
             }
-            model?.start()
+            if !watching, let model { watching = true; model.start() }
         }
         .onDisappear {
-            model?.stopWatching()
+            if watching { watching = false; model?.stopWatching() }
             dictation.stop()
         }
         .onChange(of: dictation.heard) { _, heard in
@@ -164,20 +173,33 @@ struct SessionScreen: View {
 
     // MARK: - The transcript
 
+    /// The rows are lazy: only those near the screen are made (a long session has thousands).
+    /// They are their own Equatable view (TranscriptRows), so the screen drawn again for
+    /// anything else (a status, the home list, a keystroke) leaves them alone, and the streamed
+    /// words are their own view too (LiveReply). What follows the rows (the live reply, the
+    /// status line, the bottom mark) is always made, so "to the bottom" lands exactly.
     private func transcript(_ model: SessionModel, width: CGFloat) -> some View {
         let inner = width - 40
+        let spacing: CGFloat = pendingCard == nil ? 18 : 16
         return ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: pendingCard == nil ? 18 : 16) {
+                VStack(alignment: .leading, spacing: spacing) {
                     if store.issue == nil, let problem = model.problem { ProblemBanner(text: problem) } else { StoreProblemBanner() }
-                    ForEach(rows(model)) { row in
-                        rowView(row, model: model, inner: inner).id(row.id)
+                    if model.olderBefore > 0 {
+                        // More above, on the Mac: they come as the owner reads back to the top
+                        // (readBack; the session opened on its newest entries).
+                        Spinner(size: 14)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel("Earlier messages load as you scroll up")
                     }
-                    if !model.view.live.isEmpty {
-                        ReplyBubble(text: model.view.live, typing: true)
-                            .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
-                            .id("live")
+                    if !model.shownRows.isEmpty {
+                        LazyVStack(alignment: .leading, spacing: spacing) {
+                            // (Not .equatable(): that wraps the rows into one view, which the
+                            // stack would then make whole. SwiftUI compares the rows itself.)
+                            TranscriptRows(rows: model.shownRows, inner: inner, filesChanged: filesChanged, session: id)
+                        }
                     }
+                    LiveReply(model: model, inner: inner)
                     if filesChanged > 0 {
                         Button { store.showChanges(id) } label: {
                             HStack(spacing: 8) {
@@ -212,7 +234,7 @@ struct SessionScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 14)
-                .movesForDrawer(drawer)
+                .movesForDrawer()
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
@@ -222,8 +244,36 @@ struct SessionScreen: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .defaultScrollAnchor(.top, for: .alignment)
-            .onChange(of: model.entries.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-            .onChange(of: model.view.live) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            // A new entry at the end: there, smoothly once the session has loaded (its first
+            // answer just lands at the bottom; an older page coming in above moves nothing).
+            .onChange(of: model.entries.last?.i) { before, _ in
+                if before != nil {
+                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                } else {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
+            .background { LiveFollower(model: model, proxy: proxy) }
+            // Reading back: an older page once the owner has scrolled to within a screen and a
+            // half of the top (never by itself while the session opens). It comes in above
+            // what's on screen, which stays where it is: the list moves down by just as much.
+            .scrollPosition($position)
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { scrolled = true; readBack() }
+            }
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top < geo.containerSize.height * 1.5
+            } action: { _, near in
+                nearTop = near
+                readBack()
+            }
+            .onScrollGeometryChange(for: ListPlace.self) { geo in
+                ListPlace(height: geo.contentSize.height, offset: geo.contentOffset.y)
+            } action: { old, new in
+                guard keepPlace.pending, new.height > old.height else { return }
+                keepPlace.pending = false
+                position.scrollTo(y: new.offset + new.height - old.height)
+            }
             .onChange(of: pendingCard?.id) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
             // A keyboard's height (Gboard's too) comes in one or more notes as it settles.
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
@@ -233,46 +283,27 @@ struct SessionScreen: View {
         }
     }
 
-    /// The rows, less the step that is running now (the live status line says it).
-    private func rows(_ model: SessionModel) -> [SessionModel.Row] {
-        SessionModel.visibleRows(model.rows, working: model.working)
+    /// The page before the first entry held, while the owner reads near the top (and the next
+    /// one if they're still there when it comes).
+    private func readBack() {
+        guard scrolled, nearTop, let model, model.olderBefore > 0, !model.loadingOlder else { return }
+        Task {
+            let held = model.entries.count
+            await model.loadOlder()
+            guard model.entries.count != held else { return }  // (a failed page waits for the next scroll)
+            keepPlace.pending = true  // (before the next layout, which grows the list above)
+        }
     }
 
-    @ViewBuilder
-    private func rowView(_ row: SessionModel.Row, model: SessionModel, inner: CGFloat) -> some View {
-        switch row {
-        case .user(let entry):
-            UserBubble(text: entry.text)
-                .frame(maxWidth: inner * 0.78 + 28, alignment: .trailing)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        case .steps(let steps):
-            StepsPanel(steps: steps)
-        case .reply(let entry):
-            ReplyBubble(text: entry.text, typing: false)
-                .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
-                .contextMenu {
-                    Button { UIPasteboard.general.string = entry.text } label: { Label("Copy", systemImage: "doc.on.doc") }
-                    Button { speaker.toggle(entry.text, id: "r\(entry.i)") } label: {
-                        Label(speaker.speaking == "r\(entry.i)" ? "Stop reading" : "Read aloud", systemImage: "speaker.wave.2")
-                    }
-                    if filesChanged > 0 {
-                        Button { store.showChanges(id) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
-                    }
-                }
-        case .artifact(let entry):
-            if let art = entry.artifact {
-                ArtifactCard(artifact: art) { store.openArtifact(art, session: id) }
-                    .frame(maxWidth: 440, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        case .note(let entry):
-            Text(entry.text)
-                .font(.eden(size: 13))
-                .foregroundStyle(EdenTheme.muted)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(EdenTheme.fill.opacity(0.6), in: .rect(cornerRadius: 14))
-        }
+    /// The list's height and where it's scrolled to, to make up for a page added above.
+    private struct ListPlace: Equatable {
+        var height: CGFloat
+        var offset: CGFloat
+    }
+
+    /// An older page is in and the list hasn't grown for it yet (not state: nothing redraws).
+    private final class KeepPlace {
+        var pending = false
     }
 
     private var filesChanged: Int {
@@ -438,6 +469,119 @@ struct SessionScreen: View {
     }
 }
 
+/// The transcript's rows, as a view of their own: Equatable on what they show (the model's
+/// rows, the same array until the entries change), so the session screen drawn again for
+/// anything else (a status, the home list, a keystroke, the drawer) skips them, and new or
+/// changed rows are the only ones drawn again. Their actions go through the store, not
+/// closures, which would never compare equal. Its rows are the lazy stack's own children.
+struct TranscriptRows: View, Equatable {
+    let rows: [SessionModel.Row]
+    let inner: CGFloat
+    let filesChanged: Int
+    let session: Int
+
+    var body: some View {
+        ForEach(rows) { row in
+            TranscriptRow(row: row, inner: inner, filesChanged: filesChanged, session: session)
+                .id(row.id)
+        }
+    }
+}
+
+/// One row: the owner's bubble, a run of steps, a reply (Copy and Read aloud on a long
+/// press), an artifact's card, a note.
+struct TranscriptRow: View {
+    let row: SessionModel.Row
+    let inner: CGFloat
+    let filesChanged: Int
+    let session: Int
+    @Environment(EdenCodeStore.self) private var store
+    private let speaker = Speaker.shared
+
+    var body: some View {
+        switch row {
+        case .user(let entry):
+            UserBubble(text: entry.text)
+                .frame(maxWidth: inner * 0.78 + 28, alignment: .trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        case .steps(let steps):
+            StepsPanel(steps: steps)
+        case .reply(let entry):
+            ReplyBubble(text: entry.text, typing: false)
+                .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
+                .contextMenu {
+                    Button { UIPasteboard.general.string = entry.text } label: { Label("Copy", systemImage: "doc.on.doc") }
+                    Button { speaker.toggle(entry.text, id: "r\(entry.i)") } label: {
+                        Label(speaker.speaking == "r\(entry.i)" ? "Stop reading" : "Read aloud", systemImage: "speaker.wave.2")
+                    }
+                    if filesChanged > 0 {
+                        Button { store.showChanges(session) } label: { Label("See the changes", systemImage: "plus.forwardslash.minus") }
+                    }
+                }
+        case .artifact(let entry):
+            if let art = entry.artifact {
+                ArtifactCard(artifact: art) { store.openArtifact(art, session: session) }
+                    .frame(maxWidth: 440, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        case .note(let entry):
+            Text(entry.text)
+                .font(.eden(size: 13))
+                .foregroundStyle(EdenTheme.muted)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(EdenTheme.fill.opacity(0.6), in: .rect(cornerRadius: 14))
+        }
+    }
+}
+
+/// The reply streaming in now. It reads the streamed words itself, so each new word draws
+/// only this bubble again, not the screen.
+struct LiveReply: View {
+    let model: SessionModel
+    let inner: CGFloat
+
+    var body: some View {
+        if !model.live.isEmpty {
+            ReplyBubble(text: model.live, typing: true)
+                .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
+                .id("live")
+        }
+    }
+}
+
+/// Keeps the newest in sight while words stream in (outside the lazy list, so it hears every
+/// word wherever the list is).
+private struct LiveFollower: View {
+    let model: SessionModel
+    let proxy: ScrollViewProxy
+
+    var body: some View {
+        Color.clear
+            .onChange(of: model.live) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+    }
+}
+
+/// A reply's Markdown, read once per text rather than on every redraw (a long reply takes
+/// milliseconds to read): the same reading Text(LocalizedStringKey) does, inline only, its
+/// spaces and line breaks kept.
+@MainActor
+enum ReplyMarkdown {
+    private static var read: [String: AttributedString] = [:]
+
+    /// keep false: read but not kept (the streaming reply, whose words change with every
+    /// answer: kept, each one would push out the replies that are done).
+    static func text(_ source: String, keep: Bool = true) -> AttributedString {
+        if let found = read[source] { return found }
+        let made = (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(source)
+        guard keep else { return made }
+        if read.count >= 400 { read.removeAll(keepingCapacity: true) }
+        read[source] = made
+        return made
+    }
+}
+
 /// The owner's words: the mockup's blue bubble (88 % blue with a light sheen from the top,
 /// 20 pt corners, a blue glow under it).
 struct UserBubble: View {
@@ -477,7 +621,7 @@ struct ReplyBubble: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(LocalizedStringKey(text))
+            Text(ReplyMarkdown.text(text, keep: !typing))
                 .font(.eden(size: 16))
                 .lineSpacing(5)
                 .foregroundStyle(EdenTheme.ink)
@@ -490,7 +634,7 @@ struct ReplyBubble: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), pathShadow: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -511,6 +655,6 @@ struct StepsPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .gGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .gGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), pathShadow: true)
     }
 }

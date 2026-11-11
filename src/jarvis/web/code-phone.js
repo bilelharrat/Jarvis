@@ -370,7 +370,8 @@
     const copy = data.copy;
     $('s-copy').hidden = !copy;
     if (copy) $('s-copy-text').textContent = `${t('copy')}: ${copy.branch} → ${copy.into}`;
-    const todos = data.todos || [];
+    const rawTodos = data.todos || [];
+    const todos = rawTodos.every((x) => x && x.done) ? [] : rawTodos;
     $('s-todos').hidden = !todos.length;
     const todosKey = JSON.stringify(todos);
     if (todosKey !== s.todosKey) { s.todosKey = todosKey; $('s-todo-list').replaceChildren(...todos.map((x) => el('li', x.done ? 'done' : '', x.text))); }

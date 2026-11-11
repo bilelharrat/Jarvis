@@ -115,8 +115,15 @@
     const max = maxWidth(winWidth());
     const fallback = defaultWidth();
     shown = width === null ? Math.min(fallback, max) : clampWidth(width, winWidth());
-    if (width === null && shown === fallback) cc.style.removeProperty('--jc-side-w');
-    else cc.style.setProperty('--jc-side-w', `${shown}px`);
+    if (width === null && shown === fallback) {
+      cc.style.removeProperty('--jc-side-w');
+      cc.style.removeProperty('--jc-main-l');
+      cc.style.removeProperty('--sv-l');
+    } else {
+      cc.style.setProperty('--jc-side-w', `${shown}px`);
+      cc.style.setProperty('--jc-main-l', `${shown + 16}px`);
+      cc.style.setProperty('--sv-l', `${shown + 16}px`);
+    }
     handle.setAttribute('aria-valuemin', String(MIN));
     handle.setAttribute('aria-valuemax', String(max));
     handle.setAttribute('aria-valuenow', String(shown));

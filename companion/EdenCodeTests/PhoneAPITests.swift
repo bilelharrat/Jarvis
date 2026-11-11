@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import EdenCode
 
@@ -94,10 +95,13 @@ final class PhoneAPITests: XCTestCase {
         XCTAssertEqual(entries.map(\.i), [1, 2, 3])
         XCTAssertEqual(entries[1].text, "Bash npm test → 41 passed")
         let view = await model.view
-        XCTAssertEqual(view.next, 3)
-        XCTAssertEqual(view.seen, 20)
-        XCTAssertEqual(view.v, "def")
+        let cursor = await model.cursor
+        XCTAssertEqual(cursor.next, 3)
+        XCTAssertEqual(cursor.seen, 20)
+        XCTAssertEqual(cursor.v, "def")
         XCTAssertTrue(view.entries.isEmpty)  // kept in entries, not twice
+        let rows = await model.shownRows
+        XCTAssertEqual(rows.map(\.id), ["u1", "s2", "r3"])  // worked out when the entries came
         let line = await model.statusLine
         XCTAssertEqual(line, "Finished")
     }
@@ -458,7 +462,46 @@ actor Recorder: CodeBackend {
 
     func home() async throws -> PhoneHome { PhoneHome() }
     func options() async throws -> PhoneOptions { PhoneOptions() }
-    func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView { PhoneView(id: id) }
+
+    /// A session's entries, answered as a Mac does: 200 at a time from after; with tail (unless
+    /// it plays an older Mac), the newest first and older pages before an entry.
+    var transcript: [PhoneEntry] = []
+    var knowsTail = true
+    /// The long poll's requests: "after 0", "tail 100", "older 351".
+    var asked: [String] = []
+
+    func setTranscript(_ entries: [PhoneEntry], knowsTail: Bool) {
+        transcript = entries
+        self.knowsTail = knowsTail
+    }
+
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView {
+        if wait > 0 && transcript.allSatisfy({ $0.i <= after }) { try await Task.sleep(for: .seconds(wait)) }
+        asked.append("after \(after)")
+        var view = PhoneView(id: id)
+        let found = transcript.filter { $0.i > after }
+        view.entries = Array(found.prefix(200))
+        view.more = found.count > 200
+        view.next = view.entries.last?.i ?? after
+        view.v = "v"
+        return view
+    }
+
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        guard knowsTail, tail > 0, before > 0 || after == 0 else {
+            return try await session(id: id, after: after, seen: seen, v: v, wait: wait)
+        }
+        if before == 0 && wait > 0 && transcript.isEmpty { try await Task.sleep(for: .seconds(wait)) }
+        asked.append(before > 0 ? "older \(before)" : "tail \(tail)")
+        let found = before > 0 ? transcript.filter { $0.i < before } : transcript
+        var view = PhoneView(id: id)
+        view.entries = Array(found.suffix(tail))
+        view.before = found.count > tail ? view.entries.first?.i ?? 0 : 0
+        view.next = transcript.last?.i ?? 0
+        view.v = "v"
+        return view
+    }
+
     func send(id: Int, text: String) async throws -> PhoneOK { calls.append("send \(id) \(text)"); return PhoneOK(ok: true) }
     func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK { calls.append("pictures \(id) \(pictures.count)"); return PhoneOK(ok: true) }
     func steer(id: Int, text: String) async throws -> PhoneOK { calls.append("steer \(id) \(text)"); return PhoneOK(ok: true, steered: true) }
@@ -480,4 +523,181 @@ actor Recorder: CodeBackend {
     func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true) }
     func usage() async throws -> PhoneUsage { PhoneUsage() }
     func openPullRequest(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+}
+
+/// What keeps a long session quick on the iPhone (2026-11-06, "insanely laggy"): it opens on
+/// its newest entries and reads back a page at a time; an answer with nothing new (or only
+/// streamed words) leaves the transcript alone; the store keeps the last few sessions; the
+/// replies' Markdown and the terminal's blocks draw exactly as before.
+@MainActor
+final class SessionSpeedTests: XCTestCase {
+    private func entries(_ range: ClosedRange<Int>) -> [PhoneEntry] {
+        range.map { PhoneEntry(i: $0, role: $0 % 3 == 0 ? .tool : $0 % 3 == 1 ? .user : .assistant, text: "entry \($0)") }
+    }
+
+    private func until(_ done: () -> Bool) async throws {
+        for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done())
+    }
+
+    func testASessionOpensOnItsNewestAndReadsBackAPageAtATime() async throws {
+        let mac = Recorder()
+        await mac.setTranscript(entries(1...450), knowsTail: true)
+        let model = SessionModel(id: 5, backend: mac)
+        model.start()
+        try await until { model.loaded }
+        XCTAssertEqual(model.entries.map(\.i), Array(351...450))
+        XCTAssertEqual(model.olderBefore, 351)
+        XCTAssertEqual(model.cursor.next, 450)  // the long poll carries on from the newest
+        while model.olderBefore > 0 { await model.loadOlder() }
+        XCTAssertEqual(model.entries.map(\.i), Array(1...450))
+        XCTAssertEqual(model.rows, SessionModel.rows(model.entries))
+        model.stopWatching()
+        let asked = await mac.asked
+        XCTAssertEqual(Array(asked.prefix(5)), ["tail 100", "older 351", "older 251", "older 151", "older 51"])
+    }
+
+    func testAnOlderMacStillGetsItFromTheFirstEntry() async throws {
+        let mac = Recorder()
+        await mac.setTranscript(entries(1...450), knowsTail: false)
+        let model = SessionModel(id: 5, backend: mac)
+        model.start()
+        try await until { model.entries.count == 450 }
+        XCTAssertEqual(model.olderBefore, 0)  // nothing to read back to
+        model.stopWatching()
+        let asked = await mac.asked
+        XCTAssertEqual(Array(asked.prefix(3)), ["after 0", "after 200", "after 400"])
+    }
+
+    func testAnAnswerWithNothingNewLeavesTheTranscriptAlone() {
+        final class Flag: @unchecked Sendable { var moved = false }
+        let model = SessionModel(id: 5, backend: Recorder())
+        var first = PhoneView(id: 5)
+        first.status = .working
+        first.entries = entries(1...3)
+        first.next = 3
+        first.v = "a"
+        model.apply(first)
+        let flag = Flag()
+        func watch() {
+            flag.moved = false
+            withObservationTracking { _ = model.entries; _ = model.shownRows; _ = model.view } onChange: { flag.moved = true }
+        }
+        // A wait that timed out: nothing new.
+        watch()
+        var same = first
+        same.entries = []
+        model.apply(same)
+        XCTAssertFalse(flag.moved)
+        // Streamed words: only the live bubble's.
+        watch()
+        var streaming = same
+        streaming.live = "Hel"
+        streaming.v = "b"
+        model.apply(streaming)
+        XCTAssertFalse(flag.moved)
+        XCTAssertEqual(model.live, "Hel")
+        XCTAssertEqual(model.cursor.v, "b")
+        // A new entry does move it.
+        watch()
+        var more = streaming
+        more.entries = entries(4...4)
+        model.apply(more)
+        XCTAssertTrue(flag.moved)
+        XCTAssertEqual(model.entries.map(\.i), [1, 2, 3, 4])
+    }
+
+    func testTheStoreKeepsTheLastSessionsAndForgetsThemWithTheMac() {
+        let store = EdenCodeStore()
+        store.startDemo()
+        let five = store.sessionModel(5)
+        XCTAssertNotNil(five)
+        XCTAssertTrue(store.sessionModel(5) === five)  // opened again: the same, where it was
+        for id in 100..<(100 + EdenCodeStore.sessionsKept) { _ = store.sessionModel(id) }
+        XCTAssertFalse(store.sessionModel(5) === five)  // the oldest went
+        let six = store.sessionModel(6)
+        six?.start()
+        store.startDemo()
+        XCTAssertFalse(store.sessionModel(6) === six)  // a new backend: none kept
+        XCTAssertEqual(six?.watching, false)  // and the old one's long poll stopped
+    }
+
+    /// The store's model is shared: SwiftUI shows a session's new screen (a new text size, the
+    /// iPad's layout changing) before the old one goes, and the old one going mustn't stop the
+    /// long poll the new one is showing.
+    func testAScreenGoingLeavesTheLongPollToTheOneThatCameInItsPlace() {
+        let model = SessionModel(id: 5, backend: Recorder())
+        model.start()  // the screen
+        model.start()  // its new self, on screen before the old one goes
+        model.stopWatching()  // the old one goes
+        XCTAssertTrue(model.watching)
+        model.stopWatching()  // the new one goes too
+        XCTAssertFalse(model.watching)
+        model.start()
+        model.start()
+        model.forget()  // the store lets it go (another Mac): stopped, whoever watched
+        XCTAssertFalse(model.watching)
+        model.start()
+        model.stopWatching()  // counted from nothing again
+        XCTAssertFalse(model.watching)
+    }
+
+    /// The replies' Markdown, read once (ReplyMarkdown), draws pixel for pixel as
+    /// Text(LocalizedStringKey) drew it.
+    func testRepliesDrawTheirMarkdownAsBefore() {
+        let texts = [
+            "Plain words.",
+            "Some **bold**, *italic*, `code`, ~~struck~~ and [a link](https://example.com).",
+            "Two lines\nand  two  spaces,\n\nthen a gap.",
+            "100% sure, 50 % maybe, %@ and %d left as typed.",
+            "- a list\n- of two\n# not a heading",
+            "Back\\slash, under_score_s and a_b_c.",
+        ]
+        func picture(_ text: Text) -> Data? {
+            let renderer = ImageRenderer(content: text.font(.eden(size: 16)).lineSpacing(5).foregroundStyle(EdenTheme.ink).frame(width: 320, alignment: .leading))
+            renderer.scale = 3
+            return renderer.uiImage?.pngData()
+        }
+        for text in texts {
+            let before = picture(Text(LocalizedStringKey(text)))
+            XCTAssertNotNil(before)
+            XCTAssertEqual(before, picture(Text(ReplyMarkdown.text(text))), text)
+        }
+    }
+
+    func testTerminalBlocksKeepTheirNumbersAsOutputComes() {
+        var t = TerminalText(limit: 100_000)
+        t.add((1...200).map { "line \($0)" }.joined(separator: "\n") + "\n$ ")
+        XCTAssertEqual(t.blocks.map(\.id), [0, 1, 2, 3])  // 64, 64, 64 and 8 lines
+        XCTAssertEqual(t.blocks.map(\.text).joined(separator: "\n"), t.earlier)
+        let before = t.blocks
+        t.add("ls")
+        XCTAssertEqual(t.blocks, before)  // typing at the prompt changes no block
+        t.add("\nmore\n$ ")
+        XCTAssertEqual(Array(t.blocks.dropLast()), Array(before.dropLast()))  // only the last one moved
+        var blank = TerminalText()
+        blank.add("a\n\nb\n$ ")
+        XCTAssertEqual(blank.blocks.map(\.text), ["a\n \nb"])
+        var capped = TerminalText(limit: 300)
+        capped.add((1...100).map { "l\($0)" }.joined(separator: "\n") + "\n")
+        XCTAssertEqual(capped.text.count, 300)
+        XCTAssertGreaterThan(capped.droppedLines, 0)
+        XCTAssertEqual(capped.blocks.first?.id, capped.droppedLines / TerminalText.blockLines)
+        XCTAssertEqual(capped.blocks.map(\.text).joined(separator: "\n"), capped.earlier)
+    }
+
+    /// The blocks stacked are as tall as the one text was (blank lines included).
+    func testTerminalBlocksStackToTheHeightOfOneText() {
+        let lines = (1...150).map { $0 % 7 == 0 ? "" : "line \($0)" }
+        var t = TerminalText()
+        t.add(lines.joined(separator: "\n") + "\n$ ")
+        let one = Text(lines.joined(separator: "\n")).font(Term.font).fixedSize(horizontal: true, vertical: false)
+        let stacked = VStack(alignment: .leading, spacing: 0) {
+            ForEach(t.blocks) { TerminalBlock(text: $0.text) }
+        }
+        let room = CGSize(width: 4000, height: 100_000)
+        let a = UIHostingController(rootView: one).sizeThatFits(in: room)
+        let b = UIHostingController(rootView: stacked).sizeThatFits(in: room)
+        XCTAssertEqual(a.height, b.height, accuracy: 0.5)
+    }
 }

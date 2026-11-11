@@ -86,12 +86,12 @@ struct TerminalPane: View {
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
                     VStack(alignment: .leading, spacing: 0) {
-                        if !screen.earlier.isEmpty {
-                            Text(screen.earlier)
-                                .font(Term.font)
-                                .foregroundStyle(Term.ink)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: true, vertical: false)
+                        // In blocks of lines, made only near the screen: new output lays out the
+                        // last block again, not up to 200,000 characters as one text.
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(screen.blocks) { block in
+                                TerminalBlock(text: block.text).equatable()
+                            }
                         }
                         // The prompt's line, and what's typed right after it, as in a terminal.
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -218,11 +218,37 @@ struct TerminalPane: View {
     }
 }
 
+/// Some of the terminal's lines, as one text (TerminalText.blocks).
+struct TerminalBlock: View, Equatable {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(Term.font)
+            .foregroundStyle(Term.ink)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
 /// A shell's output as plain text: colour, cursor and title codes taken out; a carriage return
 /// starts its line over; a backspace takes one character back. At most `limit` characters kept.
 struct TerminalText: Equatable {
     private(set) var text = ""
     var limit = 200_000
+    /// Lines that went off the front (past limit): the blocks keep their numbers as they go.
+    private(set) var droppedLines = 0
+    /// Everything before the prompt's line, `blockLines` lines a block, numbered from the
+    /// shell's first line: new output changes only the last block (and the first, as old
+    /// lines go), so only those are laid out again. A blank line is a space, so every line
+    /// keeps its height wherever the blocks are cut.
+    private(set) var blocks: [Block] = []
+    static let blockLines = 64
+
+    struct Block: Identifiable, Equatable {
+        var id: Int
+        var text: String
+    }
 
     /// Everything before the last line (with its newline), and the last line: the prompt the
     /// next command is typed after.
@@ -257,8 +283,29 @@ struct TerminalText: Equatable {
                 out.append(char)
             }
         }
-        if out.count > limit { out = String(out.suffix(limit)) }
+        // (Bytes first: counting characters walks the whole text, and fewer bytes than the
+        // limit is always fewer characters.)
+        if out.utf8.count > limit, out.count > limit {
+            droppedLines += out.prefix(out.count - limit).utf8.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
+            out = String(out.suffix(limit))
+        }
         text = out
+        blocks = Self.blocks(of: out, firstLine: droppedLines)
+    }
+
+    static func blocks(of text: String, firstLine: Int) -> [Block] {
+        var lines = text.utf8.split(separator: 10, omittingEmptySubsequences: false)
+        lines.removeLast()  // (the prompt's line: drawn with the typing after it)
+        var out: [Block] = []
+        var at = 0
+        while at < lines.count {
+            let line = firstLine + at
+            let end = min(lines.count, at + blockLines - line % blockLines)
+            let text = lines[at..<end].map { $0.isEmpty ? " " : String(Substring($0)) }.joined(separator: "\n")
+            out.append(Block(id: line / blockLines, text: text))
+            at = end
+        }
+        return out
     }
 
     /// ESC [ … letter (CSI), ESC ] … BEL or ESC \ (OSC: titles), and other ESC x pairs, gone;

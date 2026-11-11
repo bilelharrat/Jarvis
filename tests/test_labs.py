@@ -19,8 +19,8 @@ class Prefs:
 def test_labs_are_off_by_default_and_on_when_chosen(monkeypatch):
     monkeypatch.delenv("JARVIS_LABS", raising=False)
     assert _labs.skipped(Prefs([])) == set(_labs.LABS)
-    assert _labs.skipped(Prefs(["code_plugins"])) == set(_labs.LABS) - {"code_plugins"}
-    assert "code-plugins" not in _labs.web_skipped(Prefs(["code_plugins"]))
+    assert _labs.skipped(Prefs(["code_share"])) == set(_labs.LABS) - {"code_share"}
+    assert "code_share" not in _labs.web_skipped(Prefs(["code_share"]))
     assert _labs.enabled(None) == set()
     monkeypatch.setenv("JARVIS_LABS", "all")
     assert _labs.skipped(Prefs([])) == set()
@@ -29,7 +29,8 @@ def test_labs_are_off_by_default_and_on_when_chosen(monkeypatch):
 def test_a_lab_that_is_off_loads_no_window_files(monkeypatch):
     monkeypatch.delenv("JARVIS_LABS", raising=False)
     scripts = feature_assets(skip=_labs.web_skipped(Prefs([])))["scripts"]
-    assert not any("/code-split.js" in s for s in scripts)
+    assert not any("/code_share.js" in s for s in scripts)
+    assert any("/code-split.js" in s for s in scripts)
     assert any("/code-sessions.js" in s for s in scripts)
 
 

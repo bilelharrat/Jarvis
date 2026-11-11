@@ -16,9 +16,17 @@ private let windowLog = Logger(subsystem: "com.askeden.jarvis.edencode", categor
 /// (IPadHome) instead, and so does the demo.
 struct MacWindowView: View {
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.scenePhase) private var phase
     @State private var url: URL?
     @State private var problem: String?
+    /// Asks where the window is again: Try Again, back in front, the page's process ended.
     @State private var reload = 0
+
+    /// What the page's address depends on: the asks above, and the Mac in use.
+    private struct Locating: Equatable {
+        var reload: Int
+        var pairing: Pairing?
+    }
 
     var body: some View {
         Group {
@@ -36,16 +44,39 @@ struct MacWindowView: View {
                     }
                 }
                 .padding()
-            } else if let url, let pairing = store.current, let fingerprint = pairing.fingerprint {
-                PinnedWebView(url: url, fingerprint: fingerprint) { failure in problem = failure }
-                    .id(reload)
+            } else if let url = url ?? MacWindowHolder.shared.url, let pairing = store.current, let fingerprint = pairing.fingerprint {
+                // (the page already open, when SwiftUI built this view again, until locate() has said)
+                PinnedWebView(url: url, fingerprint: fingerprint, failed: { failure in
+                    MacWindowHolder.shared.drop()
+                    problem = failure
+                }, relocate: {
+                    reload += 1
+                })
+                    .id(url)
                     .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
             } else {
                 ProgressView("Opening Eden Code…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color(UIColor(hex: 0x0E1220, alpha: 1)).ignoresSafeArea())
-        .task(id: reload) { await locate() }
+        .background(Color(MacWindowHolder.navy).ignoresSafeArea())
+        .task(id: Locating(reload: reload, pairing: store.current)) { await locate() }
+        .onChange(of: store.current) { url = nil }
+        // Back in front: the relay may listen on another port now (iOS can take its listener
+        // away in the background), or the network changed. The page moves only when its
+        // address did.
+        .onChange(of: phase) { _, phase in
+            if phase == .active { reload += 1 }
+        }
+        // Counted: when SwiftUI builds the window again (a new text size) the new one appears
+        // before the old one goes, and the home poll mustn't come back with the window on screen.
+        .onAppear {
+            MacWindowHolder.shared.shown += 1
+            store.macWindowVisible = true
+        }
+        .onDisappear {
+            MacWindowHolder.shared.shown = max(0, MacWindowHolder.shared.shown - 1)
+            store.macWindowVisible = MacWindowHolder.shared.shown > 0
+        }
     }
 
     private var locked: some View {
@@ -62,6 +93,7 @@ struct MacWindowView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await unlock() }
+        .onAppear { MacWindowHolder.shared.drop() }  // locked again: the page opens anew after Face ID
     }
 
     private func unlock() async {
@@ -75,41 +107,126 @@ struct MacWindowView: View {
     }
 
     /// Where the window is: the machine's own address, or the relay's way to it right now.
+    /// The same address as before leaves the page as it is.
     private func locate() async {
+        let store = self.store
         guard let pairing = store.current else { return }
         let base = await MacRoute.router?.base(for: pairing.baseURL) ?? pairing.baseURL
+        guard !Task.isCancelled, store.current == pairing else { return }  // another Mac meanwhile: its own locate is on its way
         var components = URLComponents(url: base.appending(path: "w/"), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "token", value: pairing.token), URLQueryItem(name: "app", value: "code")]
-        url = components?.url
+        guard let found = components?.url, found != url else { return }
+        url = found
         windowLog.info("window at \(base.host() ?? "", privacy: .public):\(base.port ?? -1)")
     }
 }
 
+/// The window's web view, kept while the app runs. SwiftUI builds MacWindowView again on a
+/// size-class change (Split View, Slide Over, a Stage Manager resize), a new text size, or the
+/// iPad layout and back, and a new web view would load the whole page again: the same address
+/// and certificate get the same web view, as it was, its live connection and all. Anything else
+/// (another Mac, a pairing made again, the relay on a new port) gets a new one. Let go when the
+/// Mac in use changes or goes, when the window locks again, and when the page fails (a
+/// certificate that changed, an error), so Try Again starts afresh.
+@MainActor
+final class MacWindowHolder {
+    static let shared = MacWindowHolder()
+
+    /// The page's own navy, behind and around it.
+    static let navy = UIColor(hex: 0x0E1220, alpha: 1)
+
+    private struct Kept {
+        var view: WKWebView
+        var coordinator: PinnedWebView.Coordinator
+        var url: URL
+        var fingerprint: String
+    }
+
+    private var kept: Kept?
+    private var store: WKWebsiteDataStore?
+    /// How many MacWindowViews are on screen (for a moment two, while SwiftUI swaps them).
+    var shown = 0
+
+    /// Every window's data (the page's files, its cookie), in memory only, never on disk:
+    /// one store while the app runs, so a new web view for the same Mac (after a failure, or the
+    /// relay on a new port) finds the page's files already there. A new one for another Mac.
+    var dataStore: WKWebsiteDataStore {
+        if let store { return store }
+        let made = WKWebsiteDataStore.nonPersistent()
+        store = made
+        return made
+    }
+
+    /// The address of the page kept, if any.
+    var url: URL? { kept?.url }
+
+    /// The web view kept for this address and certificate, and its coordinator (the pin).
+    func view(url: URL, fingerprint: String) -> (view: WKWebView, coordinator: PinnedWebView.Coordinator)? {
+        guard let kept, kept.url == url, kept.fingerprint == fingerprint else { return nil }
+        return (kept.view, kept.coordinator)
+    }
+
+    /// Keeps this one (and lets any other go). The coordinator is kept with it: the web view
+    /// holds its delegate weakly, and the pin has to stand while the view is off screen too.
+    func hold(_ view: WKWebView, coordinator: PinnedWebView.Coordinator, url: URL, fingerprint: String) {
+        kept = Kept(view: view, coordinator: coordinator, url: url, fingerprint: fingerprint)
+    }
+
+    /// Lets the page go: it closes, with its live connection, once it's off screen.
+    func drop() {
+        kept = nil
+    }
+
+    /// Lets the page go, and its data with it: another Mac is next (through the relay every Mac
+    /// is 127.0.0.1, and a cookie doesn't care which port).
+    func forget() {
+        kept = nil
+        store = nil
+    }
+}
+
 /// A web view that trusts exactly one certificate (the machine's, pinned when it was paired),
-/// whatever name it's reached by (its address, or the relay's local end), keeps no data after
-/// it closes, and opens other sites' links in Safari.
+/// whatever name it's reached by (its address, or the relay's local end), keeps its data in
+/// memory only (MacWindowHolder), and opens other sites' links in Safari.
 struct PinnedWebView: UIViewRepresentable {
     let url: URL
     let fingerprint: String
-    let failed: (String) -> Void
+    let failed: @MainActor (String) -> Void
+    /// Asks where the window is again (after its page's process ended).
+    var relocate: @MainActor () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(fingerprint: fingerprint, failed: failed) }
 
     func makeUIView(context: Context) -> WKWebView {
+        let holder = MacWindowHolder.shared
+        // The page this window already shows (SwiftUI built the view again): as it was.
+        if let kept = holder.view(url: url, fingerprint: fingerprint) {
+            kept.coordinator.failed = failed
+            kept.coordinator.relocate = relocate
+            return kept.view
+        }
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = holder.dataStore
         config.allowsInlineMediaPlayback = true
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
+        // The page's own navy under and around it. Not opaque until the page has loaded: an
+        // opaque web view is white until then (WebKit paints its own white page, whatever
+        // the colors here), and through the relay that can take seconds. Opaque from then on
+        // (the Coordinator), with nothing to blend over the background.
         view.isOpaque = false
-        view.backgroundColor = .clear
+        view.backgroundColor = MacWindowHolder.navy
+        view.underPageBackgroundColor = MacWindowHolder.navy
+        view.scrollView.backgroundColor = MacWindowHolder.navy
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.scrollView.bounces = false
         #if DEBUG
         view.isInspectable = true
         #endif
         context.coordinator.home = url
+        context.coordinator.relocate = relocate
+        holder.hold(view, coordinator: context.coordinator, url: url, fingerprint: fingerprint)
         view.load(URLRequest(url: url))
         return view
     }
@@ -118,7 +235,9 @@ struct PinnedWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let fingerprint: String
-        let failed: (String) -> Void
+        /// The window on screen now (SwiftUI may have built it again since this was made).
+        var failed: @MainActor (String) -> Void
+        var relocate: @MainActor () -> Void = {}
         var home: URL?
 
         /// The same machine as `home`: its host (any case) and port.
@@ -126,7 +245,7 @@ struct PinnedWebView: UIViewRepresentable {
             host.caseInsensitiveCompare(home.host() ?? "") == .orderedSame && port == (home.port ?? 443)
         }
 
-        init(fingerprint: String, failed: @escaping (String) -> Void) {
+        init(fingerprint: String, failed: @escaping @MainActor (String) -> Void) {
             self.fingerprint = fingerprint
             self.failed = failed
         }
@@ -182,8 +301,15 @@ struct PinnedWebView: UIViewRepresentable {
             if nsError.code != NSURLErrorCancelled { failed(error.localizedDescription) }
         }
 
+        /// The page has loaded (and painted itself): opaque from now on.
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.isOpaque = true
+        }
+
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.isOpaque = false  // (navy again, not white, while it loads anew)
             if let home { webView.load(URLRequest(url: home)) }
+            relocate()  // (the relay may be on another port by now: then a new page there)
         }
 
         // A page's window.open (a link with target=_blank): Safari.

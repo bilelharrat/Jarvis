@@ -30,12 +30,11 @@ KEY = "labs"
 # agents, skills and hooks, asked for by owners more than anything else Labs held). A "labs"
 # setting that still names either just drops it (_clean).
 LABS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "code_split": ("Split view", "Two live sessions side by side (⌘⇧\\ or /split).", ("code-split",)),
     "code_share": ("Share live", "A live view of a session for teammates, by link: read-only unless you let a driver ask; on your network, or anywhere through askeden.com.", ("code_share",)),
 }  # fmt: skip
 # Out of Labs (on for everyone now; a name still in an owner's list is dropped by _clean):
-# code_queue, the routing queue, on 2026-10-16, with the cost forecast beside it
-# (features/code_forecast).
+# code_split (Split view: up to six sessions side by side, 2026-10-10); code_queue, the routing
+# queue, on 2026-10-16, with the cost forecast beside it (features/code_forecast).
 # module -> (its own switch's feature pref, its window files' stems). Other agents (ACP) left
 # Labs once Eden gave its sessions what Claude's have: Rewind, usage and receipts; its name
 # stays in an owner's labs list (_clean keeps it), unlike the ones above with no switch.
