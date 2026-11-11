@@ -26,6 +26,12 @@ struct SessionScreen: View {
     @State private var nearTop = false
     @State private var position = ScrollPosition()
     @State private var keepPlace = KeepPlace()
+    /// The reader is at the newest (the list's end in sight): new words and entries keep it
+    /// there. Scrolled up to read, they arrive below and the screen stays where it is (it was
+    /// pulled back to the bottom with every streamed word, 2026-11-11).
+    @State private var following = true
+    /// What the finger is doing to the list (only the reader's own scrolling moves `following`).
+    @State private var scrollPhase: ScrollPhase = .idle
     /// This screen started the model's long poll (and stops it once, as it goes).
     @State private var watching = false
     private let speaker = Speaker.shared
@@ -242,24 +248,48 @@ struct SessionScreen: View {
             // the input bar growing a line, a card taking its place), not only when it grows.
             // (A short one still starts at the top, under the header.)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // (Scrolled up to read, a reply growing below moves nothing on screen.)
+            .defaultScrollAnchor(following ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(.top, for: .alignment)
             // A new entry at the end: there, smoothly once the session has loaded (its first
-            // answer just lands at the bottom; an older page coming in above moves nothing).
+            // answer just lands at the bottom; an older page coming in above moves nothing),
+            // while the reader is at the newest or it's their own message.
             .onChange(of: model.entries.last?.i) { before, _ in
-                if before != nil {
-                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
-                } else {
+                if before == nil {
                     proxy.scrollTo("bottom", anchor: .bottom)
+                } else if following || model.entries.last?.role == .user {
+                    following = true
+                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
-            .background { LiveFollower(model: model, proxy: proxy) }
+            .background { LiveFollower(model: model, proxy: proxy, following: following) }
+            .overlay(alignment: .bottomTrailing) {
+                if !following {
+                    ToNewest {
+                        following = true
+                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: following)
             // Reading back: an older page once the owner has scrolled to within a screen and a
             // half of the top (never by itself while the session opens). It comes in above
             // what's on screen, which stays where it is: the list moves down by just as much.
             .scrollPosition($position)
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting { scrolled = true; readBack() }
+            .onScrollPhaseChange { _, now in
+                scrollPhase = now
+                if now == .interacting { scrolled = true; readBack() }
+            }
+            // The reader's own scrolling (a finger, its fling) decides whether the screen
+            // follows the newest: within a little of the end, it does. (A reply growing below
+            // moves the end away for a moment on its own; that isn't the reader leaving it.)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom >= geo.contentSize.height - 60
+            } action: { _, atEnd in
+                if scrollPhase == .interacting || scrollPhase == .decelerating, atEnd != following { following = atEnd }
             }
             .onScrollGeometryChange(for: Bool.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top < geo.containerSize.height * 1.5
@@ -274,9 +304,13 @@ struct SessionScreen: View {
                 keepPlace.pending = false
                 position.scrollTo(y: new.offset + new.height - old.height)
             }
-            .onChange(of: pendingCard?.id) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
-            // A keyboard's height (Gboard's too) comes in one or more notes as it settles.
+            .onChange(of: pendingCard?.id) { _, _ in
+                if following { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            }
+            // A keyboard's height (Gboard's too) comes in one or more notes as it settles. (The
+            // owner is about to write: the newest comes back into sight.)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                following = true
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -454,6 +488,7 @@ struct SessionScreen: View {
             }
             return
         }
+        following = true
         Task {
             let sent = await model?.send(message, steer: steer, pictures: attached) ?? false
             if !sent { text = message; pictures = attached }
@@ -560,14 +595,35 @@ struct LiveReply: View {
 }
 
 /// Keeps the newest in sight while words stream in (outside the lazy list, so it hears every
-/// word wherever the list is).
+/// word wherever the list is), while the reader is at the newest.
 private struct LiveFollower: View {
     let model: SessionModel
     let proxy: ScrollViewProxy
+    let following: Bool
 
     var body: some View {
         Color.clear
-            .onChange(of: model.live) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .onChange(of: model.live) { _, _ in
+                if following { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+    }
+}
+
+/// "↓": back to the newest, once the reader has scrolled up away from it.
+struct ToNewest: View {
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.eden(size: 15, weight: .semibold))
+                .foregroundStyle(EdenTheme.ink)
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(PressScale(scale: 0.92))
+        .gGlass(Circle(), interactive: true)
+        .accessibilityLabel("Go to the newest")
     }
 }
 
