@@ -268,7 +268,6 @@ struct LockScreenLiveView: View {
                         .foregroundStyle(LiveInk.accent(scheme))
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 70, alignment: .trailing)
-                        .accessibilityLabel("Working for")
                 }
             }
             Text(card.step)
