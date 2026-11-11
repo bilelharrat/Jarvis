@@ -145,14 +145,17 @@ final class SessionModel {
         if chat != chatRows { chatRows = chat }
     }
 
-    /// A receipt's entry that came after the receipts were fetched (it's written once the
-    /// turn's checks are in, up to minutes after the turn): fetched again, once for it, so its
-    /// line has its cost and its chip its counts.
+    /// A receipt's entry newer than the receipts fetched (it's written once the turn's checks
+    /// are in, up to minutes after the turn): they're fetched again, once for it, so its line
+    /// has its cost and its chip its counts. (One older than those fetched is past the Mac's
+    /// tail: read from its words, never fetched for.)
     @ObservationIgnored private var receiptsAskedFor: Set<Int> = []
+    @ObservationIgnored private(set) var receiptsFetched = false
     private func askForNewReceipts() {
-        let have = Set(receipts.map(\.i))
+        guard receiptsFetched else { return }  // (the first fetch is on its way: start())
+        let newest = receipts.map(\.i).max() ?? 0
         let new = entries.suffix(40).filter {
-            $0.role == .note && $0.text.hasPrefix("Proof · ") && !have.contains($0.i) && !receiptsAskedFor.contains($0.i)
+            $0.i > newest && $0.role == .note && $0.text.hasPrefix("Proof · ") && !receiptsAskedFor.contains($0.i)
         }
         guard !new.isEmpty else { return }
         receiptsAskedFor.formUnion(new.map(\.i))
@@ -283,7 +286,10 @@ final class SessionModel {
     }
 
     func loadReceipts() async {
-        if let found = try? await backend.receipts(id: id) { receipts = found.receipts }
+        guard let found = try? await backend.receipts(id: id) else { return }
+        receipts = found.receipts
+        receiptsFetched = true
+        askForNewReceipts()  // (one that came while these were on their way)
     }
 
     /// The newest receipt (the Changes screen's card).

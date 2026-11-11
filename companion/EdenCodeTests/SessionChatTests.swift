@@ -221,6 +221,37 @@ final class SessionChatTests: XCTestCase {
 
     // MARK: - The model
 
+    /// A receipt is written once its turn's checks are in, up to minutes after the turn: when
+    /// its entry comes, the receipts are fetched again, once, for its cost and counts. Older
+    /// ones than those fetched (past the Mac's tail) never send it fetching.
+    func testAReceiptWrittenAfterTheFetchIsFetchedOnceForIt() async throws {
+        let mac = ReceiptsMac()
+        await mac.give([DemoBackend.restartReceipts[0]])
+        let model = SessionModel(id: 11, backend: mac)
+        var view = DemoBackend().view(11)
+        let all = view.entries
+        view.entries = all.filter { $0.i < 21 }  // (the second turn's receipt isn't written yet)
+        model.apply(view)
+        await model.loadReceipts()
+        var asked = await mac.asked
+        XCTAssertEqual(asked, 1)
+        await mac.give(DemoBackend.restartReceipts)
+        var next = view
+        next.entries = all.filter { $0.i == 21 }
+        next.v = "receipt"
+        model.apply(next)
+        for _ in 0..<100 where model.receipts.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        asked = await mac.asked
+        XCTAssertEqual(asked, 2, "fetched again for the new receipt")
+        guard case .receipt(let turn)? = model.chatRows.last?.kind else { return XCTFail("no receipt row") }
+        XCTAssertEqual(turn.receipt.cost, 0.13)
+        next.v = "again"
+        model.apply(next)
+        try await Task.sleep(for: .milliseconds(50))
+        asked = await mac.asked
+        XCTAssertEqual(asked, 2, "only once for it")
+    }
+
     /// Worked out with the rows, and again when the receipts come (their cost and counts).
     func testTheModelWorksOutTheChatWhenTheEntriesOrReceiptsChange() async {
         let demo = DemoBackend.shared
@@ -236,4 +267,57 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(turn.receipt.cost, 1.19)
         XCTAssertEqual(turn.receipt.added, 42)
     }
+}
+
+/// The demo's answers, with receipts as given and a count of the times they were asked for.
+actor ReceiptsMac: CodeBackend {
+    private let demo = DemoBackend()
+    private var list: [PhoneReceipt] = []
+    private(set) var asked = 0
+
+    func give(_ receipts: [PhoneReceipt]) { list = receipts }
+
+    func receipts(id: Int) async throws -> PhoneReceipts {
+        asked += 1
+        return PhoneReceipts(receipts: list)
+    }
+
+    func home() async throws -> PhoneHome { try await demo.home() }
+    func options() async throws -> PhoneOptions { try await demo.options() }
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView {
+        try await demo.session(id: id, after: after, seen: seen, v: v, wait: wait)
+    }
+    func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        try await demo.session(id: id, after: after, seen: seen, v: v, wait: wait, tail: tail, before: before)
+    }
+    func send(id: Int, text: String) async throws -> PhoneOK { try await demo.send(id: id, text: text) }
+    func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK { try await demo.send(id: id, text: text, pictures: pictures) }
+    func steer(id: Int, text: String) async throws -> PhoneOK { try await demo.steer(id: id, text: text) }
+    func stop(id: Int) async throws -> PhoneOK { try await demo.stop(id: id) }
+    func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK { try await demo.answer(card: card, choice: choice, feedback: feedback) }
+    func setMode(id: Int, mode: String) async throws -> PhoneOK { try await demo.setMode(id: id, mode: mode) }
+    func setModel(id: Int, ref: String) async throws -> PhoneOK { try await demo.setModel(id: id, ref: ref) }
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
+        try await demo.newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated)
+    }
+    func land(id: Int) async throws -> PhoneOK { try await demo.land(id: id) }
+    func discard(id: Int) async throws -> PhoneOK { try await demo.discard(id: id) }
+    func unpin() async throws -> PhoneOK { try await demo.unpin() }
+    func changes(id: Int, view: String) async throws -> PhoneChanges { try await demo.changes(id: id, view: view) }
+    func hunk(id: Int, hunks: [String], action: String, view: String) async throws -> PhoneHunkResult {
+        try await demo.hunk(id: id, hunks: hunks, action: action, view: view)
+    }
+    func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK { try await demo.comment(id: id, comments: comments) }
+    func todos() async throws -> PhoneTodos { try await demo.todos() }
+    func startTodo(card: String) async throws -> PhoneOK { try await demo.startTodo(card: card) }
+    func usage() async throws -> PhoneUsage { try await demo.usage() }
+    func openPullRequest(id: Int) async throws -> PhoneOK { try await demo.openPullRequest(id: id) }
+    func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
+        try await demo.action(name, session: session, fields: fields, timeout: timeout)
+    }
+    func termOpen(id: Int) async throws -> PhoneTermOpened { try await demo.termOpen(id: id) }
+    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk { try await demo.termRead(term: term, after: after, wait: wait) }
+    func termWrite(term: String, data: String) async throws { try await demo.termWrite(term: term, data: data) }
+    func termResize(term: String, cols: Int, rows: Int) async throws { try await demo.termResize(term: term, cols: cols, rows: rows) }
+    func termClose(term: String) async throws { try await demo.termClose(term: term) }
 }
