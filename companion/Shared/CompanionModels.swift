@@ -955,9 +955,10 @@ struct JarvisPush: Equatable, Sendable {
     var title: String
     var body: String
 
-    /// Reads a notification's userInfo; nil when it isn't one of the Mac's.
+    /// Reads a notification's userInfo; nil when it isn't one of the Mac's. Eden Secretary's
+    /// Mac puts it under "jarvis", Eden Code's under "eden_code".
     init?(userInfo: [AnyHashable: Any]) {
-        guard let jarvis = userInfo["jarvis"] as? [String: Any] else { return nil }
+        guard let jarvis = (userInfo["jarvis"] ?? userInfo["eden_code"]) as? [String: Any] else { return nil }
         kind = Kind(rawValue: (jarvis["kind"] as? String ?? "").lowercased()) ?? .unknown
         id = Self.text(jarvis["id"]) ?? ""
         taskID = Self.integer(jarvis["task_id"])
