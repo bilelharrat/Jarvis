@@ -70,9 +70,12 @@ enum EdenDebugOpen {
         case "session": store.open(session: id)
         case "changes": store.openChanges(id)
         case "approve": if let card = store.home.attention.first { store.show(card: card) }
-        case "drawer":
-            if parts.count > 1 { store.open(session: id) }
-            store.drawerOpen = true
+        case "drawer", "home":  // (the iPhone's drawer became its list of sessions, 2026-11-11)
+            store.goHome()
+        case "search":  // the search over the list (with -EDENCODESearch words)
+            store.openSearch()
+        case "newtask":  // the list's new-session bar with the keyboard (-EDENCODETyped words): NewTaskBar
+            store.goHome()
         case "inbox": store.show(.inbox)
         case "queue": store.show(.queue)
         case "settings": store.show(.settings)

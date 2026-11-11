@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// A new session (G3, GNew.dc.html): ☰ and the project pill (which project; an isolated copy)
-/// over the wallpaper, the Eden mark and "What should we build?", three starters, and Eden
-/// chat's input bar (its drawer picks Manual or Accept edits and the model). Send starts it
-/// (POST /new) and its session fills the screen.
+/// A new session on the iPad (G3, GNew.dc.html): the project pill (which project; an isolated
+/// copy) over the wallpaper, the Eden mark and "What should we build?", three starters, and
+/// Eden chat's input bar (its drawer picks Manual or Accept edits and the model). Send starts
+/// it (POST /new) and its session fills the middle. (The iPhone types a new task on its list:
+/// NewTaskBar, the redesign's 9 B.)
 struct NewSessionScreen: View {
     @Environment(EdenCodeStore.self) private var store
     @State private var project = ""
@@ -79,7 +80,7 @@ struct NewSessionScreen: View {
             if store.split {
                 Color.clear.frame(width: 44, height: 44)
             } else {
-                GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.drawerOpen = true }
+                GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.goHome() }
             }
             Spacer(minLength: 0)
             projectPill

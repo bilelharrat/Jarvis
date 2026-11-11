@@ -17,7 +17,8 @@ class EdenUITestCase: XCTestCase {
         super.tearDown()
     }
 
-    /// Launches the demo on `open` (session:5, drawer:5, changes:5, inbox, queue, settings, …).
+    /// Launches the demo on `open` (session:5, changes:5, home, search, newtask, inbox, queue,
+    /// settings, …; nothing: the list of sessions, where the iPhone opens).
     @discardableResult
     func launch(_ open: String? = nil, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
