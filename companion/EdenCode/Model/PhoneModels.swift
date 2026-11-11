@@ -650,8 +650,14 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
         var lines: [Line]
         var kept: Bool
         var cut: Int
+        /// How many lines of the new file it spans (its kept and added lines, cut ones too):
+        /// where the unchanged lines after it begin.
+        var newCount: Int
+        /// The function or class git named for it ("share"), "" when none.
+        var place: String
 
-        init(id: String, n: Int, newStart: Int = 1, oldStart: Int = 1, header: String = "", lines: [Line], kept: Bool = false, cut: Int = 0) {
+        init(id: String, n: Int, newStart: Int = 1, oldStart: Int = 1, header: String = "", lines: [Line], kept: Bool = false, cut: Int = 0,
+             newCount: Int? = nil, place: String = "") {
             self.id = id
             self.n = n
             self.newStart = newStart
@@ -660,12 +666,16 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
             self.lines = lines
             self.kept = kept
             self.cut = cut
+            self.newCount = newCount ?? lines.filter { $0.kind != .removed }.count
+            self.place = place
         }
 
         private enum Key: String, CodingKey {
             case id, n, header, lines, kept, cut
             case newStart = "new_start"
             case oldStart = "old_start"
+            case newCount = "new_count"
+            case place = "where"
         }
 
         init(from decoder: Decoder) throws {
@@ -680,8 +690,21 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
             header = c.text(.header) ?? ""
             kept = c.flag(.kept) ?? false
             cut = c.integer(.cut) ?? 0
+            place = c.text(.place) ?? ""
             let raw = ((try? c.decodeIfPresent([[String]].self, forKey: .lines)) ?? nil) ?? []
             lines = Line.number(raw, oldStart: oldStart, newStart: newStart)
+            newCount = c.integer(.newCount) ?? lines.filter { $0.kind != .removed }.count
+        }
+
+        /// The new file's line just after it: where the unchanged lines that follow begin.
+        var newEnd: Int { newStart + newCount }
+
+        /// What its header says it's in: git's own context line ("async function share(chat)"),
+        /// without a trailing "{", else the name git found, else nothing.
+        var title: String {
+            var text = header.trimmingCharacters(in: .whitespaces)
+            if text.hasSuffix("{") { text = String(text.dropLast()).trimmingCharacters(in: .whitespaces) }
+            return text.isEmpty ? place : text
         }
     }
 
@@ -759,6 +782,18 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
             omitted = c.flag(.omitted) ?? false
             hunks = c.list(Hunk.self, .hunks)
         }
+
+        /// A file the change made (git's A, or one it doesn't track yet).
+        var isNew: Bool { status == "A" || status == "?" }
+        /// "share.js"
+        var name: String { (path as NSString).lastPathComponent }
+        /// "web/chat" ("" at the top of the project).
+        var folder: String { (path as NSString).deletingLastPathComponent }
+        /// Its changes not yet kept (reviewed).
+        var toReview: Int { hunks.filter { !$0.kept }.count }
+        /// Every change in it kept: reviewed (a file the Mac lists without its lines has
+        /// nothing to keep, so it never counts as reviewed).
+        var reviewed: Bool { !hunks.isEmpty && toReview == 0 }
     }
 
     var id: Int
@@ -767,6 +802,8 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
     var files: [File] = []
     var totalFiles = 0
     var totalHunks = 0
+    var totalAdded = 0
+    var totalRemoved = 0
 
     init(id: Int, view: String = "session", files: [File]) {
         self.id = id
@@ -774,10 +811,12 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
         self.files = files
         totalFiles = files.count
         totalHunks = files.reduce(0) { $0 + $1.hunks.count }
+        totalAdded = files.reduce(0) { $0 + $1.added }
+        totalRemoved = files.reduce(0) { $0 + $1.removed }
     }
 
     private enum Key: String, CodingKey { case id, view, git, files, totals }
-    private enum TotalsKey: String, CodingKey { case files, hunks }
+    private enum TotalsKey: String, CodingKey { case files, hunks, added, removed }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -785,17 +824,54 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
         view = c.text(.view) ?? "session"
         git = c.flag(.git) ?? true
         files = c.list(File.self, .files)
-        if let t = try? c.nestedContainer(keyedBy: TotalsKey.self, forKey: .totals) {
-            totalFiles = t.integer(.files) ?? files.count
-            totalHunks = t.integer(.hunks) ?? files.reduce(0) { $0 + $1.hunks.count }
-        } else {
-            totalFiles = files.count
-            totalHunks = files.reduce(0) { $0 + $1.hunks.count }
-        }
+        let t = try? c.nestedContainer(keyedBy: TotalsKey.self, forKey: .totals)
+        totalFiles = t?.integer(.files) ?? files.count
+        totalHunks = t?.integer(.hunks) ?? files.reduce(0) { $0 + $1.hunks.count }
+        totalAdded = t?.integer(.added) ?? files.reduce(0) { $0 + $1.added }
+        totalRemoved = t?.integer(.removed) ?? files.reduce(0) { $0 + $1.removed }
     }
 
     /// Every hunk not yet kept: what Undo all puts back.
     var unkeptHunks: [String] { files.flatMap(\.hunks).filter { !$0.kept }.map(\.id) }
+}
+
+/// GET /changes?path=…: one file of a view, with its lines, that the whole view listed
+/// without them (too many lines for one answer: File.omitted).
+struct PhoneChangedFile: Equatable, Sendable, Decodable {
+    var file: PhoneChanges.File?
+    private enum Key: String, CodingKey { case file }
+
+    init(file: PhoneChanges.File?) { self.file = file }
+
+    init(from decoder: Decoder) throws {
+        file = try decoder.container(keyedBy: Key.self).object(PhoneChanges.File.self, .file)
+    }
+}
+
+/// POST /commit's answer: committed (or a message written, with write), what the Mac said,
+/// and whether it's waiting on a card first (possible secrets).
+struct PhoneCommitResult: Equatable, Sendable, Decodable {
+    var ok: Bool
+    var said: String
+    var message: String
+    var waiting: Bool
+
+    init(ok: Bool, said: String = "", message: String = "", waiting: Bool = false) {
+        self.ok = ok
+        self.said = said
+        self.message = message
+        self.waiting = waiting
+    }
+
+    private enum Key: String, CodingKey { case ok, said, message, waiting }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        ok = c.flag(.ok) ?? false
+        said = c.text(.said) ?? ""
+        message = c.text(.message) ?? ""
+        waiting = c.flag(.waiting) ?? false
+    }
 }
 
 /// POST /hunk's answer.
@@ -843,15 +919,24 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
     var why: String
     var fileCount: Int
     var rows: [Row]
+    /// How long the turn took, in seconds (0: not said).
+    var elapsed: Int
+    /// What the turn cost, in dollars (nil: not said).
+    var cost: Double?
+    /// The turn's model by name ("Claude Opus 5.5"; "" from a Mac that doesn't say).
+    var model: String
     var id: Int { i }
 
-    init(i: Int, text: String = "", risk: String, why: String, fileCount: Int, rows: [Row]) {
+    init(i: Int, text: String = "", risk: String, why: String, fileCount: Int, rows: [Row], elapsed: Int = 0, cost: Double? = nil, model: String = "") {
         self.i = i
         self.text = text
         self.risk = risk
         self.why = why
         self.fileCount = fileCount
         self.rows = rows
+        self.elapsed = elapsed
+        self.cost = cost
+        self.model = model
     }
 
     private enum Key: String, CodingKey { case i, text, receipt }
@@ -865,6 +950,30 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
         why = r["why"]?.stringValue ?? ""
         fileCount = r["file_count"]?.intValue ?? (r["files"]?.arrayValue?.count ?? 0)
         rows = Self.rows(r)
+        elapsed = max(0, r["elapsed"]?.intValue ?? 0)
+        cost = r["cost"]?.doubleValue
+        // (Model Router's pick names the model a routed turn ran on)
+        model = r["model"]?.stringValue ?? r["routed"]?["label"]?.stringValue ?? ""
+    }
+
+    /// The quiet line under the grid (iPhone redesign 6A): "6 min · $0.38 · Opus 5.5", each
+    /// part only when the Mac said it; "" when it said none.
+    var meta: String {
+        var parts: [String] = []
+        if elapsed > 0 { parts.append(Self.duration(elapsed)) }
+        if let cost, cost > 0 { parts.append(Money.text(cost)) }
+        let name = model.hasPrefix("Claude ") ? String(model.dropFirst("Claude ".count)) : model
+        if !name.isEmpty { parts.append(name) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// "40 s", "6 min", "1 h 5 min".
+    static func duration(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds) s" }
+        let minutes = Int((Double(seconds) / 60).rounded())
+        if minutes < 60 { return "\(minutes) min" }
+        let hours = minutes / 60, rest = minutes % 60
+        return rest == 0 ? "\(hours) h" : "\(hours) h \(rest) min"
     }
 
     /// The grid: tests, test integrity, the check, its own check, security, guardrails,

@@ -29,6 +29,12 @@ protocol CodeBackend: Sendable {
     func hunk(id: Int, hunks: [String], action: String, view: String) async throws -> PhoneHunkResult
     func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK
     func receipts(id: Int) async throws -> PhoneReceipts
+    /// One file of a view with its lines, which the view listed without them (too big).
+    func changedFile(id: Int, view: String, path: String) async throws -> PhoneChanges.File?
+    /// Commits the session's own changes with this message (POST /commit).
+    func commit(id: Int, message: String) async throws -> PhoneCommitResult
+    /// A commit message written for the session's changes; nothing is committed or staged.
+    func commitMessage(id: Int) async throws -> PhoneCommitResult
     func todos() async throws -> PhoneTodos
     func startTodo(card: String) async throws -> PhoneOK
     func usage() async throws -> PhoneUsage
@@ -70,6 +76,35 @@ extension CodeBackend {
 
     func action(_ name: String, session: Int?, _ fields: [String: JSONValue] = [:], timeout: TimeInterval = 45) async throws -> CodeActionResult {
         try await action(name, session: session, fields: fields, timeout: timeout)
+    }
+
+    // (A backend without them, as an older Mac: a 404's "not on your Mac yet".)
+    func changedFile(id: Int, view: String, path: String) async throws -> PhoneChanges.File? { throw JarvisError.unsupported }
+    func commit(id: Int, message: String) async throws -> PhoneCommitResult { throw JarvisError.unsupported }
+    func commitMessage(id: Int) async throws -> PhoneCommitResult { throw JarvisError.unsupported }
+
+    /// The unchanged lines start...end of a file (the Mac's code_lines, at most 200 at once),
+    /// for a fold between two changes; nil when the Mac can't say (an older Mac, a file
+    /// outside the session's folder, credentials).
+    func unchangedLines(id: Int, path: String, start: Int, end: Int) async throws -> [String]? {
+        let result = try await action("lines", session: id, ["path": .string(path), "start": .int(start), "end": .int(end)], timeout: 20)
+        return result["code_lines"]?["lines"]?.arrayValue?.compactMap(\.stringValue)
+    }
+}
+
+/// Create PR from the phone: the Mac drafts the title and description (its pr_draft, the
+/// window's own), then opens it as a draft pull request (pr_open). The draft comes inside
+/// the pr_draft event as {key, draft: {title, body, base…}, note} (code_pr._emit_draft).
+enum PullRequestDraft {
+    /// The draft's title and body, or the note saying why there's none.
+    static func read(_ result: CodeActionResult) -> (title: String, body: String, note: String) {
+        let event = result["code_pr_draft"]
+        let draft = event?["draft"]
+        // (an answer with the fields at the top, as the first phone build read it)
+        let title = draft?["title"]?.stringValue ?? event?["title"]?.stringValue ?? ""
+        let body = draft?["body"]?.stringValue ?? event?["body"]?.stringValue ?? ""
+        let note = event?["note"]?.stringValue ?? ""
+        return (title, body, note.isEmpty ? result.said : note)
     }
 }
 
@@ -149,17 +184,30 @@ struct LiveBackend: CodeBackend {
     }
 
     func receipts(id: Int) async throws -> PhoneReceipts { try await get("receipts", ["id": String(id), "tail": "5"]) }
+
+    func changedFile(id: Int, view: String, path: String) async throws -> PhoneChanges.File? {
+        let found: PhoneChangedFile = try await get("changes", ["id": String(id), "view": view, "path": path], timeout: 45)
+        return found.file
+    }
+
+    func commit(id: Int, message: String) async throws -> PhoneCommitResult {
+        try await post("commit", ["id": .int(id), "message": .string(message)], timeout: 60)
+    }
+
+    func commitMessage(id: Int) async throws -> PhoneCommitResult {
+        try await post("commit", ["id": .int(id), "write": .bool(true)], timeout: 100)
+    }
+
     func todos() async throws -> PhoneTodos { try await get("todos") }
     func startTodo(card: String) async throws -> PhoneOK { try await post("todo_start", ["card": .string(card)], timeout: 60) }
     func usage() async throws -> PhoneUsage { try await get("usage") }
 
     func openPullRequest(id: Int) async throws -> PhoneOK {
-        let draft = try await api.codeAction("pr_draft", session: id, timeout: 150)
-        let found = draft["code_pr_draft"]
-        let title = found?["title"]?.stringValue ?? ""
-        let body = found?["body"]?.stringValue ?? ""
+        // (It read the title from the event itself, where there is none: every Create PR said
+        // it couldn't write the description, 2026-11-11.)
+        let (title, body, note) = PullRequestDraft.read(try await api.codeAction("pr_draft", session: id, timeout: 150))
         guard !title.isEmpty else {
-            return PhoneOK(ok: false, said: draft.said.isEmpty ? "Couldn’t write the pull request’s description." : draft.said)
+            return PhoneOK(ok: false, said: note.isEmpty ? "Couldn’t write the pull request’s description." : note)
         }
         let opened = try await api.codeAction("pr_open", session: id, ["title": .string(title), "body": .string(body), "draft": .bool(true)], timeout: 150)
         return PhoneOK(ok: opened.ok, said: opened.said.isEmpty ? "Opened a draft pull request." : opened.said)

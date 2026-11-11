@@ -17,7 +17,12 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     ]
 
     private let lock = NSLock()
-    private var kept: Set<String> = ["h3"]
+    /// The demo's changes the owner kept: the third one in share.js, and the two files in
+    /// the 06-changes mockup that are kept already.
+    static let keptAtFirst: Set<String> = ["h3", "h4", "h6"]
+    private var kept: Set<String> = DemoBackend.keptAtFirst
+    /// Changes undone (Undo, Discard) or committed: they leave the demo's view.
+    private var gone: Set<String> = []
     /// Cards answered in the demo (they leave the Inbox and their session moves on).
     private var answered: Set<String> = []
     /// What the owner typed into each demo session, with the demo's reply.
@@ -32,7 +37,8 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     /// Back to the sample state (each "Try a demo" starts fresh).
     func reset() {
         lock.withLock {
-            kept = ["h3"]
+            kept = Self.keptAtFirst
+            gone = []
             answered = []
             sent = [:]
             stoppedJobs = []
@@ -41,7 +47,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     }
 
     private var version: String {
-        lock.withLock { "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)-\(stoppedJobs.count)" }
+        lock.withLock { "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)-\(stoppedJobs.count)-\(gone.count)" }
     }
 
     /// The demo's background jobs, oldest first as a Mac sends them: GChat's session runs four
@@ -249,30 +255,142 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     }()
     #endif
 
+    /// The fix's four files, as the 06-changes mockups draw them (+60 −6): share.js's three
+    /// changes (the third kept), ShareSheet.swift kept, upload.js to review, and the new
+    /// test file kept. Undone or committed changes leave; a file with none left goes.
     var changesNow: PhoneChanges {
-        lock.withLock {
-            PhoneChanges(id: 5, files: [
-                PhoneChanges.File(path: "web/chat/share.js", added: 14, removed: 3, hunks: [
-                    PhoneChanges.Hunk(id: "h1", n: 1, newStart: 41, oldStart: 41, header: "async function share()", lines: PhoneChanges.Line.number([
-                        ["-", "const url = chat.image?.remoteUrl;"],
-                        ["+", "const img = await chat.image?.uploaded();"],
-                        ["+", "const url = img?.remoteUrl ?? img?.localFile;"],
-                    ], oldStart: 41, newStart: 41), kept: kept.contains("h1")),
-                ]),
-                PhoneChanges.File(path: "ios/ShareSheet.swift", added: 6, removed: 1, hunks: [
-                    PhoneChanges.Hunk(id: "h3", n: 2, newStart: 12, oldStart: 12, lines: PhoneChanges.Line.number([
-                        ["+", "guard let url else { return shareText() }"],
-                    ], oldStart: 12, newStart: 12), kept: kept.contains("h3")),
-                ]),
-            ])
+        let (kept, gone) = lock.withLock { (self.kept, self.gone) }
+        func hunk(_ id: String, _ n: Int, old: Int, new: Int, _ header: String, _ place: String, _ raw: [[String]]) -> PhoneChanges.Hunk {
+            PhoneChanges.Hunk(id: id, n: n, newStart: new, oldStart: old, header: header,
+                              lines: PhoneChanges.Line.number(raw, oldStart: old, newStart: new), kept: kept.contains(id), place: place)
         }
+        let files: [(path: String, status: String, hunks: [PhoneChanges.Hunk])] = [
+            ("web/chat/share.js", "M", [
+                hunk("h1", 1, old: 39, new: 39, "async function share(chat)", "share", Self.shareOne),
+                hunk("h2", 2, old: 60, new: 61, "function shareFailed(err)", "shareFailed", Self.shareTwo),
+                hunk("h3", 3, old: 84, new: 87, "export function canShare(chat)", "canShare", Self.shareThree),
+            ]),
+            ("ios/ShareSheet.swift", "M", [hunk("h4", 4, old: 12, new: 12, "struct ShareSheet: UIViewControllerRepresentable", "ShareSheet", Self.sheet)]),
+            ("web/chat/upload.js", "M", [hunk("h5", 5, old: 18, new: 18, "export function upload(image)", "upload", Self.upload)]),
+            ("web/chat/tests/share.test.js", "A", [hunk("h6", 6, old: 0, new: 1, "", "", Self.test)]),
+        ]
+        return PhoneChanges(id: 5, view: "turn", files: files.compactMap { file in
+            let left = file.hunks.filter { !gone.contains($0.id) }
+            guard !left.isEmpty else { return nil }
+            let lines = left.flatMap(\.lines)
+            return PhoneChanges.File(path: file.path, status: file.status, added: lines.filter { $0.kind == .added }.count,
+                                     removed: lines.filter { $0.kind == .removed }.count, hunks: left)
+        })
     }
 
-    static let receipt = PhoneReceipt(i: 7, text: "Proof · Changed 2 files · tests passed (41)", risk: "low", why: "small, tested change", fileCount: 2, rows: [
+    static let shareOne = [
+        [" ", "export async function share(chat) {"],
+        [" ", "  if (!chat.image) return shareText(chat);"],
+        ["-", "  const url = chat.image?.remoteUrl;"],
+        ["+", "  const img = await chat.image?.uploaded();"],
+        ["+", "  const url = img?.remoteUrl ?? img?.localFile;"],
+        [" ", "  return navigator.share({ url, title });"],
+        [" ", "}"],
+    ]
+    static let shareTwo = [
+        [" ", "function shareFailed(err) {"],
+        ["-", "  console.error(err);"],
+        ["+", "  if (err.name === 'AbortError') return;"],
+        ["+", "  toast(\"Couldn't share the photo.\");"],
+        ["+", "  track('share_failed', err.name);"],
+        [" ", "}"],
+    ]
+    static let shareThree = [
+        [" ", "export function canShare(chat) {"],
+        ["-", "  return !!navigator.share;"],
+        ["+", "  if (!navigator.share) return false;"],
+        ["+", "  return !chat.image || chat.image.ready;"],
+        [" ", "}"],
+        [" ", ""],
+        ["+", "export function shareLabel(chat) {"],
+        ["+", "  if (!chat.image) return 'Share';"],
+        ["+", "  if (!chat.image.ready) return 'Uploading…';"],
+        ["+", "  return 'Share photo';"],
+        ["+", "}"],
+        ["+", ""],
+        ["+", "// A photo shares once it's uploaded: never the file on this phone."],
+    ]
+    static let sheet = [
+        [" ", "    func makeUIViewController(context: Context) -> UIActivityViewController {"],
+        ["-", "        UIActivityViewController(activityItems: [url!], applicationActivities: nil)"],
+        ["+", "        guard let url else {"],
+        ["+", "            return UIActivityViewController(activityItems: [text], applicationActivities: nil)"],
+        ["+", "        }"],
+        ["+", "        // The photo's link, once its upload is done (share.js waits for it)."],
+        ["+", "        let items: [Any] = [url, text]"],
+        ["+", "        return UIActivityViewController(activityItems: items, applicationActivities: nil)"],
+        [" ", "    }"],
+    ]
+    static let upload = [
+        [" ", "export function upload(image) {"],
+        ["-", "  const body = image.blob;"],
+        ["-", "  return fetch(UPLOAD_URL, { method: 'POST', body });"],
+        ["+", "  image.ready = false;"],
+        ["+", "  image.task = fetch(UPLOAD_URL, { method: 'POST', body: image.blob })"],
+        ["+", "    .then((r) => r.json())"],
+        ["+", "    .then(({ url }) => {"],
+        ["+", "      image.remoteUrl = url;"],
+        ["+", "      image.ready = true;"],
+        ["+", "      return image;"],
+        ["+", "    });"],
+        ["+", "  return image.task;"],
+        [" ", "}"],
+    ]
+    static let test: [[String]] = [
+        "import { share, canShare, shareLabel } from '../share.js';",
+        "import { describe, it, expect, vi } from 'vitest';",
+        "describe('share', () => {",
+        "  it('waits for the photo to upload', async () => {",
+        "    const uploaded = vi.fn().mockResolvedValue({ remoteUrl: 'https://x/p.jpg' });",
+        "    navigator.share = vi.fn();",
+        "    await share({ image: { uploaded }, title: 'Chat' });",
+        "    expect(uploaded).toHaveBeenCalled();",
+        "    expect(navigator.share).toHaveBeenCalledWith(",
+        "      expect.objectContaining({ url: 'https://x/p.jpg' }),",
+        "    );",
+        "  });",
+        "",
+        "  it('shares the text when there is no photo', async () => {",
+        "    navigator.share = vi.fn();",
+        "    await share({ text: 'hi', title: 'Chat' });",
+        "    expect(navigator.share).toHaveBeenCalled();",
+        "  });",
+        "});",
+        "",
+        "describe('canShare', () => {",
+        "  it('waits for the photo', () => {",
+        "    navigator.share = vi.fn();",
+        "    expect(canShare({ image: { ready: false } })).toBe(false);",
+        "    expect(canShare({ image: { ready: true } })).toBe(true);",
+        "  });",
+        "",
+        "  it('labels the button', () => {",
+        "    expect(shareLabel({ image: { ready: false } })).toBe('Uploading…');",
+        "  });",
+        "});",
+    ].map { ["+", $0] }
+
+    /// The unchanged lines between two changes, when a fold is opened (sample code: the demo
+    /// has no files).
+    static func unchanged(_ path: String, start: Int, end: Int) -> [String] {
+        let sample = [
+            "", "function shareText(chat) {", "  return navigator.share({ text: chat.text, title: chat.title });", "}", "",
+            "function title(chat) {", "  return chat.title || 'A chat from Eden';", "}", "",
+            "export function shareable(chat) {", "  return Boolean(chat.text || chat.image);", "}",
+        ]
+        return (start...max(start, end)).map { sample[($0 - start) % sample.count] }
+    }
+
+    static let receipt = PhoneReceipt(i: 7, text: "Proof · Changed 4 files · tests passed (41)", risk: "low", why: "small, tested change", fileCount: 4, rows: [
         .init(mark: .good, text: "41 tests passed"), .init(mark: .good, text: "7 of 9 mutants caught"),
         .init(mark: .good, text: "Security scan clean"), .init(mark: .good, text: "Checked in simulator"),
         .init(mark: .warn, text: "1 assumption"), .init(mark: .good, text: "Guardrails held"),
-    ])
+    ], elapsed: 372, cost: 0.38, model: "Claude Opus 5.5")
 
     // MARK: - CodeBackend
 
@@ -370,15 +488,40 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     func unpin() async throws -> PhoneOK { PhoneOK(ok: true) }
     func changes(id: Int, view: String) async throws -> PhoneChanges { changesNow }
     func hunk(id: Int, hunks: [String], action: String, view: String) async throws -> PhoneHunkResult {
-        lock.withLock {
+        let undone = lock.withLock {
+            var undone = 0
             for hunk in hunks {
-                if action == "keep" { kept.insert(hunk) } else { kept.remove(hunk) }
+                switch action {
+                case "keep": kept.insert(hunk)
+                case "unkeep": kept.remove(hunk)
+                default:
+                    // (as a Mac: a new file is never undone a change at a time)
+                    if hunk != "h6" && gone.insert(hunk).inserted { undone += 1 }
+                    kept.remove(hunk)
+                }
             }
+            return undone
         }
-        let data = try JSONEncoder().encode(["ok": true])
+        let said = action == "undo" ? "Undid \(undone) change\(undone == 1 ? "" : "s")." : ""
+        let data = try JSONEncoder().encode(["ok": JSONValue.bool(true), "said": .string(said)])
         var result = try JSONDecoder().decode(PhoneHunkResult.self, from: data)
         result.changes = changesNow
         return result
+    }
+
+    func changedFile(id: Int, view: String, path: String) async throws -> PhoneChanges.File? {
+        changesNow.files.first { $0.path == path }
+    }
+
+    /// Commit, as a Mac does: the session's changes go into a commit and leave its view.
+    func commit(id: Int, message: String) async throws -> PhoneCommitResult {
+        let subject = message.split(separator: "\n").first.map(String.init) ?? message
+        lock.withLock { gone.formUnion(["h1", "h2", "h3", "h4", "h5", "h6"]) }
+        return PhoneCommitResult(ok: true, said: "Committed 3f2a9c1: \(subject)")
+    }
+
+    func commitMessage(id: Int) async throws -> PhoneCommitResult {
+        PhoneCommitResult(ok: true, message: "Share a chat's photo once its upload is done\n\nThe share sheet got the photo's link before the upload finished, so the link was empty. share() now waits for the upload, and a failed share says so.")
     }
     func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK { PhoneOK(ok: true) }
     func receipts(id: Int) async throws -> PhoneReceipts { PhoneReceipts(receipts: id == 5 ? [Self.receipt] : []) }
@@ -416,6 +559,11 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             return CodeActionResult(["ok": true])
         case "commit_message":
             return CodeActionResult(["ok": true, "code_git_message": ["text": "Checkout: keep the cart when the session renews"]])
+        case "lines":
+            let path = fields["path"]?.stringValue ?? ""
+            let start = fields["start"]?.intValue ?? 1
+            let lines = Self.unchanged(path, start: start, end: fields["end"]?.intValue ?? start)
+            return CodeActionResult(["ok": true, "code_lines": ["path": .string(path), "start": .int(start), "lines": .array(lines.map { .string($0) })]])
         default:
             return CodeActionResult(["ok": true, "said": "Done (demo: nothing reached a Mac)."])
         }
