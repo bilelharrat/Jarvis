@@ -5,6 +5,8 @@ import SwiftUI
 /// asks the Mac at once.
 struct DrawerSearchField: View {
     let search: SessionSearch
+    /// The field has the keyboard (the drawer gives the results its room only then).
+    var focus: FocusState<Bool>.Binding
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -22,6 +24,7 @@ struct DrawerSearchField: View {
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
+                .focused(focus)
                 .onSubmit { search.submit() }
                 .accessibilityLabel("Search sessions, chats and code")
             if !search.text.isEmpty {

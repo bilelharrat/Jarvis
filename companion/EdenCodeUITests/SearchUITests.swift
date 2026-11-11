@@ -59,6 +59,27 @@ final class SearchUITests: XCTestCase {
         XCTAssertFalse(chip.waitForExistence(timeout: 2))
     }
 
+    /// While words are typed the results take the room the keyboard leaves; once the keyboard
+    /// goes (the Search key, a scroll), the drawer's Inbox, Queue, Mac and Settings are back under
+    /// the results. (They stayed hidden for as long as any words did: Settings and the Mac's
+    /// state were out of reach until the search was cleared, on the iPad's sidebar too.)
+    func testSettingsComesBackOnceTheKeyboardGoes() throws {
+        let app = launch()
+        let field = app.textFields["Search sessions, chats and code"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "no search field in the drawer")
+        let settings = app.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "no Settings in the drawer")
+        field.tap()
+        field.typeText("share")
+        XCTAssertTrue(app.staticTexts["Chats"].waitForExistence(timeout: 10), "no Chats group")
+        XCTAssertFalse(settings.exists, "the results didn't get the room while typing")
+        field.typeText("\n")  // the keyboard's Search key: the keyboard goes
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings stayed hidden under the search")
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertTrue(app.staticTexts["Chats"].exists, "the results went with the keyboard")
+        shot(app, "search-keyboard-gone")
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String) {
         let picture = app.screenshot()
         let attachment = XCTAttachment(screenshot: picture)

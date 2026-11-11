@@ -9,6 +9,8 @@ import SwiftUI
 struct SessionDrawer: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+    /// The search field has the keyboard.
+    @FocusState private var typing: Bool
 
     private var dark: Bool { scheme == .dark }
 
@@ -29,8 +31,10 @@ struct SessionDrawer: View {
                 }
                 .clipped()
                 .layoutPriority(-1)
-            // While a search shows, its results take the room (the keyboard leaves little).
-            if !store.search.active {
+            // While a search is typed, its results take the room the keyboard leaves; once the
+            // keyboard goes, the Inbox, the Queue, the Mac and Settings are back under them (they
+            // stayed hidden for as long as any words did, Settings with them: 2026-11-11 review).
+            if !(store.search.active && typing) {
                 shortcuts
                     .padding(.top, 6)
                     .overlay(alignment: .top) {
@@ -50,7 +54,7 @@ struct SessionDrawer: View {
     private var top: some View {
         VStack(alignment: .leading, spacing: 12) {
             // The Mac's ⌘K search (SessionSearch): the field alone redraws as keys come.
-            DrawerSearchField(search: store.search)
+            DrawerSearchField(search: store.search, focus: $typing)
             if let project = store.search.project {
                 SearchProjectChip(project: project, search: store.search)
             }
