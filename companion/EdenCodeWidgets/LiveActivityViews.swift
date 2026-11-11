@@ -292,7 +292,6 @@ struct LockScreenLiveView: View {
                             .padding(.trailing, 16)
                     }
                     .buttonStyle(LiveFillButton(fill: LiveInk.fill(scheme), ink: LiveInk.ink(scheme), height: 40, size: 15))
-                    .frame(minHeight: 44)
                     .accessibilityLabel("Stop \(card.title)")
                 }
             }
@@ -328,12 +327,15 @@ struct LockScreenLiveView: View {
     }
 }
 
-/// A filled capsule button (Deny, Allow, Stop) with the mockup's height and type.
+/// A filled capsule button (Deny, Allow, Stop) with the mockup's height and type, and a touch
+/// area of `hit` points (44 where the card has the room; the island's ask keeps its 40 within
+/// iOS's 160 pt).
 struct LiveFillButton: ButtonStyle {
     var fill: Color
     var ink: Color
     var height: CGFloat
     var size: CGFloat
+    var hit: CGFloat = 44
 
     func makeBody(configuration: Configuration) -> some View {
         Face(configuration: configuration, style: self)
@@ -353,7 +355,8 @@ struct LiveFillButton: ButtonStyle {
                 .frame(height: style.height)
                 .background(style.fill, in: Capsule())
                 .opacity(configuration.isPressed ? 0.7 : 1)
-                .contentShape(Capsule())
+                .padding(.vertical, max(0, style.hit - style.height) / 2)
+                .contentShape(Rectangle())
         }
     }
 }
@@ -447,18 +450,18 @@ struct IslandBottom: View {
                         Button(intent: DenyAskIntent(card: id, choice: deny, session: session)) {
                             Text("Deny").frame(maxWidth: .infinity, minHeight: 40)
                         }
-                        .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15))
+                        .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15, hit: 40))
                         .accessibilityLabel("Deny")
                     } else {
                         Link(destination: card.url) { Text("Open").frame(maxWidth: .infinity, minHeight: 40) }
-                            .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15))
+                            .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15, hit: 40))
                     }
                     if let id = card.askID, let allow = card.allow, let session = card.session {
                         Button(intent: AllowAskIntent(card: id, choice: allow, session: session)) {
                             Label("Allow", systemImage: faceID).labelStyle(LiveIconLabel(gap: 7, iconSize: 17))
                                 .frame(maxWidth: .infinity, minHeight: 40)
                         }
-                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15))
+                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15, hit: 40))
                         .accessibilityLabel("Allow")
                         .accessibilityHint("Asks for Face ID or your passcode first.")
                     } else {
@@ -466,7 +469,7 @@ struct IslandBottom: View {
                             Label("Answer", systemImage: "arrow.up.forward.app").labelStyle(LiveIconLabel(gap: 7, iconSize: 15))
                                 .frame(maxWidth: .infinity, minHeight: 40)
                         }
-                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15))
+                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15, hit: 40))
                     }
                 }
                 .padding(.top, 10)
@@ -496,7 +499,6 @@ struct IslandBottom: View {
                                 .padding(.trailing, 16)
                         }
                         .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15))
-                        .frame(minHeight: 44)
                         .accessibilityLabel("Stop \(card.title)")
                     }
                 }
