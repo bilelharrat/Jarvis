@@ -234,6 +234,31 @@ final class ChangesTests: XCTestCase {
         LineComments.shared.reset()
     }
 
+    @MainActor func testCommentsAreKeptOnThisIPhoneButNeverTheDemos() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "line-comments-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let mac = LineComments.scope(mac: "https://mac.local:8765", session: 5)
+        let demo = LineComments.scope(mac: "https://demo-macbook-air.invalid:8765", session: 5)
+        let first = LineComments(file: file)
+        let sent = SentComment(path: "a.js", line: 3, removed: false, excerpt: "x", text: "why?")
+        first.add(sent, to: mac)
+        first.mark(sent.id, .sent, in: mac)
+        first.add(SentComment(path: "a.js", line: 4, removed: false, excerpt: "y", text: "and this?"), to: mac)
+        first.add(SentComment(path: "b.js", line: 1, removed: false, excerpt: "z", text: "demo"), to: demo)
+        await first.written()
+        let again = LineComments(file: file)
+        XCTAssertEqual(again.all(mac).map(\.text), ["why?", "and this?"])
+        XCTAssertEqual(again.all(mac).map(\.state), [.sent, .failed], "one still sending when the app went: not sent")
+        XCTAssertEqual(again.all(demo), [], "the demo's are never written down")
+        // Past the most kept, the oldest go first.
+        let old = SentComment(path: "a.js", line: 1, removed: false, excerpt: "", text: "old", at: Date(timeIntervalSince1970: 1))
+        let new = SentComment(path: "a.js", line: 2, removed: false, excerpt: "", text: "new", at: Date(timeIntervalSince1970: 3))
+        let other = SentComment(path: "c.js", line: 2, removed: false, excerpt: "", text: "other", at: Date(timeIntervalSince1970: 2))
+        let kept = LineComments.newest(["s1": [old, new], "s2": [other]], most: 2)
+        XCTAssertEqual(kept["s1"]?.map(\.text), ["new"])
+        XCTAssertEqual(kept["s2"]?.map(\.text), ["other"])
+    }
+
     @MainActor func testCommitWritesAMessageThenCommitsTheSessionsChanges() async throws {
         let store = EdenCodeStore()
         store.startDemo()

@@ -5,8 +5,8 @@ import UIKit
 /// A line comment the owner sent from a file's screen (iPhone redesign 6A, 2026-11-11). The
 /// Mac takes it as a message to the session (code_api.comment_message) and keeps nothing of
 /// it as a comment, so the phone remembers it, for the app's life, to draw it under its line.
-struct SentComment: Identifiable, Equatable, Hashable, Sendable {
-    enum State: Equatable, Hashable, Sendable { case sending, sent, failed }
+struct SentComment: Identifiable, Equatable, Hashable, Sendable, Codable {
+    enum State: String, Equatable, Hashable, Sendable, Codable { case sending, sent, failed }
 
     let id: UUID
     var path: String
@@ -17,8 +17,9 @@ struct SentComment: Identifiable, Equatable, Hashable, Sendable {
     var excerpt: String
     var text: String
     var state: State
+    var at: Date
 
-    init(id: UUID = UUID(), path: String, line: Int, removed: Bool, excerpt: String, text: String, state: State = .sending) {
+    init(id: UUID = UUID(), path: String, line: Int, removed: Bool, excerpt: String, text: String, state: State = .sending, at: Date = Date()) {
         self.id = id
         self.path = path
         self.line = line
@@ -26,6 +27,7 @@ struct SentComment: Identifiable, Equatable, Hashable, Sendable {
         self.excerpt = excerpt
         self.text = text
         self.state = state
+        self.at = at
     }
 
     /// Whether it belongs under this line of its file.
@@ -34,12 +36,29 @@ struct SentComment: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-/// The comments the owner sent, by Mac and session (a demo's session 5 isn't a Mac's).
+/// The comments the owner sent, by Mac and session (a demo's session 5 isn't a Mac's). Kept
+/// on this iPhone (a small file in Application Support) so they're still under their lines
+/// after the app is closed; the demo's are never written down. The newest MOST are kept.
 @MainActor @Observable
 final class LineComments {
-    static let shared = LineComments()
+    static let shared = LineComments(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+        .appending(path: "edencode-line-comments.json"))
+
+    static let most = 500
 
     private(set) var byScope: [String: [SentComment]] = [:]
+    @ObservationIgnored private let file: URL?
+    /// The last write: each waits for the one before (never an older list over a newer).
+    @ObservationIgnored private var writing: Task<Void, Never>?
+
+    init(file: URL?) {
+        self.file = file
+        if let file, let data = try? Data(contentsOf: file),
+           let saved = try? JSONDecoder().decode([String: [SentComment]].self, from: data) {
+            // (one still "sending" when the app went away: nobody knows; say it wasn't sent)
+            byScope = saved.mapValues { $0.map { var c = $0; if c.state == .sending { c.state = .failed }; return c } }
+        }
+    }
 
     static func scope(mac: String, session: Int) -> String { "\(mac)#\(session)" }
 
@@ -47,15 +66,47 @@ final class LineComments {
 
     func add(_ comment: SentComment, to scope: String) {
         byScope[scope, default: []].append(comment)
+        save()
     }
 
     func mark(_ id: UUID, _ state: SentComment.State, in scope: String) {
         guard let index = byScope[scope]?.firstIndex(where: { $0.id == id }) else { return }
         byScope[scope]?[index].state = state
+        save()
     }
 
+    /// The newest `most` comments, each session's in the order they were sent.
+    nonisolated static func newest(_ all: [String: [SentComment]], most: Int) -> [String: [SentComment]] {
+        let flat = all.flatMap { scope, list in list.map { (scope, $0) } }
+        guard flat.count > most else { return all }
+        var out: [String: [SentComment]] = [:]
+        for (scope, comment) in flat.sorted(by: { $0.1.at > $1.1.at }).prefix(most) {
+            out[scope, default: []].append(comment)
+        }
+        return out.mapValues { $0.sorted { $0.at < $1.at } }
+    }
+
+    /// For tests: once what was sent is written down.
+    func written() async { await writing?.value }
+
     /// For tests: none sent.
-    func reset() { byScope = [:] }
+    func reset() {
+        byScope = [:]
+        save()
+    }
+
+    /// Written off the main thread; a demo's scope (an .invalid Mac) never is.
+    private func save() {
+        guard let file else { return }
+        let kept = Self.newest(byScope.filter { !$0.key.contains(".invalid") }, most: Self.most)
+        let previous = writing
+        writing = Task.detached(priority: .utility) {
+            await previous?.value
+            guard let data = try? JSONEncoder().encode(kept) else { return }
+            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
+    }
 }
 
 /// What a file's row and its screen say about it: the dot (reviewed or not: every change in
