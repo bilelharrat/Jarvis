@@ -219,6 +219,31 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(ReceiptLine.parts(risky).spoken, "Receipt: 43 tests passed, $1.19, high risk: it touches auth")
     }
 
+    // MARK: - Only the iPhone
+
+    /// The iPad's regular width keeps its rows as they were (steps in their panel, "N files
+    /// changed ›", the status line); a compact width (the iPhone) reads as a chat.
+    func testOnlyACompactWidthReadsAsAChat() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        defer { BodyCount.on = false }
+        for (width, chat) in [(UserInterfaceSizeClass.regular, false), (.compact, true)] {
+            let store = EdenCodeStore()
+            store.startDemo()
+            store.open(session: 11)
+            BodyCount.reset()
+            BodyCount.on = true
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: SessionScreen(id: 11).environment(store)
+                .environment(\.horizontalSizeClass, width))
+            window.makeKeyAndVisible()
+            try await Task.sleep(for: .milliseconds(1500))
+            BodyCount.on = false
+            XCTAssertEqual(BodyCount.count("ChatRows") > 0, chat, "\(width): the chat")
+            XCTAssertEqual(BodyCount.count("TranscriptRows") > 0, !chat, "\(width): the rows")
+            window.isHidden = true
+        }
+    }
+
     // MARK: - The model
 
     /// A receipt is written once its turn's checks are in, up to minutes after the turn: when
