@@ -59,7 +59,7 @@ struct SessionDrawer: View {
             .frame(height: 40)
             .background(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.5), in: .rect(cornerRadius: 12, style: .continuous))
             .overlay(alignment: .top) { topLine(12) }
-            Button { store.startNew() } label: {
+            Button { if SwipeGuard.allowsTap() { store.startNew() } } label: {
                 HStack(spacing: 12) {
                     PencilGlyph()
                         .stroke(EdenTheme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
@@ -147,7 +147,7 @@ struct SessionDrawer: View {
     }
 
     private func shortcut(_ title: String, symbol: String, count: Int, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button { if SwipeGuard.allowsTap() { action() } } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).font(.eden(size: 14, weight: .medium)).foregroundStyle(EdenTheme.muted).frame(width: 20)
                 Text(title).font(.eden(size: 15)).foregroundStyle(EdenTheme.ink)
@@ -196,7 +196,7 @@ struct SessionDrawer: View {
                 .contentShape(.rect)
             }
             .accessibilityLabel("\(store.current?.macLabel ?? "Your Mac"), \(connection.text). Switch Mac")
-            Button { store.show(.settings) } label: {
+            Button { if SwipeGuard.allowsTap() { store.show(.settings) } } label: {
                 GearGlyph()
                     .stroke(EdenTheme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .frame(width: 18, height: 18)
@@ -257,7 +257,8 @@ struct DrawerRow: View {
     }
 
     var body: some View {
-        Button(action: action) {
+        // (A swipe that shuts the drawer from this row isn't a tap on it: SwipeGuard.)
+        Button { if SwipeGuard.allowsTap() { action() } } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink).lineLimit(1)

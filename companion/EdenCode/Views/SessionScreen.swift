@@ -201,7 +201,7 @@ struct SessionScreen: View {
                     }
                     LiveReply(model: model, inner: inner)
                     if filesChanged > 0 {
-                        Button { store.showChanges(id) } label: {
+                        Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
                             HStack(spacing: 8) {
                                 DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
                                 Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
@@ -318,8 +318,8 @@ struct SessionScreen: View {
                 Text("\(copy.branch) → \(copy.into)").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted).lineLimit(1)
             }
             Spacer()
-            Button("Discard") { confirmCopy = "discard" }.buttonStyle(.glass).disabled(copy.busy)
-            Button("Land") { confirmCopy = "land" }.buttonStyle(.glassProminent).disabled(copy.busy)
+            Button("Discard") { if SwipeGuard.allowsTap() { confirmCopy = "discard" } }.buttonStyle(.glass).disabled(copy.busy)
+            Button("Land") { if SwipeGuard.allowsTap() { confirmCopy = "land" } }.buttonStyle(.glassProminent).disabled(copy.busy)
         }
         .font(.eden(size: 13, weight: .semibold))
         .padding(12)
@@ -411,9 +411,10 @@ struct SessionScreen: View {
                 dictating: dictation.listening,
                 talking: speaker.speaking == "last",
                 attachments: pictures.count,
-                onSend: { submit(steer: false) },
-                onSteer: { submit(steer: true) },
-                onStop: { Task { await model?.stop() } },
+                // (A swipe across the bar, to open the drawer, presses none of them: SwipeGuard.)
+                onSend: { if SwipeGuard.allowsTap() { submit(steer: false) } },
+                onSteer: { if SwipeGuard.allowsTap() { submit(steer: true) } },
+                onStop: { if SwipeGuard.allowsTap() { Task { await model?.stop() } } },
                 onDictate: { Task { await dictation.toggle() } },
                 onTalk: {
                     if let last = model?.entries.last(where: { $0.role == .assistant }) { speaker.toggle(last.text, id: "last") }
@@ -520,7 +521,7 @@ struct TranscriptRow: View {
                 }
         case .artifact(let entry):
             if let art = entry.artifact {
-                ArtifactCard(artifact: art) { store.openArtifact(art, session: session) }
+                ArtifactCard(artifact: art) { if SwipeGuard.allowsTap() { store.openArtifact(art, session: session) } }
                     .frame(maxWidth: 440, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

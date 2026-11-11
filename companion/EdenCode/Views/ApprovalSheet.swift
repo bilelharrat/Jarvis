@@ -136,27 +136,40 @@ struct AskCard: View {
         if onReply != nil || skip || (!standing.isEmpty && !card.macOnly) {
             HStack(spacing: 22) {
                 if skip {
-                    Button(Self.noLabel(card)) { answer(card.noChoice) }
+                    Button { answer(card.noChoice) } label: { link(Self.noLabel(card)) }
                 }
                 if let onReply {
-                    Button("Reply instead", action: onReply)
+                    Button { if SwipeGuard.allowsTap() { onReply() } } label: { link("Reply instead") }
                 }
                 if !standing.isEmpty && !card.macOnly {
-                    Menu("Always…") {
+                    Menu {
                         ForEach(standing) { choice in
                             Button(choice.label) { answer(choice) }
                         }
+                    } label: {
+                        link("Always…")
                     }
                 }
             }
-            .font(.eden(size: 15))
-            .foregroundStyle(EdenTheme.accent)
+            .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
+            .padding(.vertical, -8)
             .disabled(working)
         }
     }
 
+    /// A link's words in a 44 pt target (they were their words' height, about 20 pt).
+    private func link(_ words: String) -> some View {
+        Text(words)
+            .font(.eden(size: 15))
+            .foregroundStyle(working ? EdenTheme.muted : EdenTheme.accent)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+    }
+
     private func answer(_ choice: ApprovalChoice) {
+        // A swipe that started on Allow (to open the drawer) is no answer.
+        guard SwipeGuard.allowsTap() else { return }
         working = true
         problem = nil
         Task {
