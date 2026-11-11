@@ -185,6 +185,31 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(store.home.homeSections().first { $0.kind == .working }?.sessions.prefix(2).map(\.id), [next, id])
     }
 
+    /// The label says the model a session starts on and, when the Mac says one, its effort; a
+    /// phone never starts one in Bypass or Auto, whatever the Mac's default.
+    @MainActor
+    func testTheNewTaskLabelAndMode() {
+        let older = PhoneOptions(models: [PhoneOptions.Model(ref: "claude:sonnet", name: "Claude Sonnet 5.5"),
+                                          PhoneOptions.Model(ref: "router", name: "Model Router", router: true)],
+                                 defaultModel: "claude:sonnet", defaultMode: "auto")
+        let task = NewTask()
+        XCTAssertEqual(task.label(older).model, "Sonnet 5.5")
+        XCTAssertEqual(task.label(older).effort, "")  // an older Mac says no effort: none shown
+        XCTAssertEqual(task.mode(older), "ask")       // its default is Bypass: Manual from a phone
+        task.effort = "xhigh"
+        task.modelRef = "router"
+        XCTAssertEqual(task.label(older).model, "Model Router")
+        XCTAssertEqual(task.label(older).effort, "Extra high")
+        task.mode = "edits"
+        XCTAssertEqual(task.mode(older), "edits")
+        var newer = older
+        newer.defaultMode = "edits"
+        newer.defaultEffort = "medium"
+        let fresh = NewTask()
+        XCTAssertEqual(fresh.mode(newer), "edits")
+        XCTAssertEqual(fresh.label(newer).effort, "Medium")
+    }
+
     @MainActor
     func testANewTaskSaysWhyItDidntStart() async {
         let store = EdenCodeStore()
