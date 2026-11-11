@@ -9,6 +9,7 @@ import Foundation
 /// -EDENCODEOpen session:<id> | changes:<id> | approve | drawer | inbox | queue | settings | new | pair
 /// -EDENCODEServer host:port -EDENCODECode 123456: pairs with a test Mac at launch.
 /// -EDENCODEReset YES: forgets every paired Mac.
+/// -EDENCODESearch <words> [-EDENCODESearchProject <name>]: the drawer's search, typed.
 /// None of this exists in Release builds.
 enum EdenDebug {
     private static var defaults: UserDefaults { .standard }
@@ -24,5 +25,9 @@ enum EdenDebug {
     static var focus: Bool { defaults.bool(forKey: "EDENCODEFocus") }
     /// -EDENCODEModels YES: the model list open over the input bar (for screenshots).
     static var models: Bool { defaults.bool(forKey: "EDENCODEModels") }
+    /// -EDENCODESearch <words>: typed into the drawer's search (with -EDENCODEOpen drawer).
+    static var search: String? { defaults.string(forKey: "EDENCODESearch") }
+    /// -EDENCODESearchProject <name>: the search kept to one project.
+    static var searchProject: String? { defaults.string(forKey: "EDENCODESearchProject") }
 }
 #endif

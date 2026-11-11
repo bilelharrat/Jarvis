@@ -59,6 +59,8 @@ final class EdenCodeAppDelegate: NSObject, UIApplicationDelegate {
 /// -EDENCODEOpen: the screen to show at launch (for screenshots).
 enum EdenDebugOpen {
     @MainActor static func apply(_ store: EdenCodeStore) {
+        if let project = EdenDebug.searchProject { store.search.choose(project: project) }
+        if let words = EdenDebug.search { store.search.text = words }
         guard let open = EdenDebug.open else { return }
         let parts = open.split(separator: ":").map(String.init)
         let id = parts.count > 1 ? Int(parts[1]) ?? 5 : 5

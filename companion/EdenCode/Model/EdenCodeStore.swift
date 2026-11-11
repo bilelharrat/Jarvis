@@ -54,7 +54,9 @@ final class EdenCodeStore {
 
     private(set) var macs: [Pairing] = []
     private(set) var current: Pairing?
-    private(set) var backend: (any CodeBackend)?
+    private(set) var backend: (any CodeBackend)? {
+        didSet { search.use(backend) }
+    }
     /// "Try a demo": DemoBackend's sample data stands in for a Mac (App Review, anyone without
     /// a Mac yet, the debug screenshots). While it's on, nothing reaches the network: no push
     /// registration, no Live Activities, no relay, no widget, and its Macs are never saved.
@@ -122,7 +124,8 @@ final class EdenCodeStore {
     /// pairing screen to pair with; or why it couldn't be read.
     var pendingPair: PairPayload?
     var pendingPairProblem: String?
-    var search = ""
+    /// The drawer's search (the Mac's ⌘K search, or the titles here when it can't answer).
+    let search = SessionSearch()
 
     /// Settings, kept on this iPhone.
     var speakReplies: Bool {

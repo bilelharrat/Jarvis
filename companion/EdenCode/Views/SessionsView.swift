@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The sessions drawer (G2, GDrawer.dc.html): a pane of glass 320 pt wide from the left, over
-/// the session. Search, New session, then ONE flat list grouped Today, Yesterday and Earlier:
+/// the session. Search (the Mac's ⌘K search, SessionSearch: what it finds replaces the list
+/// while words are typed), New session, then ONE flat list grouped Today, Yesterday and Earlier:
 /// each a name and, today, one coloured word (orange "Needs your OK", blue "Working…" with a
 /// spinner, green "Done"), the open one lit. What waits on the owner leads Today. Below: the
 /// Inbox and the Queue, then the Mac in use (tap to switch or pair another) and Settings.
@@ -44,22 +45,12 @@ struct SessionDrawer: View {
     // MARK: - Search and New session
 
     private var top: some View {
-        @Bindable var store = store
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                SearchGlyph()
-                    .stroke(EdenTheme.chevron, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .frame(width: 16, height: 16)
-                TextField("", text: $store.search, prompt: Text("Search").foregroundStyle(EdenTheme.muted))
-                    .font(.eden(size: 16))
-                    .foregroundStyle(EdenTheme.ink)
-                    .submitLabel(.search)
-                    .accessibilityLabel("Search sessions")
+        VStack(alignment: .leading, spacing: 12) {
+            // The Mac's ⌘K search (SessionSearch): the field alone redraws as keys come.
+            DrawerSearchField(search: store.search)
+            if let project = store.search.project {
+                SearchProjectChip(project: project, search: store.search)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.5), in: .rect(cornerRadius: 12, style: .continuous))
-            .overlay(alignment: .top) { topLine(12) }
             Button { store.startNew() } label: {
                 HStack(spacing: 12) {
                     PencilGlyph()
@@ -81,31 +72,17 @@ struct SessionDrawer: View {
 
     // MARK: - The list
 
-    private var groups: [PhoneHome.DrawerGroup] { store.home.drawerGroups(query: store.search) }
+    private var groups: [PhoneHome.DrawerGroup] { store.home.drawerGroups() }
 
     private var list: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
-                ForEach(Array(groups.enumerated()), id: \.element.title) { index, group in
-                    Text(group.title)
-                        .font(.eden(size: 13, weight: .semibold))
-                        .foregroundStyle(EdenTheme.chevron)
-                        .padding(EdgeInsets(top: index == 0 ? 10 : 14, leading: 12, bottom: 4, trailing: 12))
-                        .accessibilityAddTraits(.isHeader)
-                    ForEach(group.sessions) { session in
-                        DrawerRow(session: session, showsStatus: group.title == "Today",
-                                  waiting: store.home.needsYou(session), current: session.id == store.openSession) {
-                            store.open(session: session.id)
-                        }
-                    }
+                if store.search.active {
+                    SearchResultsView()
+                } else {
+                    sessions
                 }
-                if store.loaded && groups.isEmpty {
-                    Text(store.search.trimmed.isEmpty ? "No sessions yet. Start one with New session." : "No session matches “\(store.search.trimmed)”.")
-                        .font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
-                        .padding(12)
-                }
-                if !store.home.exterminator.isEmpty && store.search.trimmed.isEmpty { exterminator }
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 20)
@@ -113,6 +90,29 @@ struct SessionDrawer: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await store.refreshAll() }
+    }
+
+    /// Nothing searched: every session, Today, Yesterday and Earlier (G2), the most recent first.
+    @ViewBuilder private var sessions: some View {
+        ForEach(Array(groups.enumerated()), id: \.element.title) { index, group in
+            Text(group.title)
+                .font(.eden(size: 13, weight: .semibold))
+                .foregroundStyle(EdenTheme.chevron)
+                .padding(EdgeInsets(top: index == 0 ? 10 : 14, leading: 12, bottom: 4, trailing: 12))
+                .accessibilityAddTraits(.isHeader)
+            ForEach(group.sessions) { session in
+                DrawerRow(session: session, showsStatus: group.title == "Today",
+                          waiting: store.home.needsYou(session), current: session.id == store.openSession) {
+                    store.open(session: session.id)
+                }
+            }
+        }
+        if store.loaded && groups.isEmpty {
+            Text("No sessions yet. Start one with New session.")
+                .font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
+                .padding(12)
+        }
+        if !store.home.exterminator.isEmpty { exterminator }
     }
 
     private var exterminator: some View {
@@ -232,13 +232,6 @@ struct SessionDrawer: View {
             }
             .shadow(color: dark ? .black.opacity(0.5) : Color(UIColor(hex: 0x283C78, alpha: 0.18)), radius: 22, x: 16)
             .ignoresSafeArea()
-    }
-
-    private func topLine(_ radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(dark ? 0.12 : 1), location: 0), .init(color: .clear, location: 0.12)],
-                                         startPoint: .top, endPoint: .bottom), lineWidth: 1)
-            .allowsHitTesting(false)
     }
 }
 
