@@ -77,7 +77,7 @@ struct EdenCodeLiveActivity: Widget {
                             .monospacedDigit()
                             .foregroundStyle(LiveInk.islandBlue)
                             .multilineTextAlignment(.trailing)
-                            .frame(width: 46, alignment: .trailing)
+                            .frame(width: 56, alignment: .trailing)
                     } else {
                         Circle().fill(LiveInk.islandBlue).frame(width: 8, height: 8)
                     }

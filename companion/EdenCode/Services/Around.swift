@@ -17,11 +17,16 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
     weak var store: EdenCodeStore?
     private(set) var token: String?
 
+    /// The notification center's delegate and Eden Code's categories (Allow, Deny and Reply
+    /// instead… on an ask, held down on the Lock Screen), from launch.
+    func listen() {
+        UNUserNotificationCenter.current().delegate = self
+        EdenCodeNotifications.register()
+    }
+
     func start(store: EdenCodeStore) {
         self.store = store
-        UNUserNotificationCenter.current().delegate = self
-        // Allow, Deny and Reply instead… on an ask (the Lock Screen's, held down).
-        EdenCodeNotifications.register()
+        listen()
         // Already paired (an update, a relaunch): register again, asking only if never asked.
         if !store.macs.isEmpty && !store.demo {
             requestPermissionIfNeeded()

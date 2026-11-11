@@ -50,6 +50,9 @@ final class EdenCodeAppDelegate: NSObject, UIApplicationDelegate {
         // (The demo's screenshots and UI tests start from the same screen each time.)
         if EdenDebug.fixtures { UserDefaults.standard.removeObject(forKey: BackgroundJobsMemory.key) }
         #endif
+        // Before launching ends (Apple's rule): a notification's Allow, Deny or Reply instead…
+        // can wake the app in the background, with no screen, and is answered here.
+        MainActor.assumeIsolated { PushRegistrar.shared.listen() }
         return true
     }
 
