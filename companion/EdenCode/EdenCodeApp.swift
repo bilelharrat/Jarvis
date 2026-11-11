@@ -44,6 +44,8 @@ final class EdenCodeAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         #if DEBUG
         if EdenDebug.reset { MacStore.save([]) }
+        // (The demo's screenshots and UI tests start from the same screen each time.)
+        if EdenDebug.fixtures { UserDefaults.standard.removeObject(forKey: BackgroundJobsMemory.key) }
         #endif
         return true
     }

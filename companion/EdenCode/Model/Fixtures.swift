@@ -24,5 +24,9 @@ enum EdenDebug {
     static var focus: Bool { defaults.bool(forKey: "EDENCODEFocus") }
     /// -EDENCODEModels YES: the model list open over the input bar (for screenshots).
     static var models: Bool { defaults.bool(forKey: "EDENCODEModels") }
+    /// -EDENCODEStream YES: the long session (session:99) works on, streaming a reply.
+    static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
+    /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
+    static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
 }
 #endif

@@ -54,7 +54,7 @@ struct SessionScreen: View {
                     .background { GBarScrim(edge: .top) }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                bottom
+                bottom(room: geo.size.height)
                     .padding(.top, 6)
                     .movesForDrawer()
                     .background { GBarScrim(edge: .bottom) }
@@ -348,7 +348,7 @@ struct SessionScreen: View {
         return cards.first { !answered.contains($0.id) }
     }
 
-    @ViewBuilder private var bottom: some View {
+    @ViewBuilder private func bottom(room: CGFloat) -> some View {
         if let card = pendingCard, replyingTo != card.id {
             AskCard(card: card,
                     onReply: card.macOnly ? nil : { replyingTo = card.id },
@@ -358,7 +358,7 @@ struct SessionScreen: View {
                 .padding(.bottom, -4)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
-            composer
+            composer(room: room)
         }
     }
 
@@ -367,9 +367,17 @@ struct SessionScreen: View {
         return card
     }
 
-    private var composer: some View {
+    private func composer(room: CGFloat) -> some View {
         let view = model?.view
         return VStack(spacing: 6) {
+            if let model, !model.view.background.isEmpty {
+                BackgroundJobsBar(session: id, mac: store.current.map(MacStore.key) ?? "", jobs: model.view.background,
+                                  stopping: model.stoppingJobs,
+                                  listMost: room / 4) { job in Task { await model.stopBackground(job) } }
+                    .equatable()
+                    .padding(.horizontal, 12)
+                    .transition(.opacity)
+            }
             if let card = replyCard {
                 Button { replyingTo = nil } label: {
                     HStack(spacing: 6) {

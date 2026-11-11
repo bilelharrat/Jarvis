@@ -538,6 +538,37 @@ struct PhoneView: Equatable, Sendable, Decodable {
         }
     }
 
+    /// A shell or agent the session started in the background (code_phone.view's "background":
+    /// `{id, name, kind, status, last}`, oldest first), until it ends.
+    struct Job: Identifiable, Equatable, Hashable, Sendable, Decodable {
+        var id: String
+        var name: String
+        var kind = ""
+        /// Its progress: the last tool it used.
+        var last = ""
+        private enum Key: String, CodingKey { case id, name, description, kind, last }
+
+        init(id: String, name: String, kind: String = "", last: String = "") {
+            self.id = id
+            self.name = name
+            self.kind = kind
+            self.last = last
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            guard let id = c.text(.id), !id.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "a job without an id"))
+            }
+            self.id = id
+            kind = c.text(.kind) ?? ""
+            last = c.text(.last) ?? ""
+            // (As the Mac window names it: its description, else its kind.)
+            let named = [c.text(.name), c.text(.description), kind].compactMap { $0?.trimmed }.first { !$0.isEmpty }
+            name = named ?? "Background task"
+        }
+    }
+
     var id: Int
     var title = ""
     var project = ""
@@ -552,6 +583,8 @@ struct PhoneView: Equatable, Sendable, Decodable {
     var routedLabel = ""
     var live = ""
     var todos: [Todo] = []
+    /// Its background jobs, oldest first (a Mac before 2026-11-11 sends none).
+    var background: [Job] = []
     var cards: [PhoneCard] = []
     var copy: Copy?
     var next = 0
@@ -568,7 +601,7 @@ struct PhoneView: Equatable, Sendable, Decodable {
     init(id: Int) { self.id = id }
 
     private enum Key: String, CodingKey {
-        case id, title, project, status, doing, mode, model, live, todos, cards, copy, next, seen, v, entries, changed, more, before
+        case id, title, project, status, doing, mode, model, live, todos, background, cards, copy, next, seen, v, entries, changed, more, before
         case modeLabel = "mode_label"
         case modelLabel = "model_label"
         case router
@@ -593,6 +626,7 @@ struct PhoneView: Equatable, Sendable, Decodable {
         routedLabel = c.text(.routedLabel) ?? ""
         live = c.text(.live) ?? ""
         todos = c.list(Todo.self, .todos)
+        background = c.list(Job.self, .background)
         cards = c.list(PhoneCard.self, .cards)
         copy = c.object(Copy.self, .copy)
         next = c.integer(.next) ?? 0
