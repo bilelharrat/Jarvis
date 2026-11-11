@@ -597,9 +597,11 @@ enum HomeTime {
 
     private static func format(_ date: Date, _ template: String, _ calendar: Calendar) -> String {
         lock.withLock {
-            let key = "\(template)|\(calendar.timeZone.identifier)"
+            let locale = calendar.locale ?? Locale.current
+            let key = "\(template)|\(calendar.timeZone.identifier)|\(locale.identifier)"
             let formatter = formatters[key] ?? {
                 let made = DateFormatter()
+                made.locale = locale
                 made.calendar = calendar
                 made.timeZone = calendar.timeZone
                 made.setLocalizedDateFormatFromTemplate(template)
