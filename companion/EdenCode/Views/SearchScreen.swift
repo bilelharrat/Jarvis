@@ -58,6 +58,11 @@ struct SearchScreen: View {
         .background { EdenBackground() }
         .onAppear {
             typing = true
+            Task {
+                // (A field that came in with the screen can miss the first ask.)
+                try? await Task.sleep(for: .milliseconds(250))
+                if !typing { typing = true }
+            }
             if store.searchListens { Task { await dictation.start() } }
         }
         .onDisappear { dictation.stop() }
