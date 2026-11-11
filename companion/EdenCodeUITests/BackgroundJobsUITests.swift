@@ -19,6 +19,13 @@ final class BackgroundJobsUITests: EdenUITestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: 5), "opened, each job has its Stop")
         pause(0.5)
         shot("jobs-2-open")
+        // (VoiceOver's frame of the line is the line, not the whole box: a finger on a job
+        // found the line's button instead of the job.)
+        XCTAssertEqual(line.frame.height, lineAt.height, accuracy: 2, "the line's frame took in the list")
+        // A tap on a job's name doesn't fold the list.
+        app.staticTexts["Review the share flow"].tap()
+        pause(0.6)
+        XCTAssertTrue(newest.exists)
         let oldest = app.buttons["Stop: npm test -- --watch"]
         XCTAssertTrue(oldest.exists)
         XCTAssertLessThan(newest.frame.minY, oldest.frame.minY, "newest first")

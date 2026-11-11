@@ -69,11 +69,16 @@ struct BackgroundJobsBar: View, Equatable {
                     .frame(height: line)
                 }
             }
-            .gGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // The glass behind the rows, not around them: wrapped in it, the line's button took
+            // the whole box as its frame for VoiceOver once the list was open.
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.clear)
+                    .gGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .accessibilityHidden(true)
+            }
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.9), value: open)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: folded)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Background tasks")
         }
     }
 
