@@ -21,7 +21,7 @@ final class ChangesUITests: EdenUITestCase {
         XCTAssertTrue(keep.waitForExistence(timeout: 10))
         shot("changes-1-open")
         keep.tap()
-        wait("the change to be kept") { self.app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Kept'")).count == 2 }
-        XCTAssertFalse(app.buttons["Keep"].exists, "both changes are kept now")
+        wait("the change to be kept") { !self.app.buttons["Keep"].exists }
+        XCTAssertTrue(app.buttons["Kept"].exists, "both changes are kept now")
     }
 }

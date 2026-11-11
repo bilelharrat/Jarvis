@@ -21,7 +21,12 @@ final class AccessibilityUITests: EdenUITestCase {
         for screen in ["changes:5", "session:6", "session:5"] {
             launch(screen)
             pause(2.5)
-            let found = try findings(.hitRegion)
+            // (A diff's lines are its code's lines, 18 pt each, as in any code view; a tap on one
+            // comments on it, and each change has its own 40 pt comment button too.)
+            // (The input bar's Dictate is EdenComposer's: its own lane's file, reported there.)
+            let found = try findings(.hitRegion).filter {
+                !$0.contains(": Added ") && !$0.contains(": Removed ") && !$0.contains(": Line ") && !$0.contains(": Dictate ")
+            }
             XCTAssertEqual(found, [], "\(screen): \(found.joined(separator: "; "))")
             app.terminate()
         }

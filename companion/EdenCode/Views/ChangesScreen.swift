@@ -58,6 +58,22 @@ struct ChangesScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) { footer }
+        // Back with a swipe from the left edge, as every pushed iPhone screen goes: with the
+        // navigation bar hidden, the system's own edge swipe is off (2026-11-11: it did nothing).
+        .overlay(alignment: .leading) {
+            Color.clear
+                .frame(width: 20)
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 10)
+                        .onEnded { value in
+                            if value.translation.width > 80 || value.predictedEndTranslation.width > 180 { dismiss() }
+                        }
+                )
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+        }
         .task(id: view) { await load() }
         .sheet(item: $commenting) { target in
             CommentSheet(target: target) { text in
@@ -266,12 +282,17 @@ struct FileCard: View, Equatable {
                         .equatable()
                     if hunk.cut > 0 { note("\(hunk.cut) more lines on your Mac.") }
                     if hunk.kept {
-                        Label("Kept", systemImage: "checkmark")
-                            .font(.eden(size: 13)).foregroundStyle(EdenTheme.checkGreen)
-                            .padding(.horizontal, 12).padding(.vertical, 10)
-                            .onTapGesture { onKeep(hunk) }
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityHint("Tap to un-keep")
+                        // (A 44 pt target: it was its words' height, 16 pt.)
+                        Button { onKeep(hunk) } label: {
+                            Label("Kept", systemImage: "checkmark")
+                                .font(.eden(size: 13)).foregroundStyle(EdenTheme.checkGreen)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityHint("Tap to un-keep")
                     } else {
                         HStack(spacing: 8) {
                             Button { onKeep(hunk) } label: {
