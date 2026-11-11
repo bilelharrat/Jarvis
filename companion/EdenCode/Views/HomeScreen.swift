@@ -421,7 +421,7 @@ struct HomeSearchField: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Search by voice")
         }
-        .frame(height: 40)
+        .frame(minHeight: 40)
         .background(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.62), in: .rect(cornerRadius: 12, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)

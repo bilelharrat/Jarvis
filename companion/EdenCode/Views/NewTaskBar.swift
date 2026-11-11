@@ -73,7 +73,14 @@ struct NewTaskBar: View {
         .animation(.easeOut(duration: 0.2), value: draft.blank)
         .onAppear(perform: pickProject)
         .onChange(of: store.options.projects) { _, _ in pickProject() }
-        .onChange(of: store.newTaskFocus) { _, _ in focused = true }
+        .onChange(of: store.newTaskFocus) { _, _ in
+            // (Asked from a session: the list comes back first, then the field can take it.)
+            focused = true
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                if !focused { focused = true }
+            }
+        }
         .onChange(of: dictation.heard) { _, heard in if !heard.isEmpty { draft.text = heard } }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
@@ -179,7 +186,8 @@ struct NewTaskBar: View {
             .foregroundStyle(.white)
             .padding(.leading, 12)
             .padding(.trailing, 14)
-            .frame(height: 32)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
+            .frame(minHeight: 32)
             .background(Capsule().fill(ComposerInk.accent(dark)))
             .overlay(Capsule().strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.22), location: 0), .init(color: .clear, location: 0.12)],
                                                            startPoint: .top, endPoint: .bottom), lineWidth: 1))
@@ -209,7 +217,8 @@ struct NewTaskBar: View {
                             .font(.eden(size: 14, weight: .semibold))
                             .foregroundStyle(EdenTheme.ink)
                             .padding(.horizontal, 14)
-                            .frame(height: 34)
+                            .padding(.vertical, typeSize.isAccessibilitySize ? 6 : 0)
+                            .frame(minHeight: 34)
                             .gGlass(Capsule(), interactive: true)
                             .frame(minHeight: 44)
                             .contentShape(.rect)
