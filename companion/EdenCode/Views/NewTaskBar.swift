@@ -13,6 +13,7 @@ import SwiftUI
 struct NewTaskBar: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var draft = ComposerDraft()
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
@@ -62,8 +63,8 @@ struct NewTaskBar: View {
                 // (In the band between the box and the home indicator, as 01-home draws it;
                 // its 44 pt target reaches under the box, which stays on top.)
                 HomeMacLine()
-                    .padding(.vertical, -10)
-                    .frame(height: 24)
+                    .padding(.vertical, typeSize.isAccessibilitySize ? 0 : -10)
+                    .frame(height: typeSize.isAccessibilitySize ? nil : 24)
                     .zIndex(-1)
             }
         }
@@ -105,11 +106,20 @@ struct NewTaskBar: View {
 
     // MARK: - The project chip and the model label
 
-    private var above: some View {
-        HStack(spacing: 8) {
-            ProjectChip(choosingProject: $choosingProject)
-            ModelLabelButton { choosingSettings = true }
-            Spacer(minLength: 0)
+    /// (At the largest text sizes the two go one above the other, rather than cut short.)
+    @ViewBuilder private var above: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 10) {
+                ProjectChip(choosingProject: $choosingProject)
+                ModelLabelButton { choosingSettings = true }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: 8) {
+                ProjectChip(choosingProject: $choosingProject)
+                ModelLabelButton { choosingSettings = true }
+                Spacer(minLength: 0)
+            }
         }
     }
 
@@ -346,7 +356,8 @@ struct ProjectChip: View {
             }
             .padding(.leading, 9)
             .padding(.trailing, 10)
-            .frame(height: 30)
+            .padding(.vertical, 4)
+            .frame(minHeight: 30)
             .background(Capsule().fill(EdenTheme.accent.opacity(0.11)))
             .overlay(Capsule().strokeBorder(EdenTheme.accent.opacity(0.3), lineWidth: 0.5))
             .frame(minHeight: 44)
@@ -395,7 +406,8 @@ struct ModelLabelButton: View {
             .font(.eden(size: 13, weight: .semibold))
             .foregroundStyle(ComposerInk.ink2(dark))
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .padding(.vertical, 4)
+            .frame(minHeight: 30)
             .background(Capsule().fill(dark ? Color.white.opacity(0.07) : EdenTheme.ink.opacity(0.05)))
             .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.1) : EdenTheme.ink.opacity(0.09), lineWidth: 0.5))
             .frame(minHeight: 44)

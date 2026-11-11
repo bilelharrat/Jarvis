@@ -438,6 +438,7 @@ struct HomeSearchField: View {
 /// connecting, or what's wrong. A tap switches Mac or pairs another, as the drawer's did.
 struct HomeMacLine: View {
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = BodyCount.tick("HomeMacLine")
@@ -460,8 +461,9 @@ struct HomeMacLine: View {
                 Text(state.text)
                     .font(.eden(size: 12))
                     .foregroundStyle(EdenTheme.muted)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 44)
