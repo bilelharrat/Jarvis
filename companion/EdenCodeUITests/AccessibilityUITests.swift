@@ -45,12 +45,17 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertEqual(try findings(.textClipped), [])
         app.terminate()
 
+        // The iPhone's Changes (2026-11-11 redesign): Discard, Commit and Create PR stand one
+        // above the other at these sizes, each the screen's width, so no word is cut.
         launch("changes:5", biggest)
-        let open = app.buttons["Open pull request"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        let create = app.buttons["Create PR"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
         pause(1.5)
         shot("big-changes-5")
-        XCTAssertGreaterThan(open.frame.height, 60, "Open pull request was cut to fit 50 pt")
+        let bar = ["Discard", "Commit", "Create PR"].map { app.buttons[$0].frame }
+        XCTAssertGreaterThan(bar[0].width, app.frame.width * 0.8, "the bar stands in a column")
+        XCTAssertLessThan(bar[0].maxY, bar[1].minY + 1)
+        XCTAssertLessThan(bar[1].maxY, bar[2].minY + 1)
         let title = app.staticTexts["Changes"]
         XCTAssertLessThan(title.frame.height, 90, "the title broke inside the word")
         XCTAssertEqual(try findings(.textClipped), [])

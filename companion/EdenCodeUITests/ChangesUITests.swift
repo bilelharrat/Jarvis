@@ -1,27 +1,168 @@
 import XCTest
 
-/// The Changes screen (demo: "Fix share-sheet crash" changed two files): back to the session
-/// with the edge swipe every pushed iPhone screen has, and Keep on a change.
+/// The Changes screens on the iPhone (the 2026-11-11 redesign, mockups 06-changes A; demo:
+/// "Fix share-sheet crash" changed four files, +60 −6): the list of files under the receipt,
+/// each file on its own screen with numbered lines, comments under their lines, Keep and
+/// Undo, the next file a swipe away; Discard (it asks), Commit and Create PR on both. Back
+/// to the session with the edge swipe every pushed iPhone screen has.
 final class ChangesUITests: EdenUITestCase {
     private var header: XCUIElement { app.staticTexts["Changes"] }
+
+    private func row(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name) in ")).firstMatch
+    }
+
+    private func edgeSwipe() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.55)))
+    }
+
+    /// The file screen's title pill: the file's name (and what's left, in its own words).
+    private func title(_ name: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "\(name),")).firstMatch
+    }
 
     func testAnEdgeSwipeGoesBackToTheSession() throws {
         launch("changes:5")
         XCTAssertTrue(header.waitForExistence(timeout: 10))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.55))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.55)))
+        edgeSwipe()
         wait("the session to come back") { !self.header.exists }
         XCTAssertTrue(element("Running tests").waitForExistence(timeout: 5), "not back on the session")
         shot("changes-2-swiped-back")
     }
 
-    func testKeepMarksTheChangeKept() throws {
+    /// 06-changes-a-1: the receipt with what the turn took, cost and ran on; four files, each
+    /// with its folder, what's left and its +/−; what Discard would undo; the bar.
+    func testTheListShowsEachFileWithWhatsLeftAndTheBar() throws {
         launch("changes:5")
-        let keep = app.buttons["Keep"].firstMatch
-        XCTAssertTrue(keep.waitForExistence(timeout: 10))
-        shot("changes-1-open")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        XCTAssertEqual(row("share.js").label, "share.js in web/chat. 2 changes to review. 14 added, 3 removed.")
+        XCTAssertEqual(row("ShareSheet.swift").label, "ShareSheet.swift in ios. Kept. 6 added, 1 removed.")
+        XCTAssertEqual(row("upload.js").label, "upload.js in web/chat. 1 change to review. 9 added, 2 removed.")
+        XCTAssertEqual(row("share.test.js").label, "share.test.js in web/chat/tests. New file · Kept. 31 added, 0 removed.")
+        XCTAssertTrue(element("6 min · $0.38 · Opus 5.5").exists, "the receipt's time, cost and model")
+        XCTAssertTrue(element("4 files").exists)
+        XCTAssertTrue(app.staticTexts["Discard undoes the 3 changes you haven’t kept."].exists)
+        for name in ["Discard", "Commit", "Create PR"] {
+            XCTAssertTrue(app.buttons[name].exists, name)
+            XCTAssertGreaterThanOrEqual(app.buttons[name].frame.height, 44, name)
+        }
+        XCTAssertGreaterThanOrEqual(row("share.js").frame.height, 44)
+        shot("06-changes-a-1")
+    }
+
+    /// 06-changes-a-2: a file on its own screen, a comment under line 42, then the next file
+    /// by the hint and by a swipe, and back to the list, which counts the comment.
+    func testAFileOpensOnItsOwnScreenWithCommentsUnderTheirLines() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        row("share.js").tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        XCTAssertTrue(title("share.js").exists)
+        XCTAssertTrue(element("async function share(chat), line 39").exists, "the change's header")
+        XCTAssertTrue(app.buttons["16 lines that didn’t change"].exists)
+        XCTAssertTrue(app.buttons["Read this file aloud"].exists)
+        XCTAssertTrue(app.buttons["Next file, ShareSheet.swift"].exists)
+        // A tap on line 42 comments on it; the comment stays under the line.
+        let line = app.buttons["Added 42: const url = img?.remoteUrl ?? img?.localFile;"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
+        let field = app.textFields["What should change here?"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Don’t fall back to the local file. If the upload fails, show an error.")
+        app.buttons["Send to session"].tap()
+        let bubble = element("Your comment: Don’t fall back to the local file.")
+        XCTAssertTrue(bubble.waitForExistence(timeout: 5))
+        wait("the comment to be sent") { self.element("Sent to the session").exists }
+        XCTAssertGreaterThan(bubble.frame.minY, line.frame.minY, "under its line")
+        pause(0.5)
+        shot("06-changes-a-2")
+        // The next file: by the hint, then by a swipe.
+        app.buttons["Next file, ShareSheet.swift"].tap()
+        XCTAssertTrue(title("ShareSheet.swift").waitForExistence(timeout: 5))
+        app.swipeLeft()
+        XCTAssertTrue(title("upload.js").waitForExistence(timeout: 5))
+        shot("changes-3-upload-js")
+        // Back to the list: share.js counts its comment.
+        app.buttons["Back to the files"].tap()
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 5))
+        XCTAssertEqual(row("share.js").label, "share.js in web/chat. 2 changes to review · 1 comment. 14 added, 3 removed.")
+    }
+
+    func testKeepAndUndoOnAFileAndKeptTappedAgain() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))
+        row("upload.js").tap()
+        let keep = app.buttons["keep-h5"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        XCTAssertEqual(keep.label, "Keep")
         keep.tap()
-        wait("the change to be kept") { !self.app.buttons["Keep"].exists }
-        XCTAssertTrue(app.buttons["Kept"].exists, "both changes are kept now")
+        XCTAssertTrue(app.buttons["kept-h5"].waitForExistence(timeout: 5))
+        XCTAssertTrue(title("upload.js").label.contains("Kept"), title("upload.js").label)
+        app.buttons["Back to the files"].tap()
+        XCTAssertTrue(row("upload.js").waitForExistence(timeout: 5))
+        XCTAssertEqual(row("upload.js").label, "upload.js in web/chat. Kept. 9 added, 2 removed.")
+        XCTAssertTrue(app.staticTexts["Discard undoes the 2 changes you haven’t kept."].exists)
+        // Undo on share.js's first change: it goes from the file.
+        row("share.js").tap()
+        let undo = app.buttons["undo-h1"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertEqual(undo.label, "Undo")
+        undo.tap()
+        wait("the change to go") { !self.element("async function share(chat), line 39").exists }
+        XCTAssertTrue(title("share.js").label.contains("1 change to review"), title("share.js").label)
+    }
+
+    func testDiscardAsksFirstAndUndoesOnlyWhatsNotKept() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))
+        app.buttons["Discard"].tap()
+        let sure = app.buttons["Discard 3 changes"]
+        XCTAssertTrue(sure.waitForExistence(timeout: 5), "Discard asks first")
+        XCTAssertTrue(element("Undo every change in this view that you haven’t kept?").exists)
+        shot("changes-4-discard-asks")
+        sure.tap()
+        wait("upload.js to go") { !self.row("upload.js").exists }
+        XCTAssertTrue(row("ShareSheet.swift").exists, "a kept file stays")
+        XCTAssertEqual(row("share.js").label, "share.js in web/chat. Kept. 9 added, 1 removed.")
+        XCTAssertTrue(app.staticTexts["You’ve kept every change."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Discard"].isEnabled, "nothing left to discard")
+    }
+
+    func testCommitWritesAMessageAndCommitsTheSessionsChanges() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        app.buttons["Commit"].tap()
+        let write = app.buttons["Write it for me"]
+        XCTAssertTrue(write.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["The 3 changes you haven’t kept go in too."].exists)
+        let commit = app.buttons["commit-now"]
+        XCTAssertFalse(commit.isEnabled, "no message yet")
+        write.tap()
+        let field = app.textViews["Commit message"].exists ? app.textViews["Commit message"] : app.textFields["Commit message"]
+        wait("the written message") { ((field.value as? String) ?? "").hasPrefix("Share a chat's photo") }
+        shot("changes-5-commit")
+        commit.tap()
+        XCTAssertTrue(element("Committed 3f2a9c1: Share a chat's photo once its upload is done").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No changes in this view."].waitForExistence(timeout: 5))
+    }
+
+    func testCreatePROpensADraftPullRequest() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        app.buttons["Create PR"].tap()
+        XCTAssertTrue(element("Opened a draft pull request.").waitForExistence(timeout: 5))
+    }
+
+    /// A fold opens: the unchanged lines between two changes, from the Mac.
+    func testAFoldOpensTheUnchangedLines() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        row("share.js").tap()
+        let fold = app.buttons["16 lines that didn’t change"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        fold.tap()
+        XCTAssertTrue(app.buttons["Line 46: function shareText(chat) {"].waitForExistence(timeout: 5))
+        XCTAssertFalse(fold.exists)
     }
 }

@@ -37,7 +37,7 @@ final class HuntTests: EdenUITestCase {
         shot("hunt-05-sent-while-working")
 
         // The changes, and back by a swipe from the edge.
-        app.buttons["2 files changed. See the changes"].tap()
+        app.buttons["4 files changed. See the changes"].tap()
         XCTAssertTrue(app.staticTexts["Changes"].waitForExistence(timeout: 5))
         pause(1)
         shot("hunt-06-changes")
