@@ -89,7 +89,7 @@ struct SessionDrawer: View {
                 ForEach(Array(groups.enumerated()), id: \.element.title) { index, group in
                     Text(group.title)
                         .font(.eden(size: 13, weight: .semibold))
-                        .foregroundStyle(EdenTheme.chevron)
+                        .foregroundStyle(EdenTheme.muted)
                         .padding(EdgeInsets(top: index == 0 ? 10 : 14, leading: 12, bottom: 4, trailing: 12))
                         .accessibilityAddTraits(.isHeader)
                     ForEach(group.sessions) { session in
@@ -117,7 +117,7 @@ struct SessionDrawer: View {
     private var exterminator: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Exterminator Mode")
-                .font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.chevron)
+                .font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.muted)
                 .padding(EdgeInsets(top: 14, leading: 12, bottom: 4, trailing: 12))
                 .accessibilityAddTraits(.isHeader)
             ForEach(store.home.exterminator) { run in
@@ -214,8 +214,8 @@ struct SessionDrawer: View {
     private var connection: (text: String, ink: Color) {
         if store.switchedOff { return ("Turned off on the Mac", EdenTheme.needsInk) }
         if store.problem != nil { return ("Can’t reach it", EdenTheme.needsInk) }
-        if !store.loaded { return ("Connecting…", EdenTheme.chevron) }
-        return ("Connected", EdenTheme.chevron)
+        if !store.loaded { return ("Connecting…", EdenTheme.muted) }
+        return ("Connected", EdenTheme.muted)
     }
 
     // MARK: - The glass

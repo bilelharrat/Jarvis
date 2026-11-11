@@ -169,7 +169,8 @@ struct SessionScreen: View {
                 .foregroundStyle(GStatus.ink(status))
             }
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(.capsule)
         }
         .gGlass(Capsule(), interactive: true)
@@ -227,6 +228,7 @@ struct SessionScreen: View {
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
+                            .frame(minHeight: 44)
                             .contentShape(.rect)
                         }
                         .buttonStyle(PressScale(scale: 0.97))

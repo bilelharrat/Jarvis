@@ -74,12 +74,16 @@ struct ChangesScreen: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left").font(.eden(size: 16, weight: .semibold)).foregroundStyle(EdenTheme.ink)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 40, height: 40)
                     .glassEffect(.regular.interactive(), in: .circle)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to session")
-            Text("Changes").font(.eden(size: 22, weight: .bold)).foregroundStyle(EdenTheme.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Text("Changes").font(.eden(size: 22, weight: .bold)).foregroundStyle(EdenTheme.ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             Picker("Which changes", selection: $view) {
                 Text("Turn").tag("turn")
@@ -174,6 +178,7 @@ struct ChangesScreen: View {
 /// The turn's proof: risk, and a grid of what was checked.
 struct ReceiptCard: View {
     var receipt: PhoneReceipt
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -186,7 +191,8 @@ struct ReceiptCard: View {
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(riskInk.opacity(0.16), in: .capsule)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: typeSize.isAccessibilitySize ? 1 : 2),
+                      alignment: .leading, spacing: 6) {
                 ForEach(receipt.rows, id: \.self) { row in
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(row.mark == .good ? "✓" : row.mark == .bad ? "✗" : "•")
@@ -237,8 +243,12 @@ struct FileCard: View, Equatable {
                 Text("+\(file.added) −\(file.removed)").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
                 Button(action: onRead) {
                     Image(systemName: speaking ? "stop.fill" : "speaker.wave.2").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .padding(.vertical, -12)
+                .padding(.trailing, -12)
                 .accessibilityLabel(speaking ? "Stop reading" : "Read this change aloud")
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
