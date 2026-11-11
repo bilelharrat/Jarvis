@@ -115,7 +115,16 @@ final class EdenLiveActivities {
         let summaries = enabled ? sessions.map { CodeSessionSummary(id: $0.id, title: $0.title, project: $0.project, status: $0.status) } : []
         let now = Date()
         var existing: [String: Content] = [:]
-        for activity in Activity<Attributes>.activities { existing[activity.attributes.key] = activity.content.state }
+        for activity in Activity<Attributes>.activities {
+            // (a push's sealed words, opened: the same as the app's plain ones, so an activity the
+            // Mac keeps current isn't updated again for nothing)
+            var state = activity.content.state
+            if state.words == nil, let words = state.ownWords() {
+                state.words = words
+                state.sealed = nil
+            }
+            existing[activity.attributes.key] = state
+        }
         var wanted = LiveActivityPlan.wanted(sessions: summaries, delegations: [], now: now)
         // The Mac's own state for each one shown or to show (an older Mac has none: then the
         // title and status as before).
