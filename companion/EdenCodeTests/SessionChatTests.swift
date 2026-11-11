@@ -84,6 +84,19 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(try work(SessionModel.chat(failed, receipts: [], working: false)).failed, 1)
         let fixed = failed.prefix(3) + [PhoneEntry(i: 5, role: .tool, text: "Running npm test\n41 passing"), failed[3]]
         XCTAssertEqual(try work(SessionModel.chat(Array(fixed), receipts: [], working: false)).failed, 0)
+        // A step that failed on the way (a grep that found nothing) is part of the work...
+        let onTheWay = [
+            PhoneEntry(i: 1, role: .user, text: "Find it"),
+            PhoneEntry(i: 2, role: .tool, text: "Running grep -rn shareSheet src (failed)"),
+            PhoneEntry(i: 3, role: .tool, text: "Reading ShareSheet.swift"),
+            PhoneEntry(i: 4, role: .assistant, text: "It's in ShareSheet.swift."),
+        ]
+        XCTAssertEqual(try work(SessionModel.chat(onTheWay, receipts: [], working: false)).failed, 0)
+        // ...but a turn that ended on a failed step says so.
+        let ended = [onTheWay[0], onTheWay[2], PhoneEntry(i: 5, role: .tool, text: "Writing notes.md (failed)")]
+        XCTAssertEqual(try work(SessionModel.chat(ended, receipts: [], working: false)).failed, 1)
+        XCTAssertTrue(PhoneEntry(i: 1, role: .tool, text: "Running xcodebuild test -scheme EdenCode").isCheck)
+        XCTAssertFalse(PhoneEntry(i: 1, role: .tool, text: "Running grep -rn shareSheet src").isCheck)
     }
 
     func testWhileItWorksItsLastTurnsLineIsLive() throws {

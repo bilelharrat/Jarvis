@@ -163,11 +163,15 @@ extension SessionModel {
         return 12
     }
 
-    /// The failed steps no later step put right: a later step of the same kind and target
-    /// ("Ran npm test" again) that didn't fail.
+    /// The failures the turn ended with: a check (tests, a build, a lint) that failed and that
+    /// no later run of the same check passed ("Ran npm test" again), and the turn's last step
+    /// when it failed. (A step that failed on the way, a grep that found nothing or a file that
+    /// wasn't there, is part of the work: counted, most turns would say "1 failed".)
     nonisolated static func unfixedFailures(_ steps: [PhoneEntry]) -> Int {
         var count = 0
         for (index, step) in steps.enumerated() where step.failedStep {
+            if index == steps.count - 1 { count += 1; continue }
+            guard step.isCheck else { continue }
             let key = step.stepKey
             if !steps[(index + 1)...].contains(where: { $0.stepKey == key && !$0.failedStep }) { count += 1 }
         }
@@ -206,9 +210,18 @@ extension PhoneEntry {
 
     /// The step's icon, from its first word (the mockup's: a page, a terminal, a pencil, a phone).
     var stepIcon: String { StepWords.icon(for: stepWords(running: false)) }
+
+    /// A step that checks the work: tests, a build, a lint or a type check.
+    var isCheck: Bool {
+        let words = " " + stepWords(running: false).lowercased() + " "
+        return StepWords.checks.contains { words.contains($0) }
+    }
 }
 
 enum StepWords {
+    /// Words that make a step a check of the work (isCheck).
+    static let checks = ["test", "pytest", "jest", "vitest", "xcodebuild", "build", "lint", "tsc ", "typecheck", "type-check",
+                         "mypy", "ruff", "eslint", "cargo check", "go vet", "make "]
     /// The Mac's words for a step as it starts, and the work list's once it's done.
     static let past: [String: String] = [
         "Reading": "Read", "Running": "Ran", "Editing": "Edited", "Writing": "Wrote", "Searching": "Searched",
