@@ -43,9 +43,9 @@ struct ChangesFilesScreen: View {
             .padding(.bottom, 16)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
+            // (the mockup's row: its middle 26 pt below the clock's band, the receipt at 56)
             ChangesHeader(view: $model.view, back: { dismiss() })
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+                .padding(.top, 4)
                 .background { GBarScrim(edge: .top) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

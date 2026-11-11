@@ -19,6 +19,7 @@ struct FileDiffScreen: View {
     /// The bars' heights over the pages (the pages scroll under them).
     @State private var bottomBar: CGFloat = 150
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let speaker = Speaker.shared
 
     struct CommentTarget: Identifiable {
@@ -146,16 +147,18 @@ struct FileDiffScreen: View {
 
     private var titlePill: some View {
         let state = file.map { FileState($0) }
+        let big = typeSize.isAccessibilitySize
         return VStack(spacing: 0) {
             Text(file?.name ?? "Changes")
                 .font(.eden(size: 15, weight: .semibold))
                 .foregroundStyle(EdenTheme.ink)
-                .lineLimit(1)
-                .frame(maxWidth: 200)
+                .lineLimit(big ? 2 : 1)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: big ? nil : 200)
             if let state {
                 HStack(spacing: 5) {
                     Circle().fill(state.dot.color).frame(width: 6, height: 6)
-                    Text(state.dot == .toReview ? state.words : state.line).font(.eden(size: 11)).lineLimit(1)
+                    Text(state.dot == .toReview ? state.words : state.line).font(.eden(size: 11)).lineLimit(big ? 2 : 1)
                 }
                 .foregroundStyle(state.dot == .toReview ? GStatus.ink(.needsYou) : state.dot == .reviewed ? EdenTheme.checkGreen : EdenTheme.muted)
             }
@@ -173,12 +176,15 @@ struct FileDiffScreen: View {
     private func swipeHint(_ index: Int) -> some View {
         let last = index == files.count - 1
         let other = files[last ? index - 1 : index + 1]
+        let big = typeSize.isAccessibilitySize
         return Button { if SwipeGuard.allowsTap() { step(last ? -1 : 1) } } label: {
             HStack(spacing: 9) {
                 if last {
                     Image(systemName: "chevron.left").font(.eden(size: 11, weight: .semibold)).foregroundStyle(EdenTheme.chevron)
                 }
-                if files.count <= 7 {
+                if big {
+                    // (no room for the dots: the words, whole)
+                } else if files.count <= 7 {
                     HStack(spacing: 5) {
                         ForEach(files.indices, id: \.self) { i in
                             Circle().fill(i == index ? EdenTheme.ink : EdenTheme.ink.opacity(0.22)).frame(width: 6, height: 6)
@@ -189,15 +195,17 @@ struct FileDiffScreen: View {
                 }
                 Text("\(Text(last ? "Swipe back for " : "Swipe for ").foregroundStyle(EdenTheme.muted))\(Text(other.name).fontWeight(.medium).foregroundStyle(EdenTheme.ink))")
                     .font(.eden(size: 13))
-                    .lineLimit(1)
+                    .lineLimit(big ? 3 : 1)
                 if !last {
                     Image(systemName: "chevron.right").font(.eden(size: 11, weight: .semibold)).foregroundStyle(EdenTheme.chevron)
                 }
             }
             .padding(.leading, 14)
             .padding(.trailing, 12)
-            .frame(height: 36)
-            .gGlass(Capsule())
+            .padding(.vertical, big ? 8 : 0)
+            .frame(minHeight: 36)
+            .modifier(HintGlass(rounded: big))
+            .padding(.horizontal, big ? 14 : 0)
             .frame(minHeight: 44)
             .contentShape(.rect)
         }
@@ -394,8 +402,15 @@ struct DiffRowView: View, Equatable {
         case .comment(let comment):
             CommentBubble(comment: comment)
         case .actions(let hunk, let n, let hint):
+            let big = typeSize.isAccessibilitySize
+            VStack(alignment: .leading, spacing: 4) {
+            if hint && big {
+                Text("Tap a line to comment").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+                    .padding(.leading, 4)
+                    .accessibilityHidden(true)
+            }
             HStack(spacing: 8) {
-                if hint {
+                if hint && !big {
                     Text("Tap a line to comment").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
                         .padding(.leading, 4)
                         .accessibilityHidden(true)
@@ -421,6 +436,7 @@ struct DiffRowView: View, Equatable {
                 }
                 .accessibilityHint("Marks change \(n) reviewed")
                 .accessibilityIdentifier("keep-\(hunk)")
+            }
             }
             .buttonStyle(PressScale(scale: 0.96))
             .disabled(busy)
@@ -612,5 +628,19 @@ struct CommentBubble: View {
         .padding(.bottom, 9)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Your comment: \(comment.text). \(comment.state == .sent ? "Sent to the session" : comment.state == .sending ? "Sending" : "Not sent")")
+    }
+}
+
+/// The swipe hint's glass: a capsule, or a rounded card when its words wrap (the largest
+/// text sizes).
+struct HintGlass: ViewModifier {
+    var rounded: Bool
+
+    func body(content: Content) -> some View {
+        if rounded {
+            content.gGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        } else {
+            content.gGlass(Capsule())
+        }
     }
 }
