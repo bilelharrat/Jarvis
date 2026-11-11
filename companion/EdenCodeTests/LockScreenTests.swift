@@ -1,3 +1,4 @@
+import ActivityKit
 import CryptoKit
 import UserNotifications
 import XCTest
@@ -262,6 +263,38 @@ final class LockScreenTests: XCTestCase {
         XCTAssertEqual(AllowAskIntent.authenticationPolicy, .requiresAuthentication)
         XCTAssertEqual(DenyAskIntent.authenticationPolicy, .alwaysAllowed)
         XCTAssertEqual(StopSessionIntent.authenticationPolicy, .alwaysAllowed)
+    }
+
+    func testTheAppShowsEachSessionWithTheMacsStateAndEndsItWithItsReceipt() async throws {
+        try XCTSkipUnless(ActivityAuthorizationInfo().areActivitiesEnabled, "Live Activities are off here")
+        for activity in Activity<JarvisActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        defer { Task { for activity in Activity<JarvisActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) } } }
+        let mac = DemoBackend()  // (its Live Activity states are the mockup's)
+        let live = EdenLiveActivities()
+        let working = PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .working)
+        let asking = PhoneSummary(id: 6, title: "Passkey sign-in", project: "askeden", status: .needsYou)
+        let finishing = PhoneSummary(id: 4, title: "Chat list redesign", project: "eden messenger", status: .working)
+        await live.sync([working, asking, finishing], enabled: true, api: nil, backend: mac)
+        var shown = Dictionary(uniqueKeysWithValues: Activity<JarvisActivityAttributes>.activities.map { ($0.attributes.itemID, $0) })
+        XCTAssertEqual(Set(shown.keys), ["4", "5", "6"])
+        let ask = try XCTUnwrap(shown["6"]?.content.state)
+        XCTAssertEqual(ask.ask?.id, "c-migrate")
+        XCTAssertEqual(ask.words?.command, "wrangler d1 migrations apply eden --remote")
+        XCTAssertEqual(shown["5"]?.content.state.done, 31)
+        XCTAssertEqual(shown["5"]?.content.state.words?.step, "Running tests")
+        // The turn is over on the Mac: its activity ends with the receipt (and stays a while).
+        await live.sync([working, asking], enabled: true, api: nil, backend: mac)
+        shown = Dictionary(uniqueKeysWithValues: Activity<JarvisActivityAttributes>.activities.map { ($0.attributes.itemID, $0) })
+        let ended = try XCTUnwrap(shown["4"])
+        XCTAssertEqual(ended.activityState, .ended)
+        XCTAssertEqual(ended.content.state.receipt?.tests, "18 tests passed")
+        // Answered: the ask goes from its activity at the next look.
+        _ = try await mac.answer(card: "c-migrate", choice: "deny", feedback: nil)
+        await live.sync([working, PhoneSummary(id: 6, title: "Passkey sign-in", project: "askeden", status: .working)],
+                        enabled: true, api: nil, backend: mac)
+        let carriedOn = try XCTUnwrap(Activity<JarvisActivityAttributes>.activities.first { $0.attributes.itemID == "6" })
+        XCTAssertNil(carriedOn.content.state.ask)
+        XCTAssertFalse(carriedOn.content.state.needsYou)
     }
 
     func testTheDemoHasTheMockupsLockScreen() async throws {
