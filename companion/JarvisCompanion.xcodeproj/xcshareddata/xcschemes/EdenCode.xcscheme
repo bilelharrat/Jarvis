@@ -35,6 +35,20 @@
                ReferencedContainer = "container:JarvisCompanion.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "1FBC5BB58B28BAB2664F7335"
+               BuildableName = "EdenCodeUITests.xctest"
+               BlueprintName = "EdenCodeUITests"
+               ReferencedContainer = "container:JarvisCompanion.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -61,6 +75,17 @@
                BlueprintIdentifier = "05DB4B7D3BCF97C57CE55B22"
                BuildableName = "EdenCodeTests.xctest"
                BlueprintName = "EdenCodeTests"
+               ReferencedContainer = "container:JarvisCompanion.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "1FBC5BB58B28BAB2664F7335"
+               BuildableName = "EdenCodeUITests.xctest"
+               BlueprintName = "EdenCodeUITests"
                ReferencedContainer = "container:JarvisCompanion.xcodeproj">
             </BuildableReference>
          </TestableReference>
