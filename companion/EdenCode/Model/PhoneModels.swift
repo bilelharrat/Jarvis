@@ -919,23 +919,24 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
     var why: String
     var fileCount: Int
     var rows: [Row]
-    /// How long the turn took, in seconds (0: not said).
-    var elapsed: Int
-    /// What the turn cost, in dollars (nil: not said).
+    /// What the turn cost in dollars and how long it took in seconds (code_receipts' cost and
+    /// elapsed); nil when the receipt doesn't say (0 is "not known" there too).
     var cost: Double?
+    var seconds: Int?
     /// The turn's model by name ("Claude Opus 5.5"; "" from a Mac that doesn't say).
     var model: String
     var id: Int { i }
 
-    init(i: Int, text: String = "", risk: String, why: String, fileCount: Int, rows: [Row], elapsed: Int = 0, cost: Double? = nil, model: String = "") {
+    init(i: Int, text: String = "", risk: String, why: String, fileCount: Int, rows: [Row],
+         cost: Double? = nil, seconds: Int? = nil, model: String = "") {
         self.i = i
         self.text = text
         self.risk = risk
         self.why = why
         self.fileCount = fileCount
         self.rows = rows
-        self.elapsed = elapsed
         self.cost = cost
+        self.seconds = seconds
         self.model = model
     }
 
@@ -950,8 +951,8 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
         why = r["why"]?.stringValue ?? ""
         fileCount = r["file_count"]?.intValue ?? (r["files"]?.arrayValue?.count ?? 0)
         rows = Self.rows(r)
-        elapsed = max(0, r["elapsed"]?.intValue ?? 0)
-        cost = r["cost"]?.doubleValue
+        cost = r["cost"]?.doubleValue.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        seconds = r["elapsed"]?.intValue.flatMap { $0 > 0 ? $0 : nil }
         // (Model Router's pick names the model a routed turn ran on)
         model = r["model"]?.stringValue ?? r["routed"]?["label"]?.stringValue ?? ""
     }
@@ -960,8 +961,8 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
     /// part only when the Mac said it; "" when it said none.
     var meta: String {
         var parts: [String] = []
-        if elapsed > 0 { parts.append(Self.duration(elapsed)) }
-        if let cost, cost > 0 { parts.append(Money.text(cost)) }
+        if let seconds { parts.append(Self.duration(seconds)) }
+        if let cost { parts.append(Money.text(cost)) }
         let name = model.hasPrefix("Claude ") ? String(model.dropFirst("Claude ".count)) : model
         if !name.isEmpty { parts.append(name) }
         return parts.joined(separator: " · ")

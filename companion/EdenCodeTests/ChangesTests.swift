@@ -28,7 +28,7 @@ final class ChangesTests: XCTestCase {
            "routed": {"model": "claude-sonnet", "label": "Sonnet 5.5"}}}]}
         """)
         XCTAssertEqual(receipts.receipts[0].meta, "6 min · $0.38 · Opus 5.5")
-        XCTAssertEqual(receipts.receipts[0].elapsed, 372)
+        XCTAssertEqual(receipts.receipts[0].seconds, 372)
         // A Mac that says none of it (before 2026-11-11): no line at all.
         XCTAssertEqual(receipts.receipts[1].meta, "")
         // A routed turn says the model Model Router picked; no cost, no cost said.

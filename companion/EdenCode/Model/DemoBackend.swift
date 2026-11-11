@@ -398,7 +398,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         .init(mark: .good, text: "41 tests passed"), .init(mark: .good, text: "7 of 9 mutants caught"),
         .init(mark: .good, text: "Security scan clean"), .init(mark: .good, text: "Checked in simulator"),
         .init(mark: .warn, text: "1 assumption"), .init(mark: .good, text: "Guardrails held"),
-    ], elapsed: 372, cost: 0.38, model: "Claude Opus 5.5")
+    ], cost: 0.38, seconds: 372, model: "Claude Opus 5.5")
 
     // MARK: - CodeBackend
 
