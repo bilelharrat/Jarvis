@@ -22,6 +22,11 @@ protocol CodeBackend: Sendable {
     func setMode(id: Int, mode: String) async throws -> PhoneOK
     func setModel(id: Int, ref: String) async throws -> PhoneOK
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK
+    /// The same at an effort (one of PhoneOptions.efforts; nil: the Mac's own default).
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?) async throws -> PhoneOK
+    /// Archives a session (archived false: brings it back), as the Mac window's sidebar does:
+    /// off the lists, kept (the iPhone's list swipes a row left for it).
+    func archive(id: Int, archived: Bool) async throws -> PhoneOK
     func land(id: Int) async throws -> PhoneOK
     func discard(id: Int) async throws -> PhoneOK
     func unpin() async throws -> PhoneOK
@@ -70,6 +75,18 @@ extension CodeBackend {
 
     func action(_ name: String, session: Int?, _ fields: [String: JSONValue] = [:], timeout: TimeInterval = 45) async throws -> CodeActionResult {
         try await action(name, session: session, fields: fields, timeout: timeout)
+    }
+
+    /// A backend that takes no effort starts it at the Mac's own default.
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?) async throws -> PhoneOK {
+        try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated)
+    }
+
+    /// Through the Mac window's own command (companion_code's "meta" action), as a Mac
+    /// without the phone's archive route takes it.
+    func archive(id: Int, archived: Bool) async throws -> PhoneOK {
+        let result = try await action("meta", session: id, ["archived": .bool(archived)], timeout: 15)
+        return PhoneOK(ok: result.ok, said: result.said)
     }
 }
 
@@ -129,10 +146,25 @@ struct LiveBackend: CodeBackend {
     func setModel(id: Int, ref: String) async throws -> PhoneOK { try await post("model", ["id": .int(id), "ref": .string(ref)], timeout: 30) }
 
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
+        try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: nil)
+    }
+
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?) async throws -> PhoneOK {
         try await post("new", .object(dropping: [
             "directory": .string(directory), "prompt": .string(prompt), "mode": .string(mode),
             "model": model.flatMap { $0.isEmpty ? nil : .string($0) }, "isolated": isolated.map { .bool($0) },
+            "effort": effort.flatMap { $0.isEmpty ? nil : .string($0) },
         ]), timeout: 60)
+    }
+
+    /// The phone's archive route; a Mac from before it (404) takes the window's own command.
+    func archive(id: Int, archived: Bool) async throws -> PhoneOK {
+        do {
+            return try await post("archive", ["id": .int(id), "archived": .bool(archived)])
+        } catch JarvisError.unsupported {
+            let result = try await action("meta", session: id, fields: ["archived": .bool(archived)], timeout: 15)
+            return PhoneOK(ok: result.ok, said: result.said)
+        }
     }
 
     func land(id: Int) async throws -> PhoneOK { try await post("land", ["id": .int(id)], timeout: 60) }

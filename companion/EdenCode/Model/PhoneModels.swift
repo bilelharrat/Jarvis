@@ -4,7 +4,8 @@ import Foundation
 // as the rest of the companion API (Shared/Decoding.swift): a field that goes missing or
 // changes type falls back, a list item that doesn't decode is skipped.
 
-/// A session in the list: `{id, title, project, status, mode, mode_label, model, cost_usd, updated_at}`.
+/// A session in the list: `{id, title, project, status, mode, mode_label, model, cost_usd, updated_at,
+/// archived, step, step_since}`.
 struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
     var id: Int
     var title: String
@@ -15,9 +16,16 @@ struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
     var model: String
     var costUSD: Double
     var updatedAt: Date?
+    /// A working session's step under way ("Running tests · 3 of 41") and when it began, for
+    /// the iPhone's list of sessions (2026-11-11); "" and nil from an older Mac.
+    var step: String
+    var stepSince: Date?
+    /// Archived in the Mac window's sidebar (or swiped away here): off the iPhone's list.
+    var archived: Bool
 
     init(id: Int, title: String, project: String, status: CodeStatus, mode: String = "ask", modeLabel: String = "Manual",
-         model: String = "", costUSD: Double = 0, updatedAt: Date? = nil) {
+         model: String = "", costUSD: Double = 0, updatedAt: Date? = nil, step: String = "", stepSince: Date? = nil,
+         archived: Bool = false) {
         self.id = id
         self.title = title
         self.project = project
@@ -27,13 +35,17 @@ struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
         self.model = model
         self.costUSD = costUSD
         self.updatedAt = updatedAt
+        self.step = step
+        self.stepSince = stepSince
+        self.archived = archived
     }
 
     private enum Key: String, CodingKey {
-        case id, title, project, status, mode, model
+        case id, title, project, status, mode, model, step, archived
         case modeLabel = "mode_label"
         case costUSD = "cost_usd"
         case updatedAt = "updated_at"
+        case stepSince = "step_since"
     }
 
     init(from decoder: Decoder) throws {
@@ -50,6 +62,9 @@ struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
         model = c.text(.model) ?? ""
         costUSD = c.number(.costUSD) ?? 0
         updatedAt = c.date(.updatedAt)
+        step = c.text(.step)?.trimmed ?? ""
+        stepSince = c.date(.stepSince)
+        archived = c.flag(.archived) ?? false
     }
 }
 
@@ -219,6 +234,84 @@ struct PhoneHome: Equatable, Sendable, Decodable {
         session.status == .needsYou || attention.contains { $0.taskID == session.id }
     }
 
+    /// The question a session waits on: its first card's.
+    func question(for session: PhoneSummary) -> String? {
+        attention.first { $0.taskID == session.id }?.approval.question
+    }
+
+    /// The cards that wait on a session.
+    func cardCount(for session: PhoneSummary) -> Int {
+        attention.reduce(0) { $0 + ($1.taskID == session.id ? 1 : 0) }
+    }
+
+    /// The other sessions that wait on the owner (the back button's count inside a session).
+    func needsYouCount(besides id: Int) -> Int {
+        sessions.reduce(0) { $0 + ($1.id != id && needsYou($1) ? 1 : 0) }
+    }
+
+    /// A group on the iPhone's home (1 A, 2026-11-11).
+    struct HomeSection: Equatable, Identifiable {
+        enum Kind: String, Equatable { case needsYou, working, recent }
+        var kind: Kind
+        var sessions: [PhoneSummary]
+        var id: Kind { kind }
+        var title: String {
+            switch kind {
+            case .needsYou: "Needs you"
+            case .working: "Working"
+            case .recent: "Recent"
+            }
+        }
+    }
+
+    /// The iPhone's home: Needs you (a card or its status says so; newest first), Working (in
+    /// the Mac's order, the newest session first: steady while they work, where the time of
+    /// their last step would reorder them every few seconds), then Recent (newest first). An
+    /// archived session leaves the list, unless it waits on the owner. Empty groups go.
+    func homeSections() -> [HomeSection] {
+        var waiting: [PhoneSummary] = [], working: [PhoneSummary] = [], recent: [PhoneSummary] = []
+        for session in sessions {
+            let needs = needsYou(session)
+            if session.archived && !needs { continue }
+            if needs {
+                waiting.append(session)
+            } else if session.status == .working {
+                working.append(session)
+            } else {
+                recent.append(session)
+            }
+        }
+        return [HomeSection(kind: .needsYou, sessions: Self.newestFirst(waiting)),
+                HomeSection(kind: .working, sessions: working),
+                HomeSection(kind: .recent, sessions: Self.newestFirst(recent))].filter { !$0.sessions.isEmpty }
+    }
+
+    /// A project for the new-session bar's chip: the Mac's (branch), when it was used last
+    /// (its newest session) and how many of its sessions work now.
+    struct RecentProject: Equatable, Identifiable {
+        var project: PhoneOptions.Project
+        var usedAt: Date?
+        var working: Int
+        var id: String { project.name }
+    }
+
+    /// The Mac's projects, the ones used last first (by their newest session), the rest in
+    /// the Mac's order.
+    func projectsByUse(_ projects: [PhoneOptions.Project]) -> [RecentProject] {
+        var used: [String: Date] = [:], working: [String: Int] = [:]
+        for session in sessions {
+            if session.status == .working { working[session.project, default: 0] += 1 }
+            if let at = session.updatedAt, at > used[session.project] ?? .distantPast { used[session.project] = at }
+        }
+        let rows = projects.enumerated().map { index, project in
+            (index, RecentProject(project: project, usedAt: used[project.name], working: working[project.name] ?? 0))
+        }
+        return rows.sorted { a, b in
+            let at = a.1.usedAt ?? .distantPast, bt = b.1.usedAt ?? .distantPast
+            return at != bt ? at > bt : a.0 < b.0
+        }.map(\.1)
+    }
+
     /// What the app opens on (G1): the session that waits on the owner, else the newest one.
     var landingID: Int? {
         if let waiting = sessions.first(where: needsYou) { return waiting.id }
@@ -368,17 +461,24 @@ struct PhoneOptions: Equatable, Sendable, Decodable {
     var projects: [Project] = []
     var defaultModel = ""
     var defaultMode = "ask"
+    /// The efforts a new session can start at (low … max), when the Mac says (2026-11-11), and
+    /// the one it starts at unless picked ("": the Mac's own default).
+    var efforts: [String] = []
+    var defaultEffort = ""
 
-    init(models: [Model] = [], modes: [Mode] = CodeModes.phone, projects: [Project] = [], defaultModel: String = "", defaultMode: String = "ask") {
+    init(models: [Model] = [], modes: [Mode] = CodeModes.phone, projects: [Project] = [], defaultModel: String = "", defaultMode: String = "ask",
+         efforts: [String] = [], defaultEffort: String = "") {
         self.models = models
         self.modes = modes
         self.projects = projects
         self.defaultModel = defaultModel
         self.defaultMode = defaultMode
+        self.efforts = efforts
+        self.defaultEffort = defaultEffort
     }
 
-    private enum Key: String, CodingKey { case models, modes, projects, defaults }
-    private enum DefaultsKey: String, CodingKey { case model, mode }
+    private enum Key: String, CodingKey { case models, modes, projects, defaults, efforts }
+    private enum DefaultsKey: String, CodingKey { case model, mode, effort }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -386,9 +486,11 @@ struct PhoneOptions: Equatable, Sendable, Decodable {
         let modes = c.list(Mode.self, .modes)
         self.modes = modes.isEmpty ? CodeModes.phone : modes
         projects = c.list(Project.self, .projects)
+        efforts = c.list(String.self, .efforts).filter { !$0.isEmpty }
         if let d = try? c.nestedContainer(keyedBy: DefaultsKey.self, forKey: .defaults) {
             defaultModel = d.text(.model) ?? ""
             defaultMode = d.text(.mode) ?? "ask"
+            defaultEffort = d.text(.effort) ?? ""
         }
     }
 
@@ -432,6 +534,79 @@ enum CodeModes {
         case "smart": "sparkles"
         case "auto": "exclamationmark.shield"
         default: "hand.raised"
+        }
+    }
+}
+
+/// A session's effort, as the Mac's window names it (app.js EFFORT_NAMES).
+enum CodeEfforts {
+    static let all = ["low", "medium", "high", "xhigh", "max"]
+
+    static func name(_ id: String) -> String {
+        switch id {
+        case "low": "Low"
+        case "medium": "Medium"
+        case "high": "High"
+        case "xhigh": "Extra high"
+        case "max": "Max"
+        default: id.prefix(1).uppercased() + id.dropFirst()
+        }
+    }
+}
+
+/// The times on the iPhone's list of sessions (2026-11-11): when each last did something
+/// ("9 min", "1 hr", "Yesterday", "Sunday", "Oct 12"), and in the project menu "25 min ago".
+/// A working session's own time counts up on its row (Text(timerInterval:), no timer here).
+enum HomeTime {
+    static func when(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let date else { return "" }
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "Now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min" }
+        if calendar.isDate(date, inSameDayAs: now) { return "\(Int(seconds / 3600)) hr" }
+        if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) {
+            return "Yesterday"
+        }
+        if seconds < 6 * 86_400 { return format(date, "EEEE", calendar) }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        return format(date, sameYear ? "MMMd" : "yMMMd", calendar)
+    }
+
+    /// "25 min ago", "1 hr ago", "Yesterday": the project menu's line.
+    static func ago(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let said = when(date, now: now, calendar: calendar)
+        if said == "Now" { return "just now" }
+        return said.hasSuffix(" min") || said.hasSuffix(" hr") ? said + " ago" : said
+    }
+
+    /// How long a step has run, in words for VoiceOver ("1 minute, 42 seconds").
+    static func spoken(since: Date, now: Date = Date()) -> String {
+        spokenFormatter.string(from: max(0, now.timeIntervalSince(since))) ?? ""
+    }
+
+    private static let spokenFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.maximumUnitCount = 2
+        return formatter
+    }()
+
+    nonisolated(unsafe) private static var formatters: [String: DateFormatter] = [:]
+    private static let lock = NSLock()
+
+    private static func format(_ date: Date, _ template: String, _ calendar: Calendar) -> String {
+        lock.withLock {
+            let key = "\(template)|\(calendar.timeZone.identifier)"
+            let formatter = formatters[key] ?? {
+                let made = DateFormatter()
+                made.calendar = calendar
+                made.timeZone = calendar.timeZone
+                made.setLocalizedDateFormatFromTemplate(template)
+                formatters[key] = made
+                return made
+            }()
+            return formatter.string(from: date)
         }
     }
 }
@@ -1184,6 +1359,12 @@ enum ModelMenu {
         if words.contains("kimi") || words.contains("moonshot") { return order[3] }
         if ["ollama", "lm studio", "local"].contains(where: words.contains) { return local }
         return group.isEmpty ? "Your models" : group
+    }
+
+    /// A model in the new-session bar's small label: "Opus 5.5" for Claude Opus 5.5 (the
+    /// label sits beside the project chip); others as they are.
+    static func short(_ name: String) -> String {
+        name.hasPrefix("Claude ") && name.count > 7 ? String(name.dropFirst(7)) : name
     }
 
     /// The row the session is on: by ref (Model Router's is "router"), else by name.
