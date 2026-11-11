@@ -22,13 +22,17 @@ enum LockScreenActions {
         case openApp(session: Int)
     }
 
-    enum Problem: Error, CustomLocalizedStringResourceConvertible {
+    enum Problem: Error, Equatable, CustomLocalizedStringResourceConvertible {
         case notInApp
+        /// No Mac has the card up any more (answered at the Mac, or it timed out).
+        case gone
+        /// A Mac couldn't be reached: what happened, in words.
         case failed(String)
 
         var localizedStringResource: LocalizedStringResource {
             switch self {
             case .notInApp: "Open Eden Code to answer."
+            case .gone: "That card isn’t up any more."
             case .failed(let words): "\(words)"
             }
         }

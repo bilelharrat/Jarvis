@@ -42,9 +42,10 @@ enum LockScreen {
     }
 
     /// The card's answer, to the Mac in use (then any other paired one: the card is only up
-    /// on one). Throws, in words, when none took it.
+    /// on one). Throws .gone when no Mac has it up any more (answered at the Mac, or it timed
+    /// out), .failed with the words when a Mac couldn't be reached.
     static func answer(card: String, choice: String, feedback: String?, session: Int?) async throws {
-        var problem = "That card isn't up any more."
+        var problem: String?
         for backend in backends() {
             do {
                 if try await backend.answer(card: card, choice: choice, feedback: feedback).ok {
@@ -52,10 +53,11 @@ enum LockScreen {
                     return
                 }
             } catch {
-                problem = EdenCodeProblem.describe(error) ?? problem
+                problem = EdenCodeProblem.describe(error) ?? "Couldn’t reach your Mac."
             }
         }
-        throw LockScreenActions.Problem.failed(problem)
+        if problem == nil, let session { await settle(session: session) }  // (it's gone: show what's true now)
+        throw problem.map(LockScreenActions.Problem.failed) ?? LockScreenActions.Problem.gone
     }
 
     /// The session's activity as the Mac now has it (the ask gone, or stopped), and the app's
@@ -121,19 +123,18 @@ enum LockScreen {
               let request = NotificationActionHandler.request(actionIdentifier: action, text: text, userInfo: userInfo) else { return }
         do {
             try await answer(card: request.id, choice: request.sent.choice, feedback: request.sent.feedback, session: push.taskID)
-        } catch {
-            let words = (error as? LockScreenActions.Problem).map { problem -> String in
-                if case .failed(let said) = problem { return said }
-                return ""
-            } ?? ""
+        } catch LockScreenActions.Problem.failed(let words) {
+            // The Mac didn't get it while the card may still be up: the ask comes back.
             await retry(push: push, userInfo: userInfo, words: words)
+        } catch {
+            // (already answered, or gone: nothing to try again)
         }
     }
 
     nonisolated private static func retry(push: JarvisPush, userInfo: [AnyHashable: Any], words: String) async {
         let content = UNMutableNotificationContent()
         content.title = push.title.isEmpty ? "Eden Code needs your OK" : push.title
-        content.body = words.isEmpty ? "Your Mac didn’t get that answer. Try again, or open Eden Code." : "\(words) Try again, or open Eden Code."
+        content.body = "Your Mac didn’t get that answer (\(words.trimmingCharacters(in: CharacterSet(charactersIn: ".")))). Try again, or open Eden Code."
         content.categoryIdentifier = EdenCodeNotifications.codeApproval
         content.threadIdentifier = push.taskID.map { "code-\($0)" } ?? "approvals"
         content.userInfo = userInfo
@@ -167,7 +168,10 @@ enum EdenCodeNotifications {
         return Set([ask] + plain)
     }
 
-    static func register() {
+    /// On the iPhone only: the iPad's notifications stay as they were (the redesign is the
+    /// iPhone's).
+    @MainActor static func register(idiom: UIUserInterfaceIdiom = UIDevice.current.userInterfaceIdiom) {
+        guard idiom == .phone else { return }
         UNUserNotificationCenter.current().setNotificationCategories(categories())
     }
 }

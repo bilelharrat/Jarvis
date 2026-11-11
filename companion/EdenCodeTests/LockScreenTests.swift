@@ -237,6 +237,27 @@ final class LockScreenTests: XCTestCase {
         XCTAssertEqual(calls, ["answer c0ffee000001 deny"])
     }
 
+    func testAGoneCardIsSaidSoAndAnUnreachableMacIsTriedAgain() async {
+        LockScreen.backendsForTests = []  // no Mac has it up
+        do {
+            try await LockScreen.answer(card: "c1", choice: "deny", feedback: nil, session: nil)
+            XCTFail("no Mac took it")
+        } catch {
+            XCTAssertEqual(error as? LockScreenActions.Problem, .gone)
+        }
+        // A Mac that can't be reached (nothing listens on port 9 here): the words say so.
+        let unreachable = JarvisAPI(baseURL: URL(string: "https://127.0.0.1:9")!, token: "t", fingerprint: String(repeating: "ab", count: 32))
+        LockScreen.backendsForTests = [LiveBackend(api: unreachable)]
+        do {
+            try await LockScreen.answer(card: "c1", choice: "deny", feedback: nil, session: nil)
+            XCTFail("the Mac can't be reached")
+        } catch LockScreenActions.Problem.failed(let words) {
+            XCTAssertFalse(words.isEmpty)
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+    }
+
     func testTheIntentsAskForTheRightUnlock() {
         XCTAssertEqual(AllowAskIntent.authenticationPolicy, .requiresAuthentication)
         XCTAssertEqual(DenyAskIntent.authenticationPolicy, .alwaysAllowed)

@@ -33,6 +33,23 @@ enum LiveInk {
     static let islandButton = Color.white.opacity(0.16)
 }
 
+// MARK: - Type
+
+/// The mockup's point sizes, scaled with the reader's text size, within what a Live Activity
+/// (160 pt at most) can hold: from 0.9 to 1.15 of the mockup. Longer lines end in "…".
+struct LiveFont {
+    let scale: CGFloat
+
+    init(_ size: DynamicTypeSize) {
+        let body = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        scale = min(1.15, max(0.9, body / 17))
+    }
+
+    func callAsFunction(_ base: CGFloat, _ weight: Font.Weight = .regular, mono: Bool = false) -> Font {
+        .system(size: (base * scale).rounded(), weight: weight, design: mono ? .monospaced : .default)
+    }
+}
+
 // MARK: - The mark
 
 /// Eden's mark: two interlocking chevrons (DESIGN.md; the kit's ic-eden, stroked 30 in its
@@ -133,6 +150,8 @@ private let faceID = "faceid"
 struct LockScreenLiveView: View {
     var card: LiveCard
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var type: LiveFont { LiveFont(typeSize) }
 
     var body: some View {
         Group {
@@ -150,7 +169,7 @@ struct LockScreenLiveView: View {
         HStack(spacing: 8) {
             EdenCodeTile(size: 22)
             Text(card.title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(type(16, .semibold))
                 .foregroundStyle(LiveInk.ink(scheme))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -166,20 +185,20 @@ struct LockScreenLiveView: View {
                 HStack(spacing: 5) {
                     Circle().fill(LiveInk.orange(scheme)).frame(width: 7, height: 7)
                     Text("Needs your OK")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(type(13, .semibold))
                         .foregroundStyle(LiveInk.needs(scheme))
                         .lineLimit(1)
                 }
                 .fixedSize()
             }
             Text(card.question)
-                .font(.system(size: 15))
+                .font(type(15))
                 .foregroundStyle(LiveInk.ink(scheme))
                 .lineLimit(1)
                 .padding(.top, 5)
             if !card.command.isEmpty {
                 Text(card.command)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .font(type(12.5, mono: true))
                     .foregroundStyle(LiveInk.ink2(scheme))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -244,7 +263,7 @@ struct LockScreenLiveView: View {
             header {
                 if let start = card.startedAt {
                     Text(start, style: .timer)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(type(16, .semibold))
                         .monospacedDigit()
                         .foregroundStyle(LiveInk.accent(scheme))
                         .multilineTextAlignment(.trailing)
@@ -253,7 +272,7 @@ struct LockScreenLiveView: View {
                 }
             }
             Text(card.step)
-                .font(.system(size: 14))
+                .font(type(14))
                 .foregroundStyle(LiveInk.muted(scheme))
                 .lineLimit(1)
                 .padding(.top, 4)
@@ -263,7 +282,7 @@ struct LockScreenLiveView: View {
             }
             HStack(spacing: 10) {
                 Text(card.spent)
-                    .font(.system(size: 13))
+                    .font(type(13))
                     .foregroundStyle(LiveInk.muted(scheme))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -291,12 +310,12 @@ struct LockScreenLiveView: View {
             EdenCodeTile(size: 38)
             VStack(alignment: .leading, spacing: 0) {
                 Text(card.doneTitle)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(type(15, .semibold))
                     .foregroundStyle(card.failed ? LiveInk.red(scheme) : LiveInk.ink(scheme))
                     .lineLimit(1)
                 ForEach(Array(card.doneLines.enumerated()), id: \.offset) { _, line in
                     Text(line)
-                        .font(.system(size: 15))
+                        .font(type(15))
                         .foregroundStyle(LiveInk.ink(scheme))
                         .lineLimit(1)
                 }
@@ -318,15 +337,25 @@ struct LiveFillButton: ButtonStyle {
     var size: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: size, weight: .semibold))
-            .foregroundStyle(ink)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .frame(height: height)
-            .background(fill, in: Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Capsule())
+        Face(configuration: configuration, style: self)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let style: LiveFillButton
+        @Environment(\.dynamicTypeSize) private var typeSize
+
+        var body: some View {
+            configuration.label
+                .font(LiveFont(typeSize)(style.size, .semibold))
+                .foregroundStyle(style.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(height: style.height)
+                .background(style.fill, in: Capsule())
+                .opacity(configuration.isPressed ? 0.7 : 1)
+                .contentShape(Capsule())
+        }
     }
 }
 
@@ -360,19 +389,21 @@ struct IslandMark: View {
 
 struct IslandTrailing: View {
     var card: LiveCard
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var type: LiveFont { LiveFont(typeSize) }
 
     var body: some View {
         switch card.phase {
         case .asking:
             Text("Needs your OK")
-                .font(.system(size: 14, weight: .semibold))
+                .font(type(14, .semibold))
                 .foregroundStyle(LiveInk.islandNeeds)
                 .lineLimit(1)
                 .fixedSize()
         case .working:
             if let start = card.startedAt {
                 Text(start, style: .timer)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(type(17, .semibold))
                     .monospacedDigit()
                     .foregroundStyle(LiveInk.islandBlue)
                     .multilineTextAlignment(.trailing)
@@ -380,7 +411,7 @@ struct IslandTrailing: View {
             }
         case .done:
             Image(systemName: card.failed ? "xmark.circle.fill" : "checkmark.circle.fill")
-                .font(.system(size: 17, weight: .semibold))
+                .font(type(17, .semibold))
                 .foregroundStyle(card.failed ? Color.red : Color.green)
                 .accessibilityLabel(card.failed ? "Failed" : "Done")
         }
@@ -389,22 +420,24 @@ struct IslandTrailing: View {
 
 struct IslandBottom: View {
     var card: LiveCard
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var type: LiveFont { LiveFont(typeSize) }
 
     var body: some View {
         switch card.phase {
         case .asking:
             VStack(alignment: .leading, spacing: 0) {
                 Text(card.title)
-                    .font(.system(size: 13))
+                    .font(type(13))
                     .foregroundStyle(LiveInk.islandSoft.opacity(0.6))
                     .lineLimit(1)
                 Text(card.question)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(type(16, .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 if !card.command.isEmpty {
                     Text(card.command)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .font(type(12.5, mono: true))
                         .foregroundStyle(LiveInk.islandSoft.opacity(0.72))
                         .lineLimit(1)
                         .padding(.top, 3)
@@ -443,11 +476,11 @@ struct IslandBottom: View {
         case .working:
             VStack(alignment: .leading, spacing: 0) {
                 Text(card.title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(type(16, .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Text([card.step, card.spentShort].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 14))
+                    .font(type(14))
                     .foregroundStyle(LiveInk.islandSoft.opacity(0.6))
                     .lineLimit(1)
                     .padding(.top, 2)
@@ -474,12 +507,12 @@ struct IslandBottom: View {
         case .done:
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.doneTitle)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(type(16, .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 ForEach(Array(card.doneLines.enumerated()), id: \.offset) { _, line in
                     Text(line)
-                        .font(.system(size: 14))
+                        .font(type(14))
                         .foregroundStyle(LiveInk.islandSoft.opacity(0.6))
                         .lineLimit(1)
                 }

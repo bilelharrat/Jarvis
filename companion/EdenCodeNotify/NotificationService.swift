@@ -1,3 +1,4 @@
+import UIKit
 import UserNotifications
 
 /// Eden Code's notification extension: an ask or a Done from Eden Code on the Mac arrives
@@ -13,7 +14,9 @@ final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         handler = contentHandler
         original = request.content
-        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
+        // (the iPhone's Lock Screen only: the iPad's notifications stay as they were)
+        guard UIDevice.current.userInterfaceIdiom == .phone,
+              let content = request.content.mutableCopy() as? UNMutableNotificationContent else {
             contentHandler(request.content)
             return
         }
