@@ -32,6 +32,23 @@ final class SwipeGuardTests: XCTestCase {
         XCTAssertTrue(SwipeGuard.allowsTap(now: now.addingTimeInterval(SwipeGuard.settle + 0.05)), "a real tap later")
     }
 
+    /// The system can take a swipe's touch without its end ever coming (the home bar's swipe
+    /// between apps, Control Center, a call): the guard mustn't stay up, or Send, Steer, Stop,
+    /// Allow and the drawer's rows do nothing until another swipe ends.
+    func testASwipeWhoseEndNeverCameStopsGuardingSoon() {
+        SwipeGuard.moved()
+        XCTAssertFalse(SwipeGuard.allowsTap(), "a swipe under way")
+        XCTAssertTrue(SwipeGuard.allowsTap(now: Date().addingTimeInterval(5)), "its end never came: every guarded button stayed dead")
+    }
+
+    func testASwipeStillMovingKeepsGuarding() {
+        let start = Date()
+        SwipeGuard.moved(now: start)
+        SwipeGuard.moved(now: start.addingTimeInterval(0.9))
+        XCTAssertFalse(SwipeGuard.allowsTap(now: start.addingTimeInterval(1.5)), "it moved 0.6 s ago: still a swipe")
+        XCTAssertTrue(SwipeGuard.allowsTap(now: start.addingTimeInterval(0.9 + SwipeGuard.stale + 0.05)))
+    }
+
     func testATouchThatNeverWentSidewaysBlocksNothing() {
         let now = Date()
         SwipeGuard.ended(now: now)  // (a scroll, or a tap: the drawer's gesture ends for those too)

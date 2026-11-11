@@ -105,14 +105,25 @@ enum SwipeGuard {
     private(set) static var swiping = false
     /// When the last sideways swipe lifted: its own touch-up comes just after (or before) it.
     private static var lifted = Date.distantPast
+    /// When the finger last moved in a swipe.
+    private static var lastMove = Date.distantPast
     static let settle: TimeInterval = 0.3
+    /// A swipe that hasn't moved for this long is over, whether or not its end came. A drag's
+    /// end never comes when the system takes its touch (the home bar's swipe between apps,
+    /// Control Center, a call): left "under way", it kept Send, Steer, Stop, Allow and every
+    /// row in the drawer from doing anything until another swipe ended (review, 2026-11-11).
+    static let stale: TimeInterval = 1.0
 
     /// The finger moves mostly sideways (more than twice as far across as up or down).
     static func isSideways(_ translation: CGSize) -> Bool {
         abs(translation.width) > abs(translation.height) * 2
     }
 
-    static func moved() { swiping = true }
+    /// The finger moved in a swipe (each move, so one still going is never taken as over).
+    static func moved(now: Date = Date()) {
+        swiping = true
+        lastMove = now
+    }
 
     /// The touch that moved sideways lifted (nothing to do for one that didn't).
     static func ended(now: Date = Date()) {
@@ -123,13 +134,15 @@ enum SwipeGuard {
 
     /// A tap now is a tap: no sideways swipe is under way or just lifted.
     static func allowsTap(now: Date = Date()) -> Bool {
-        !swiping && now.timeIntervalSince(lifted) > settle
+        if swiping && now.timeIntervalSince(lastMove) > stale { ended(now: lastMove) }
+        return !swiping && now.timeIntervalSince(lifted) > settle
     }
 
     /// For tests: as at launch.
     static func reset() {
         swiping = false
         lifted = .distantPast
+        lastMove = .distantPast
     }
 }
 
@@ -284,8 +297,9 @@ struct GHome: View {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
                 // Any sideways swipe, for the drawer or not, isn't a tap on what it began on.
+                // (Each move once it is one, so a long swipe never goes stale under the finger.)
                 let sideways = SwipeGuard.isSideways(value.translation)
-                if sideways && !SwipeGuard.swiping { SwipeGuard.moved() }
+                if sideways || SwipeGuard.swiping { SwipeGuard.moved() }
                 if axis == nil {
                     let dx = value.translation.width
                     // Right opens, left shuts; the other way, or anything steeper than about
