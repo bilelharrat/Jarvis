@@ -32,6 +32,10 @@ struct SessionScreen: View {
     @State private var following = true
     /// What the finger is doing to the list (only the reader's own scrolling moves `following`).
     @State private var scrollPhase: ScrollPhase = .idle
+    /// The list's end is in sight now (within 60 pt).
+    @State private var atEnd = true
+    /// An older page that came while the list was moving: it goes in once the list is still.
+    @State private var heldPage: PhoneView?
     /// This screen started the model's long poll (and stops it once, as it goes).
     @State private var watching = false
     private let speaker = Speaker.shared
@@ -262,8 +266,9 @@ struct SessionScreen: View {
             // the input bar growing a line, a card taking its place), not only when it grows.
             // (A short one still starts at the top, under the header.)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            // (Scrolled up to read, a reply growing below moves nothing on screen.)
-            .defaultScrollAnchor(following ? .bottom : .top, for: .sizeChanges)
+            // (Scrolled up to read, or with a finger on it, a reply growing below moves nothing on
+            // screen: anchored at the end, every streamed word pulled the list back under the finger.)
+            .defaultScrollAnchor(following && !touching ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(.top, for: .alignment)
             // A new entry at the end: there, smoothly once the session has loaded (its first
             // answer just lands at the bottom; an older page coming in above moves nothing),
@@ -271,12 +276,12 @@ struct SessionScreen: View {
             .onChange(of: model.entries.last?.i) { before, _ in
                 if before == nil {
                     proxy.scrollTo("bottom", anchor: .bottom)
-                } else if following || model.entries.last?.role == .user {
+                } else if (following && !touching) || model.entries.last?.role == .user {
                     following = true
                     withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
-            .background { LiveFollower(model: model, proxy: proxy, following: following) }
+            .background { LiveFollower(model: model, proxy: proxy, following: following && !touching) }
             .overlay(alignment: .bottomTrailing) {
                 if !following {
                     ToNewest {
@@ -293,17 +298,23 @@ struct SessionScreen: View {
             // half of the top (never by itself while the session opens). It comes in above
             // what's on screen, which stays where it is: the list moves down by just as much.
             .scrollPosition($position)
-            .onScrollPhaseChange { _, now in
+            .onScrollPhaseChange { old, now in
                 scrollPhase = now
+                // The reader let go (or their flick ended): the screen follows if they left it
+                // at the end. (The first move away can come before the phase says a finger is on
+                // it, so it isn't only decided as the list moves.)
+                if Self.byHand(old), now == .idle || now == .decelerating { following = atEnd }
                 if now == .interacting { scrolled = true; readBack() }
+                if now == .idle { putOlderIn() }
             }
             // The reader's own scrolling (a finger, its fling) decides whether the screen
             // follows the newest: within a little of the end, it does. (A reply growing below
             // moves the end away for a moment on its own; that isn't the reader leaving it.)
             .onScrollGeometryChange(for: Bool.self) { geo in
                 geo.contentOffset.y + geo.containerSize.height - geo.contentInsets.bottom >= geo.contentSize.height - 60
-            } action: { _, atEnd in
-                if scrollPhase == .interacting || scrollPhase == .decelerating, atEnd != following { following = atEnd }
+            } action: { _, now in
+                atEnd = now
+                if touching, now != following { following = now }
             }
             .onScrollGeometryChange(for: Bool.self) { geo in
                 geo.contentOffset.y + geo.contentInsets.top < geo.containerSize.height * 1.5
@@ -334,13 +345,33 @@ struct SessionScreen: View {
     /// The page before the first entry held, while the owner reads near the top (and the next
     /// one if they're still there when it comes).
     private func readBack() {
-        guard scrolled, nearTop, let model, model.olderBefore > 0, !model.loadingOlder else { return }
+        guard scrolled, nearTop, heldPage == nil, let model, model.olderBefore > 0, !model.loadingOlder else { return }
         Task {
-            let held = model.entries.count
-            await model.loadOlder()
-            guard model.entries.count != held else { return }  // (a failed page waits for the next scroll)
-            keepPlace.pending = true  // (before the next layout, which grows the list above)
+            // (A failed page waits for the next scroll.)
+            guard let page = await model.fetchOlder() else { return }
+            heldPage = page
+            putOlderIn()
         }
+    }
+
+    /// The older page goes in once the list is still. Put in while a flick still carried the
+    /// list, the place it kept was lost to the flick, and the screen jumped a page further back
+    /// (2026-11-11: from entry 377 to 259 when the page came within the flick).
+    private func putOlderIn() {
+        guard let page = heldPage, scrollPhase == .idle, let model else { return }
+        heldPage = nil
+        let held = model.entries.count
+        model.takeOlder(page)
+        if model.entries.count != held { keepPlace.pending = true }  // (before the next layout, which grows the list above)
+    }
+
+    /// The reader's finger (or its flick) is moving the list: nothing scrolls it for them then
+    /// (a word streaming in pulled it back to the end under the finger, so it never left it).
+    private var touching: Bool { Self.byHand(scrollPhase) }
+
+    /// A phase in which the reader moves the list (not the screen scrolling itself).
+    private static func byHand(_ phase: ScrollPhase) -> Bool {
+        phase == .interacting || phase == .decelerating || phase == .tracking
     }
 
     /// The list's height and where it's scrolled to, to make up for a page added above.

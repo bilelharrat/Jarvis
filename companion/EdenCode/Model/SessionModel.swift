@@ -157,17 +157,24 @@ final class SessionModel {
 
     /// The page older than the first entry held (the owner read back to the top).
     func loadOlder() async {
-        guard olderBefore > 0, !loadingOlder else { return }
+        if let page = await fetchOlder() { takeOlder(page) }
+    }
+
+    /// Asks the Mac for the page older than the first entry held, without putting it in yet
+    /// (the screen puts it in once the list is still: takeOlder). nil when there's none, or
+    /// it didn't come (reaching the top again asks again).
+    func fetchOlder() async -> PhoneView? {
+        guard olderBefore > 0, !loadingOlder else { return nil }
         loadingOlder = true
         defer { loadingOlder = false }
-        do {
-            let page = try await backend.session(id: id, after: cursor.next, seen: cursor.seen, v: cursor.v, wait: 0,
-                                                 tail: Self.page, before: olderBefore)
-            prepend(page.entries)
-            olderBefore = page.before ?? 0
-        } catch {
-            // (It stays; reaching the top again asks again.)
-        }
+        return try? await backend.session(id: id, after: cursor.next, seen: cursor.seen, v: cursor.v, wait: 0,
+                                          tail: Self.page, before: olderBefore)
+    }
+
+    /// Puts an older page in, before the entries held.
+    func takeOlder(_ page: PhoneView) {
+        prepend(page.entries)
+        olderBefore = page.before ?? 0
     }
 
     private func run() async {
