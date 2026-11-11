@@ -629,18 +629,150 @@ struct TranscriptRow: View {
 }
 
 /// The reply streaming in now. It reads the streamed words itself, so each new word draws
-/// only this bubble again, not the screen.
+/// only this bubble again, not the screen; and it reads their Markdown a paragraph at a time
+/// (LiveMarkdown), so only the paragraph being written is read and laid out again.
 struct LiveReply: View {
     let model: SessionModel
     let inner: CGFloat
+    /// The space above it (the iPhone's chat: none under a work line, which keeps its own).
+    var top: CGFloat = 0
+    @State private var markdown = LiveMarkdown()
 
     var body: some View {
         let _ = BodyCount.tick("LiveReply")
         if !model.live.isEmpty {
-            ReplyBubble(text: model.live, typing: true)
+            LiveBubble(blocks: markdown.blocks(for: model.live))
                 .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
+                .padding(.top, top)
                 .id("live")
         }
+    }
+}
+
+/// The streaming reply's bubble: ReplyBubble's look, its paragraphs each a Text of their own
+/// (those done are compared and left alone), the gap between them exactly the blank line a
+/// single Text puts there, so the reply doesn't move when its finished entry takes its place.
+struct LiveBubble: View {
+    let blocks: [LiveMarkdown.Block]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: LiveMarkdown.paragraphGap(fontSize: UIFontMetrics.default.scaledValue(for: 16))) {
+                ForEach(blocks) { block in
+                    LiveParagraph(block: block).equatable()
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<3) { _ in Circle().fill(EdenTheme.muted).frame(width: 5, height: 5) }
+            }
+            .accessibilityLabel("Writing")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), pathShadow: true)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One paragraph of the streaming reply. Equatable on its words: a paragraph that's done is
+/// the same from one update to the next, and isn't drawn or laid out again.
+struct LiveParagraph: View, Equatable {
+    let block: LiveMarkdown.Block
+
+    static func == (a: Self, b: Self) -> Bool { a.block.id == b.block.id && a.block.source == b.block.source }
+
+    var body: some View {
+        Text(block.text)
+            .font(.eden(size: 16))
+            .lineSpacing(5)
+            .foregroundStyle(EdenTheme.ink)
+    }
+}
+
+/// The streaming reply's Markdown, a paragraph at a time. A Mac sends the whole reply so far
+/// with every answer: build 11 read all of it again each time, and laid out one Text of all
+/// of it (9–11 ms an answer on a long reply). Here the paragraphs that are done (a blank line
+/// after them, outside a ``` block) are read once and kept, and only the last one, still being
+/// written, is read again.
+@MainActor
+final class LiveMarkdown {
+    struct Block: Identifiable, Equatable {
+        /// Its place in the reply (the paragraphs before it don't change while it streams).
+        var id: Int
+        var source: Substring
+        var text: AttributedString
+        static func == (a: Block, b: Block) -> Bool { a.id == b.id && a.source == b.source }
+    }
+
+    /// Paragraphs read, by their words (let go once there are many).
+    private var read: [String: AttributedString] = [:]
+    /// Paragraphs read so far (the tests count them).
+    private(set) var reads = 0
+
+    func blocks(for text: String) -> [Block] {
+        let parts = Self.paragraphs(text)
+        var out: [Block] = []
+        out.reserveCapacity(parts.count)
+        for (index, part) in parts.enumerated() {
+            let last = index == parts.count - 1
+            if !last, let known = read[String(part)] {
+                out.append(Block(id: index, source: part, text: known))
+                continue
+            }
+            let made = Self.markdown(part)
+            reads += 1
+            if !last {
+                if read.count > 400 { read.removeAll(keepingCapacity: true) }
+                read[String(part)] = made
+            }
+            out.append(Block(id: index, source: part, text: made))
+        }
+        return out
+    }
+
+    /// The text cut at each blank line ("\n\n") that isn't inside a ``` block: the paragraphs,
+    /// in order, without the "\n\n" between them (a third newline stays with the next one, as
+    /// the blank lines a single Text would draw).
+    nonisolated static func paragraphs(_ text: String) -> [Substring] {
+        var out: [Substring] = []
+        var start = text.startIndex
+        var fenced = false
+        var i = text.startIndex
+        let utf8 = text.utf8
+        var previous: UInt8 = 0
+        var ticks = 0
+        while i < text.endIndex {
+            let byte = utf8[i]
+            if byte == UInt8(ascii: "`") {
+                ticks += 1
+                if ticks == 3 { fenced.toggle(); ticks = 0 }
+            } else {
+                ticks = 0
+            }
+            if byte == UInt8(ascii: "\n"), previous == UInt8(ascii: "\n"), !fenced {
+                let cut = utf8.index(before: i)  // the first of the two newlines
+                out.append(text[start..<cut])
+                start = utf8.index(after: i)
+                previous = 0
+                i = start
+                continue
+            }
+            previous = byte
+            i = utf8.index(after: i)
+        }
+        out.append(text[start..<text.endIndex])
+        return out
+    }
+
+    /// The gap between two paragraphs that a single Text draws for the blank line between
+    /// them, at this size: the blank line's height and the line spacing on both its sides.
+    static func paragraphGap(fontSize: CGFloat) -> CGFloat {
+        UIFont.systemFont(ofSize: fontSize).lineHeight + 2 * 5
+    }
+
+    nonisolated static func markdown(_ source: Substring) -> AttributedString {
+        (try? AttributedString(markdown: String(source), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(String(source))
     }
 }
 

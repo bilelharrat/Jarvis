@@ -19,8 +19,16 @@ final class SessionModel {
         var v = ""
     }
     @ObservationIgnored private(set) var cursor = Cursor()
-    /// The words of the reply streaming in now (the live bubble).
+    /// The words of the reply streaming in now (the live bubble), as it's drawn: at most once
+    /// every liveEvery, however fast the Mac's answers come (a Mac on the same Wi-Fi answers
+    /// for every few words; each answer redrew the bubble, 2026-11-11).
     private(set) var live = ""
+    /// The newest streamed words, not drawn yet (live has them once liveEvery is up).
+    @ObservationIgnored private var liveComing = ""
+    @ObservationIgnored private var liveDrawn: ContinuousClock.Instant?
+    @ObservationIgnored private var liveDue: Task<Void, Never>?
+    /// The streamed words are drawn at most this often (about 20 times a second).
+    static var liveEvery: Duration = .milliseconds(50)
     /// Every entry so far, in order (new ones appended, changed ones replaced).
     private(set) var entries: [PhoneEntry] = []
     /// The entries as rows (Row), worked out once when the entries change, not on every
@@ -80,7 +88,7 @@ final class SessionModel {
         }
         let wasWorking = working
         cursor = Cursor(next: next.next, seen: next.seen, v: next.v)
-        if next.live != live { live = next.live }
+        takeLive(next.live)
         var kept = next
         kept.entries = []
         kept.changed = []
@@ -123,6 +131,42 @@ final class SessionModel {
     private func showRows() {
         let shown = Self.visibleRows(rows, working: working)
         if shown != shownRows { shownRows = shown }
+    }
+
+    // MARK: - The streamed words, drawn at most every liveEvery
+
+    /// The newest streamed words: drawn now if they haven't been for liveEvery, else once it's
+    /// up (the newest then). Words gone (the reply's entry came) go at once, so the reply is
+    /// never on screen twice.
+    private func takeLive(_ words: String) {
+        guard words != liveComing || words != live else { return }
+        liveComing = words
+        if words.isEmpty {
+            showLive()
+            return
+        }
+        if let drawn = liveDrawn {
+            let since = ContinuousClock.now - drawn
+            if since < Self.liveEvery {
+                guard liveDue == nil else { return }  // (the one waiting draws the newest)
+                let wait = Self.liveEvery - since
+                liveDue = Task { [weak self] in
+                    try? await Task.sleep(for: wait)
+                    guard !Task.isCancelled else { return }
+                    self?.showLive()
+                }
+                return
+            }
+        }
+        showLive()
+    }
+
+    /// Draws the newest streamed words now.
+    func showLive() {
+        liveDue?.cancel()
+        liveDue = nil
+        liveDrawn = .now
+        if live != liveComing { live = liveComing }
     }
 
     /// The screens watching it now. The store keeps the model, so two screens can share it for
