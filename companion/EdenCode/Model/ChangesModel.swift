@@ -197,6 +197,10 @@ final class ChangesModel {
         if self.store !== store { self.store = store }
     }
 
+    /// Another Mac than the store's, for the tests (an older one).
+    @ObservationIgnored var backendForTests: (any CodeBackend)?
+    private var backend: (any CodeBackend)? { backendForTests ?? store?.backend }
+
     private var scope: String {
         LineComments.scope(mac: store?.current?.baseURL.absoluteString ?? "", session: id)
     }
@@ -214,7 +218,7 @@ final class ChangesModel {
     var unkept: [String] { changes?.unkeptHunks ?? [] }
 
     func load() async {
-        guard let backend = store?.backend else { return }
+        guard let backend = backend else { return }
         do {
             let asked = view
             async let found = backend.changes(id: id, view: asked)
@@ -243,7 +247,7 @@ final class ChangesModel {
 
     /// The files fetched alone, again (a Keep or an Undo changed them).
     private func refreshWhole() async {
-        guard let backend = store?.backend else { return }
+        guard let backend = backend else { return }
         for path in whole.keys {
             if let found = try? await backend.changedFile(id: id, view: view, path: path) { whole[path] = found }
         }
@@ -252,7 +256,7 @@ final class ChangesModel {
     /// Keep (or un-keep) and Undo, on one change or several; Discard is Undo on every change
     /// not kept.
     func act(_ hunks: [String], _ action: String) async {
-        guard let backend = store?.backend, !hunks.isEmpty, !busy else { return }
+        guard let backend = backend, !hunks.isEmpty, !busy else { return }
         busy = true
         defer { busy = false }
         do {
@@ -277,7 +281,7 @@ final class ChangesModel {
     /// pane sends them.
     func comment(path: String, line: PhoneChanges.Line, text: String) async {
         let text = text.trimmed
-        guard let backend = store?.backend, !text.isEmpty else { return }
+        guard let backend = backend, !text.isEmpty else { return }
         let sent = SentComment(path: path, line: line.number, removed: line.kind == .removed, excerpt: line.text.trimmed, text: text)
         let scope = scope
         LineComments.shared.add(sent, to: scope)
@@ -294,7 +298,7 @@ final class ChangesModel {
 
     /// The lines of a file the view listed without them.
     func fetchWhole(_ file: PhoneChanges.File) async {
-        guard file.omitted, whole[file.path] == nil, let backend = store?.backend else { return }
+        guard file.omitted, whole[file.path] == nil, let backend = backend else { return }
         do {
             if let found = try await backend.changedFile(id: id, view: view, path: file.path) { whole[file.path] = found }
         } catch JarvisError.unsupported {
@@ -308,7 +312,7 @@ final class ChangesModel {
     /// sends them).
     func open(path: String, start: Int, count: Int) async {
         let key = "\(path):\(start)"
-        guard let backend = store?.backend, !opening.contains(key) else { return }
+        guard let backend = backend, !opening.contains(key) else { return }
         opening.insert(key)
         defer { opening.remove(key) }
         do {
@@ -318,6 +322,8 @@ final class ChangesModel {
             } else {
                 said = "Your Mac didn’t send those lines."
             }
+        } catch JarvisError.rejected(let why) where why.contains("not something the phone can do") {
+            said = "Eden Code on your Mac can’t show these lines yet: update it there."
         } catch {
             problem = EdenCodeProblem.describe(error)
         }
@@ -328,7 +334,7 @@ final class ChangesModel {
 
     /// A commit message written for the session's changes (nothing is staged or committed).
     func writeMessage() async -> String? {
-        guard let backend = store?.backend else { return nil }
+        guard let backend = backend else { return nil }
         do {
             let answer = try await backend.commitMessage(id: id)
             if answer.message.isEmpty { said = answer.said.isEmpty ? "Couldn’t write a message." : answer.said }
@@ -343,7 +349,7 @@ final class ChangesModel {
 
     /// Commits the session's changes; true once it's committed (or waiting on its card).
     func commit(message: String) async -> Bool {
-        guard let backend = store?.backend, !message.trimmed.isEmpty, !busy else { return false }
+        guard let backend = backend, !message.trimmed.isEmpty, !busy else { return false }
         busy = true
         defer { busy = false }
         do {
@@ -364,7 +370,7 @@ final class ChangesModel {
 
     /// Create PR: drafted on the Mac and opened as a draft pull request.
     func createPullRequest() async {
-        guard let backend = store?.backend, !busy else { return }
+        guard let backend = backend, !busy else { return }
         busy = true
         said = "Writing the pull request…"
         defer { busy = false }

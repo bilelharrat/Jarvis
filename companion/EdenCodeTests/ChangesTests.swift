@@ -292,5 +292,49 @@ final class ChangesTests: XCTestCase {
         }
         let lines = try await older.unchangedLines(id: 5, path: "a.js", start: 45, end: 60)
         XCTAssertNil(lines, "an older Mac's action answers without the lines")
+        // On the screen: Commit and a fold say to update the Mac, in words.
+        final class OldestMac: CodeBackend, @unchecked Sendable {
+            let base = OlderMac()
+            func home() async throws -> PhoneHome { try await base.home() }
+            func options() async throws -> PhoneOptions { try await base.options() }
+            func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView { PhoneView(id: id) }
+            func send(id: Int, text: String) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func steer(id: Int, text: String) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func stop(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func setMode(id: Int, mode: String) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func setModel(id: Int, ref: String) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func land(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func discard(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func unpin() async throws -> PhoneOK { PhoneOK(ok: true) }
+            func changes(id: Int, view: String) async throws -> PhoneChanges { DemoBackend.shared.changesNow }
+            func hunk(id: Int, hunks: [String], action: String, view: String) async throws -> PhoneHunkResult { throw JarvisError.unsupported }
+            func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func receipts(id: Int) async throws -> PhoneReceipts { PhoneReceipts(receipts: []) }
+            func todos() async throws -> PhoneTodos { PhoneTodos(cards: []) }
+            func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true) }
+            func usage() async throws -> PhoneUsage { PhoneUsage() }
+            func openPullRequest(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+            // (what a Mac before 2026-11-11 answers an action it doesn't have)
+            func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
+                throw JarvisError.rejected("not something the phone can do")
+            }
+            func termOpen(id: Int) async throws -> PhoneTermOpened { PhoneTermOpened(term: "", next: 0) }
+            func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk { PhoneTermChunk(data: "", next: 0, dropped: false, exited: false) }
+            func termWrite(term: String, data: String) async throws {}
+            func termResize(term: String, cols: Int, rows: Int) async throws {}
+            func termClose(term: String) async throws {}
+        }
+        let model = ChangesModel(id: 5)
+        model.backendForTests = OldestMac()
+        await model.load()
+        let committed = await model.commit(message: "Fix it")
+        XCTAssertFalse(committed)
+        XCTAssertEqual(model.said, ChangesModel.updateTheMac)
+        await model.open(path: "web/chat/share.js", start: 45, count: 16)
+        XCTAssertEqual(model.said, "Eden Code on your Mac can’t show these lines yet: update it there.")
+        XCTAssertNil(model.problem, "not an error: an older Mac")
     }
 }
