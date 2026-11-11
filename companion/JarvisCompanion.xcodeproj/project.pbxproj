@@ -447,6 +447,7 @@
 		E6A314FAE749105D9C6ADDBE /* calendar.json in Resources */ = {isa = PBXBuildFile; fileRef = ECEF4F65734E2BCC044FF2EE /* calendar.json */; };
 		E6ACFF3D170B3A648F0DB746 /* ObsidianDial.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B1DC1A89328732AE68D9638 /* ObsidianDial.swift */; };
 		E965CF2E3E834945263D46DA /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6465A8EA614143D01D94BA /* JSONValue.swift */; };
+		EA52C02D81163791EF94F7E0 /* IPadChangesUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05867EFABC6B98DA23BBAF7C /* IPadChangesUITests.swift */; };
 		EA82839E58C18FD303C4F0C6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1031BE1284FEA6FEDCEF8146 /* PrivacyInfo.xcprivacy */; };
 		EAFD4779E1BEF8B870B0AB5A /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BEC219A294B328D2A13577 /* Look.swift */; };
 		EB19ED7CBDB893F6A3965F8A /* PendingRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27BB1E1883C96F5B4EE2ED75 /* PendingRequest.swift */; };
@@ -607,6 +608,7 @@
 		03AE0A689598063DB99D70E8 /* live_register.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = live_register.json; sourceTree = "<group>"; };
 		04522EC9FEFA3E3622EF3C50 /* digest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = digest.json; sourceTree = "<group>"; };
 		051615A18E0476D09B75C577 /* JarvisWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = JarvisWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		05867EFABC6B98DA23BBAF7C /* IPadChangesUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadChangesUITests.swift; sourceTree = "<group>"; };
 		05C69252B5A2CBAB50D02793 /* WatchLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLink.swift; sourceTree = "<group>"; };
 		06CA106AA6DAAC90628128C0 /* IntentRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntentRunner.swift; sourceTree = "<group>"; };
 		08F72C4FF6E3CC3CB85C9E85 /* IPadHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadHome.swift; sourceTree = "<group>"; };
@@ -1315,6 +1317,7 @@
 				F1F887B539934A00C71C4106 /* EdenUITestCase.swift */,
 				451A3FB973D41A920B53E99D /* FollowUpUITests.swift */,
 				B9B01A56013186916E8D9611 /* HuntTests.swift */,
+				05867EFABC6B98DA23BBAF7C /* IPadChangesUITests.swift */,
 				F8649A9B96D5232C5C9DAB1E /* OpeningUITests.swift */,
 				7FBD86278B3267002A906222 /* SearchUITests.swift */,
 				B8F7F0804EF8C33154DF30D1 /* SwipeUITests.swift */,
@@ -2131,6 +2134,7 @@
 				39F34F14A9DA86E2BA6D4F61 /* EdenUITestCase.swift in Sources */,
 				456D6320B4C401FE2140FF33 /* FollowUpUITests.swift in Sources */,
 				0B6F76EE8B90CE58FA78C82F /* HuntTests.swift in Sources */,
+				EA52C02D81163791EF94F7E0 /* IPadChangesUITests.swift in Sources */,
 				673B4452A51C5A7392CC43B9 /* OpeningUITests.swift in Sources */,
 				0D4746AB730FC68DF0C940D8 /* SearchUITests.swift in Sources */,
 				8720AD5CEBB5CE7D34BE079F /* SwipeUITests.swift in Sources */,
