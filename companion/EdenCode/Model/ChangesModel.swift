@@ -186,6 +186,8 @@ final class ChangesModel {
     private(set) var opened: [String: [Int: [String]]] = [:]
     /// The folds being fetched now ("path:start").
     private(set) var opening: Set<String> = []
+    /// The view the files fetched alone and the folds opened belong to.
+    @ObservationIgnored private var loadedView = ""
 
     init(id: Int) {
         self.id = id
@@ -218,10 +220,11 @@ final class ChangesModel {
             async let found = backend.changes(id: id, view: asked)
             async let receipts = try? backend.receipts(id: id)
             let changes = try await found
-            if changes.view != self.changes?.view || asked != view {
+            if asked != loadedView {
                 // Another view's files fetched alone and folds opened aren't this one's.
                 whole = [:]
                 opened = [:]
+                loadedView = asked
             }
             set(changes)
             receipt = await receipts?.receipts.last
