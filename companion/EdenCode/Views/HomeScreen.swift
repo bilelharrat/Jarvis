@@ -294,7 +294,7 @@ struct HomeRow: View, Equatable {
             .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        // (The list's own button style: the row lights up under the finger, as iOS's rows do.)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
