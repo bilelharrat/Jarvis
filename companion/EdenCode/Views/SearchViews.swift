@@ -95,7 +95,7 @@ struct SearchResultsView: View {
             SearchGroupHeader(title: group, first: index == 0 && results.note == nil)
             switch group {
             case "Sessions":
-                ForEach(results.sessions) { session in
+                ForEach(results.sessions, id: \.rowID) { session in
                     SearchSessionRow(session: session, local: results.local, current: session.id == store.openSession) {
                         store.open(session: session.id)
                     }

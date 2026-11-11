@@ -13,6 +13,9 @@ struct PhoneSearch: Equatable, Sendable, Decodable {
         var status: CodeStatus
         var snippet: String
 
+        /// Its row's identity in the drawer, apart from the same session's row in the list.
+        var rowID: String { "found-\(id)" }
+
         init(id: Int, title: String, project: String, status: CodeStatus = .unknown, snippet: String = "") {
             self.id = id
             self.title = title

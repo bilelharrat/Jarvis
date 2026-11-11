@@ -17,7 +17,10 @@ extension DemoBackend: CodeSearching {
         var found: [PhoneSearch.Session] = []
         var chats: [PhoneSearch.Chat] = []
         for session in sessions {
-            let said = view(session.id).entries.filter { ($0.role == .user || $0.role == .assistant) && $0.text.lowercased().contains(words) }
+            // (Only the sessions with words of their own: the demo shows the same sample
+            // conversation for the others.)
+            let own = Self.ownWords.contains(session.id)
+            let said = own ? view(session.id).entries.filter { ($0.role == .user || $0.role == .assistant) && $0.text.lowercased().contains(words) } : []
             for entry in said { chats.append(PhoneSearch.Chat(session: session.id, title: session.title, snippet: Self.snippet(entry.text, words), at: session.updatedAt)) }
             if session.title.lowercased().contains(words) || session.project.lowercased().contains(words) || !said.isEmpty {
                 found.append(summary(session, said.first.map { Self.snippet($0.text, words) } ?? ""))
@@ -38,6 +41,9 @@ extension DemoBackend: CodeSearching {
                            code: Array(code.prefix(limit)), symbols: Array(symbols.prefix(limit)))
     }
 
+    /// The demo sessions whose conversation is their own (DemoBackend.view).
+    static let ownWords: Set<Int> = [5, 6, 11]
+
     static let demoSymbols: [(name: String, kind: String, path: String, line: Int)] = [
         ("renew", "function", "src/checkout/session.ts", 2),
         ("Session", "interface", "src/checkout/session.ts", 1),
@@ -51,7 +57,9 @@ extension DemoBackend: CodeSearching {
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
         guard let hit = flat.lowercased().range(of: words) else { return String(flat.prefix(120)) }
         let at = flat.distance(from: flat.startIndex, to: hit.lowerBound)
-        let start = flat.index(flat.startIndex, offsetBy: max(0, at - 40))
+        var start = flat.index(flat.startIndex, offsetBy: max(0, at - 40))
+        // From a word's start (not "…ck. Reading").
+        while start > flat.startIndex, start < hit.lowerBound, flat[flat.index(before: start)] != " " { start = flat.index(after: start) }
         let end = flat.index(start, offsetBy: min(120, flat.distance(from: start, to: flat.endIndex)))
         return (start > flat.startIndex ? "…" : "") + flat[start..<end] + (end < flat.endIndex ? "…" : "")
     }

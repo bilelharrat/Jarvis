@@ -29,14 +29,17 @@ struct SessionDrawer: View {
                 }
                 .clipped()
                 .layoutPriority(-1)
-            shortcuts
-                .padding(.top, 6)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(EdenTheme.divider).frame(height: 1).padding(.horizontal, 18)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-            footer
-                .fixedSize(horizontal: false, vertical: true)
+            // While a search shows, its results take the room (the keyboard leaves little).
+            if !store.search.active {
+                shortcuts
+                    .padding(.top, 6)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(EdenTheme.divider).frame(height: 1).padding(.horizontal, 18)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                footer
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxHeight: .infinity)
         .background { pane }
@@ -76,16 +79,23 @@ struct SessionDrawer: View {
 
     private var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
-                if store.search.active {
+            // A stack of its own for each: rows of one kept in the same stack for the other's
+            // (a session in both) kept their VoiceOver words from before (iOS 27).
+            if store.search.active {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
                     SearchResultsView()
-                } else {
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 20)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
                     sessions
                 }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 20)
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 20)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
