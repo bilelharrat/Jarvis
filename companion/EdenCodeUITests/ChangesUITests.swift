@@ -67,9 +67,10 @@ final class ChangesUITests: EdenUITestCase {
         let line = app.buttons["Added 42: const url = img?.remoteUrl ?? img?.localFile;"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 5))
         line.tap()
-        let field = app.textFields["What should change here?"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("Don’t fall back to the local file. If the upload fails, show an error.")
+        // (the sheet's field has the keyboard as it opens: a multi-line field, a text view)
+        XCTAssertTrue(app.buttons["Send to session"].waitForExistence(timeout: 5))
+        pause(0.8)
+        app.typeText("Don’t fall back to the local file. If the upload fails, show an error.")
         app.buttons["Send to session"].tap()
         let bubble = element("Your comment: Don’t fall back to the local file.")
         XCTAssertTrue(bubble.waitForExistence(timeout: 5))
