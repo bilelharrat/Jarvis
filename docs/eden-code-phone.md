@@ -235,6 +235,35 @@ Same API; the app already pairs, pins the certificate and has the relay. Build i
 5. **Later, with S11**: a Secure Enclave key registered at pairing, the Mac's challenge signed after Face ID,
    for Bypass and the Mac-only cards from the phone; until then the API keeps them on the Mac.
 
+## The Lock Screen (build 12, 2026-11-11: the iPhone redesign's 4 A and 7 B)
+
+A session's Live Activity asks, works and ends with its receipt (`EdenCodeWidgets/LiveActivityViews.swift`,
+`EdenCodeCommon/LiveCard.swift`); the Mac keeps it current (`companion_live.py`).
+
+- **Content state** (`Activity/JarvisActivity.swift`, all optional beyond the old six): `startedAt` (epoch seconds
+  the turn began), `done`/`total` (to-dos), `model`, `cost` (the turn's so far), `ask` `{id, line, allow?, deny?,
+  macOnly?, faceID?}`, `receipt` `{outcome, tests?, files, seconds?, cost?}`, and the owner's own words: `words`
+  `{t, s, q, c}` in plain (the app's own updates only) or `sealed` (a push: ChaCha20-Poly1305, key = HKDF-SHA256 of
+  the hex SHA-256 of this phone's device token, salt `eden-code-lock-screen-v1`, info `seal`: `push.seal`,
+  `EdenCodeCommon/Sealed.swift`). A push's `relevance-score`: ask 100, working 50, receipt 1.
+- **Routes:** `GET /api/code/phone/live?ids=3,5` → `{states: {"code:3": {...state, words, ended}}}` (the app's own
+  updates while open); `POST /api/live/register {activity: "start", token}` (push-to-start, iOS 17.2+; the Mac starts
+  an activity for a session that asks while the owner is away, three at most); `POST /api/live/unregister
+  {activity: "code:3" | "start"}` (swiped away, or Live Activities off: the Mac notifies instead).
+- **Buttons:** Allow, Deny, Stop are `LiveActivityIntent`s run in the app (`EdenCodeCommon/LiveActivityIntents.swift`,
+  `EdenCode/Services/LockScreen.swift`). Allow: `authenticationPolicy = .requiresAuthentication`, then the app checks
+  the phone is unlocked (a WhenUnlocked Keychain item) or opens on the session instead; Allow shows only when the
+  command is in view (else "Answer" opens the app). Deny and Stop work locked.
+- **The fallback:** where no Live Activity shows it (Live Activities off, three already, a start Apple refused),
+  the ask is a notification in category `EDEN_CODE_CODE_APPROVAL` (Allow: unlocked first; Deny; Reply instead…: a
+  no with what to do, unlocked first) and a finished turn a Done notification with its receipt. Its words come
+  sealed (`eden_code.sealed`, `mutable-content`) and the notification extension (`EdenCodeNotify`) shows them. The
+  push's own key is `eden_code` (Eden Secretary's Mac uses `jarvis`); the app reads both. iPhone only: the iPad's
+  notifications are as before.
+- **Pushes need the owner's own APNs key** on the Mac (Bundle ID `com.askeden.jarvis.edencode`, the default since
+  2026-11-11). askeden.com's relay pushes to `com.askeden.jarvis` only: it can't reach this app until it sends to
+  Eden Code's bundle. Without the key, the Lock Screen is the app's own updates while it runs.
+
 ## Known limits
 
 - The page is served with the Mac's own certificate: Safari warns once (compare the fingerprint the pane
