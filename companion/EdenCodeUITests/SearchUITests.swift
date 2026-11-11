@@ -68,6 +68,7 @@ final class SearchUITests: XCTestCase {
         let app = launch()
         let field = app.textFields["Search sessions, chats and code"]
         XCTAssertTrue(field.waitForExistence(timeout: 20), "no search field")
+        field.tap()
         field.typeText("share")
         XCTAssertTrue(app.staticTexts["Chats"].waitForExistence(timeout: 10), "no Chats group")
         shot(app, "search-share-full-screen")

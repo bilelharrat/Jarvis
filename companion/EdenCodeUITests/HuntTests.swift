@@ -9,12 +9,11 @@ final class HuntTests: EdenUITestCase {
         XCTAssertTrue(element("Running tests").waitForExistence(timeout: 10))
         shot("hunt-01-session5")
 
-        // The list, by a swipe from the left edge (the drawer became the list, 2026-11-11), and
-        // the session again from its row.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
+        // The list, by ‹ (the drawer became the list, 2026-11-11; its edge swipe is
+        // HomeUITests'), and the session again from its row.
+        app.buttons["Sessions, 1 needs you"].tap()
         let list = app.buttons["Inbox, 2"]
-        XCTAssertTrue(list.waitForExistence(timeout: 5), "the edge swipe didn't go back to the list")
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "‹ didn't go back to the list")
         pause(1)
         shot("hunt-02-list")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fix share-sheet crash,")).firstMatch.tap()

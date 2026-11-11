@@ -108,9 +108,9 @@ final class HomeUITests: EdenUITestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 5), "no Start once there's a task")
         // The project chip's menu, the keyboard up (09-new-session-b-2).
         element("Project: askeden").tap()
-        let third = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "model router")).firstMatch
+        let third = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "model router")).firstMatch
         XCTAssertTrue(third.waitForExistence(timeout: 5), "the chip's menu doesn't list the projects used last")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "All projects")).firstMatch.exists)
+        XCTAssertTrue(element("All projects").exists, "no All projects…")
         XCTAssertTrue(element("Work in an isolated copy").exists)
         pause(0.6)
         shot("home-05-project-menu")
