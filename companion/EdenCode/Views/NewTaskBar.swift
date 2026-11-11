@@ -523,6 +523,15 @@ struct AllProjectsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
+    /// "main · 2 working" (what runs in blue, as 9 A draws it), "redesign · 25 min ago".
+    private func subtitle(_ item: PhoneHome.RecentProject) -> Text {
+        let branch = item.project.branch
+        let rest = item.working > 0 ? "\(item.working) working" : (item.usedAt != nil ? HomeTime.ago(item.usedAt) : "")
+        let joint = branch.isEmpty || rest.isEmpty ? "" : " · "
+        return Text("\(Text(branch + joint).foregroundStyle(EdenTheme.muted))\(Text(rest).foregroundStyle(item.working > 0 ? EdenTheme.accent : EdenTheme.muted))")
+            .font(.eden(size: 13))
+    }
+
     var body: some View {
         let all = store.home.projectsByUse(store.options.projects)
         let words = query.trimmed.lowercased()
@@ -538,8 +547,7 @@ struct AllProjectsSheet: View {
                             Image(systemName: "folder").foregroundStyle(EdenTheme.accent).frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.project.name).foregroundStyle(EdenTheme.ink)
-                                let sub = ProjectChip.subtitle(item)
-                                if !sub.isEmpty { Text(sub).font(.eden(size: 13)).foregroundStyle(EdenTheme.muted) }
+                                if !ProjectChip.subtitle(item).isEmpty { subtitle(item) }
                             }
                             Spacer(minLength: 8)
                             if item.project.name == store.newTask.project {
