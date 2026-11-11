@@ -9,7 +9,9 @@ import SwiftUI
 /// Code's things: attach pictures, Manual or Accept edits, the model, dictation, send, steer
 /// (into the running step) and stop; Talk reads the last reply aloud.
 struct EdenComposer: View {
-    @Binding var text: String
+    /// What's typed. Only the field reads its text; the bar reads `blank`, so a keystroke draws
+    /// the field alone (2026-11-10: the whole bar was drawn again for every key).
+    let draft: ComposerDraft
     var working: Bool
     var modeID: String
     var modeLabel: String
@@ -47,9 +49,10 @@ struct EdenComposer: View {
     private var modeShort: String {
         modes.first(where: { $0.id == modeID })?.short ?? CodeModes.short(modeID, name: modeLabel)
     }
-    private var empty: Bool { text.trimmed.isEmpty && attachments == 0 }
+    private var empty: Bool { draft.blank && attachments == 0 }
 
     var body: some View {
+        let _ = BodyCount.tick("EdenComposer")
         VStack(spacing: 0) {
             top
             if expanded { drawer.transition(.opacity.combined(with: .offset(y: -4))) }
@@ -98,17 +101,8 @@ struct EdenComposer: View {
     private var top: some View {
         HStack(alignment: .bottom, spacing: 8) {
             orb.padding(.bottom, 1)
-            TextField("", text: $text, prompt: placeholder, axis: .vertical)
-                .font(.eden(size: 16))
-                .foregroundStyle(ComposerInk.ink(dark))
-                .tint(ComposerInk.accent(dark))
-                .lineLimit(1...6)
-                .padding(.vertical, 5)
-                .frame(minHeight: 34)
-                .focused($focused)
-                .submitLabel(.send)
-                .accessibilityLabel("Message Eden Code")
-            if working && !text.trimmed.isEmpty {
+            ComposerField(draft: draft, focus: $focused, working: working, dark: dark)
+            if working && !draft.blank {
                 steer.padding(.bottom, 1)
             }
             round(label: dictating ? "Stop dictating" : "Dictate", pressed: dictating, action: onDictate) {
@@ -123,12 +117,6 @@ struct EdenComposer: View {
             }
             send.padding(.leading, 2).padding(.bottom, 1)
         }
-    }
-
-    private var placeholder: Text {
-        Text(working ? "Steer or reply…" : "Message Eden Code…")
-            .font(.eden(size: 14.5))
-            .foregroundStyle(ComposerInk.subtle(dark))
     }
 
     private var orb: some View {
@@ -300,6 +288,61 @@ struct EdenComposer: View {
                 .stroke(.black.opacity(dark ? 0.55 : 0.09), lineWidth: 0.5)
                 .padding(-0.25)
         }
+    }
+}
+
+/// What's typed in an input bar, kept out of the screen's state. A keystroke sets `text`, which
+/// only the field reads (ComposerField); the bar, the screen and the new-session starters read
+/// `blank`, which changes when the first letter comes and when the last one goes. Before
+/// (2026-11-10) every key drew the whole input bar again, and the new-session screen with it.
+@MainActor
+@Observable
+final class ComposerDraft {
+    var text: String {
+        didSet {
+            let blank = Self.isBlank(text)
+            if blank != self.blank { self.blank = blank }
+        }
+    }
+    /// Nothing but spaces and line breaks (what `trimmed.isEmpty` says, without copying the text).
+    private(set) var blank: Bool
+
+    init(_ text: String = "") {
+        self.text = text
+        blank = Self.isBlank(text)
+    }
+
+    nonisolated static func isBlank(_ text: String) -> Bool {
+        !text.contains { !$0.isWhitespace }
+    }
+}
+
+/// The input bar's text field, a view of its own: the only one that reads what's typed.
+private struct ComposerField: View {
+    let draft: ComposerDraft
+    var focus: FocusState<Bool>.Binding
+    var working: Bool
+    var dark: Bool
+
+    var body: some View {
+        let _ = BodyCount.tick("ComposerField")
+        @Bindable var draft = draft
+        TextField("", text: $draft.text, prompt: placeholder, axis: .vertical)
+            .font(.eden(size: 16))
+            .foregroundStyle(ComposerInk.ink(dark))
+            .tint(ComposerInk.accent(dark))
+            .lineLimit(1...6)
+            .padding(.vertical, 5)
+            .frame(minHeight: 34)
+            .focused(focus)
+            .submitLabel(.send)
+            .accessibilityLabel("Message Eden Code")
+    }
+
+    private var placeholder: Text {
+        Text(working ? "Steer or reply…" : "Message Eden Code…")
+            .font(.eden(size: 14.5))
+            .foregroundStyle(ComposerInk.subtle(dark))
     }
 }
 

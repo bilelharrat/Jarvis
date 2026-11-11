@@ -12,7 +12,8 @@ struct SessionScreen: View {
     let id: Int
     @Environment(EdenCodeStore.self) private var store
     @State private var model: SessionModel?
-    @State private var text = ""
+    /// What's typed in the input bar (only its field reads the text: a key doesn't draw this screen).
+    @State private var draft = ComposerDraft()
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
     @State private var confirmCopy: String?
@@ -31,6 +32,7 @@ struct SessionScreen: View {
     private let speaker = Speaker.shared
 
     var body: some View {
+        let _ = BodyCount.tick("SessionScreen")
         GeometryReader { geo in
             Group {
                 if let model {
@@ -69,7 +71,7 @@ struct SessionScreen: View {
             if model == nil, let kept = store.sessionModel(id) {
                 model = kept
                 #if DEBUG
-                if let typed = EdenDebug.typed { text = typed }
+                if let typed = EdenDebug.typed { draft.text = typed }
                 #endif
             }
             if !watching, let model { watching = true; model.start() }
@@ -79,7 +81,7 @@ struct SessionScreen: View {
             dictation.stop()
         }
         .onChange(of: dictation.heard) { _, heard in
-            if !heard.isEmpty { text = heard }
+            if !heard.isEmpty { draft.text = heard }
         }
         .onChange(of: model?.entries.last?.i) { _, _ in
             guard store.speakReplies, let last = model?.entries.last, last.role == .assistant else { return }
@@ -400,7 +402,7 @@ struct SessionScreen: View {
                 .gGlass(Capsule())
             }
             EdenComposer(
-                text: $text,
+                draft: draft,
                 working: model?.working ?? false,
                 modeID: view?.mode ?? "ask",
                 modeLabel: view?.modeLabel ?? "Manual",
@@ -428,10 +430,10 @@ struct SessionScreen: View {
     }
 
     private func submit(steer: Bool) {
-        let message = text
+        let message = draft.text
         let attached = pictures
         dictation.stop()
-        text = ""
+        draft.text = ""
         pictures = []
         if let card = replyCard {
             // "Reply instead": the card's no, with the owner's words for what to do instead.
@@ -440,14 +442,14 @@ struct SessionScreen: View {
                     answered.insert(card.id)
                     replyingTo = nil
                 } else {
-                    text = message
+                    draft.text = message
                 }
             }
             return
         }
         Task {
             let sent = await model?.send(message, steer: steer, pictures: attached) ?? false
-            if !sent { text = message; pictures = attached }
+            if !sent { draft.text = message; pictures = attached }
         }
     }
 
@@ -481,6 +483,7 @@ struct TranscriptRows: View, Equatable {
     let session: Int
 
     var body: some View {
+        let _ = BodyCount.tick("TranscriptRows")
         ForEach(rows) { row in
             TranscriptRow(row: row, inner: inner, filesChanged: filesChanged, session: session)
                 .id(row.id)
@@ -499,6 +502,7 @@ struct TranscriptRow: View {
     private let speaker = Speaker.shared
 
     var body: some View {
+        let _ = BodyCount.tick("TranscriptRow")
         switch row {
         case .user(let entry):
             UserBubble(text: entry.text)
@@ -542,6 +546,7 @@ struct LiveReply: View {
     let inner: CGFloat
 
     var body: some View {
+        let _ = BodyCount.tick("LiveReply")
         if !model.live.isEmpty {
             ReplyBubble(text: model.live, typing: true)
                 .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)

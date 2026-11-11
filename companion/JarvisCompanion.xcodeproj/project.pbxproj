@@ -122,6 +122,7 @@
 		415AAFC98DF3F81169176F7B /* WatchLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C69252B5A2CBAB50D02793 /* WatchLink.swift */; };
 		42179944678033B70C4401EA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A06774F347CB2BC376C7207 /* Theme.swift */; };
 		421B8B1C789195300C91A0A4 /* command.json in Resources */ = {isa = PBXBuildFile; fileRef = BCE98B99F4C6C4D3D2B26FD2 /* command.json */; };
+		426A4104BAA9AF852CA38497 /* BodyCount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 171053C180531E3FCF947B47 /* BodyCount.swift */; };
 		431C85F63FF9A17D50E65447 /* Outbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = A649152CDC719B11909C1BBC /* Outbox.swift */; };
 		442698450A7BC129A7E1E8B1 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB432C196A5ECDEF1686074 /* RootView.swift */; };
 		450BC7C891854A8812101F28 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D52F65E2F756B88700F2903 /* LibraryView.swift */; };
@@ -299,6 +300,7 @@
 		A241BB9D1288DDCA5E9D9FAD /* ApprovalCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551737142658F2F36993883B /* ApprovalCard.swift */; };
 		A3233E427BF2E2DC27D62752 /* VoiceModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 389B399BE33A260FD35FDA3E /* VoiceModeView.swift */; };
 		A46F8AA758FF2E62C33394FD /* error_pair_code.json in Resources */ = {isa = PBXBuildFile; fileRef = 927D0736899E5A00C16997A1 /* error_pair_code.json */; };
+		A49CF3013A46A810935E5A24 /* ComposerTypingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DF56E7CF3863B1FEEEDF0C2 /* ComposerTypingTests.swift */; };
 		A4ECAB4A21829DD9B56939B2 /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD0651840B4F3807B5B69420 /* SessionsView.swift */; };
 		A534AA4E6C4DEE72E4F408B9 /* JarvisWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B61DB5F4EEA7C43DC763ACFC /* JarvisWidgets.swift */; };
 		A573730FE73B8444D343C084 /* JarvisWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D2613A66FD42E49FF1FB68CF /* JarvisWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -327,6 +329,7 @@
 		B2CF3F7E622856DA7586DECE /* research.json in Resources */ = {isa = PBXBuildFile; fileRef = 12C6FB0FFF39601E6F5D715A /* research.json */; };
 		B30369CE3684F23E482DB634 /* error_no_memory.json in Resources */ = {isa = PBXBuildFile; fileRef = F046EDA1BF25F6A1EB1A0F1D /* error_no_memory.json */; };
 		B3EA66B76E6473152068FC42 /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB06E6EA4D7C4FD29609F1C /* PairingStore.swift */; };
+		B461A712BFEBE3B0E8F2B416 /* ComposerSpeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00455D6F7E2AE17C04239A4C /* ComposerSpeedTests.swift */; };
 		B639CB99D62187E7E7DB4398 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE6465A8EA614143D01D94BA /* JSONValue.swift */; };
 		B6642ACEF5C7EA82E6CFA27F /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB06E6EA4D7C4FD29609F1C /* PairingStore.swift */; };
 		B6E7D8B58749E4A42D001ACF /* PairingLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = E828C88E6726C861CCEDF1B1 /* PairingLink.swift */; };
@@ -473,6 +476,13 @@
 			remoteGlobalIDString = A735C6C3ED41DD4F62823E55;
 			remoteInfo = JarvisWatchWidgets;
 		};
+		11250DB6D5F441396809BF19 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 559C4A6A7D0336C9FB54512A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5059A625D298E18B896501E5;
+			remoteInfo = EdenCode;
+		};
 		1228B03F0D698B43A619D4D9 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 559C4A6A7D0336C9FB54512A /* Project object */;
@@ -566,6 +576,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		00455D6F7E2AE17C04239A4C /* ComposerSpeedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerSpeedTests.swift; sourceTree = "<group>"; };
 		018CC05399B5B59EEBF17DFD /* WatchSessionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSessionBridge.swift; sourceTree = "<group>"; };
 		021836FD1AFEFD2A87E303DE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		023AAF8B3E7DC07669920600 /* PhoneAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAPITests.swift; sourceTree = "<group>"; };
@@ -586,6 +597,7 @@
 		1450B2C90E8CEE9B64B16ABB /* link-seal-vector.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "link-seal-vector.json"; sourceTree = "<group>"; };
 		1604EFB55632F5BE9C9510EC /* PhoneSensorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSensorTests.swift; sourceTree = "<group>"; };
 		163B94886C70B9BD790D2409 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		171053C180531E3FCF947B47 /* BodyCount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyCount.swift; sourceTree = "<group>"; };
 		17F606C72014D5748E2104F5 /* ProjectsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectsView.swift; sourceTree = "<group>"; };
 		18FC70ADE97F9018BC0753BE /* SnapshotProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotProvider.swift; sourceTree = "<group>"; };
 		19818EDAABBB11A114162F70 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -650,6 +662,7 @@
 		46EBCE3FF75B2711CBEC749C /* code_send.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = code_send.json; sourceTree = "<group>"; };
 		490EA20BE0E11C97DDA7B04B /* BrainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrainTests.swift; sourceTree = "<group>"; };
 		4DB0E7A6FB559F093710D2E4 /* SensorModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorModels.swift; sourceTree = "<group>"; };
+		4DF56E7CF3863B1FEEEDF0C2 /* ComposerTypingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerTypingTests.swift; sourceTree = "<group>"; };
 		4E275D34571EE64B33BE24BE /* JarvisActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JarvisActivity.swift; sourceTree = "<group>"; };
 		4F414526E91AF97BFBE51240 /* SyncItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncItems.swift; sourceTree = "<group>"; };
 		4F50CD97E8140411D93F16EE /* EdenCodeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EdenCodeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -785,6 +798,7 @@
 		BDBBAC77255D80E6992DBAE6 /* ScanPairingSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPairingSheet.swift; sourceTree = "<group>"; };
 		BEB9E5E6712964B7972DDEB5 /* Transcript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transcript.swift; sourceTree = "<group>"; };
 		C068EDEBD4E7517A6974A136 /* OutboxSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutboxSheet.swift; sourceTree = "<group>"; };
+		C0BE2062009104E29F07AB0E /* EdenCodeUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EdenCodeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C1D91A1774183DD344AE3601 /* markets.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = markets.json; sourceTree = "<group>"; };
 		C1EC76E338A3928F50E9543A /* memory_forget.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = memory_forget.json; sourceTree = "<group>"; };
 		C5F969732ECA1890864DAB39 /* approve_gone.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = approve_gone.json; sourceTree = "<group>"; };
@@ -961,6 +975,7 @@
 				EFC74A7EE929CBEF2FC96424 /* EdenCode */,
 				F630D893CFA121E85B32789C /* EdenCodeCommon */,
 				FD9ED8BD8AA75B75219E508C /* EdenCodeTests */,
+				CC97112911C02545D35E6E1B /* EdenCodeUITests */,
 				B1513AFEE3A9A3372A469E0E /* EdenCodeWidgets */,
 				6516F2CE6A86CC3F1B589C9A /* iOS */,
 				FC013BA5B2FFA73897A36F23 /* Share */,
@@ -1174,6 +1189,7 @@
 			children = (
 				7CA6985308FCF799905440B2 /* EdenCode.app */,
 				4F50CD97E8140411D93F16EE /* EdenCodeTests.xctest */,
+				C0BE2062009104E29F07AB0E /* EdenCodeUITests.xctest */,
 				A9F568395D1350B5F9A18825 /* EdenCodeWidgets.appex */,
 				F370B0F3655380238F7533AC /* JarvisCompanion.app */,
 				C66F961E366B4F19E99AED7C /* JarvisCompanionTests.xctest */,
@@ -1241,6 +1257,14 @@
 				FAC74BF02082BE9C300BE504 /* WatchHomeView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		CC97112911C02545D35E6E1B /* EdenCodeUITests */ = {
+			isa = PBXGroup;
+			children = (
+				4DF56E7CF3863B1FEEEDF0C2 /* ComposerTypingTests.swift */,
+			);
+			path = EdenCodeUITests;
 			sourceTree = "<group>";
 		};
 		CDEF75A5B3D530027EDE5CC7 /* Services */ = {
@@ -1361,6 +1385,7 @@
 		F8B1004130A1B7A867522A3E /* Model */ = {
 			isa = PBXGroup;
 			children = (
+				171053C180531E3FCF947B47 /* BodyCount.swift */,
 				9C3468709F2BDA19E3FDC1B0 /* DemoBackend.swift */,
 				A479A62FACC4FD3505B33343 /* EdenCodeStore.swift */,
 				C8B23454AB3A4D2C2AFC12B9 /* Fixtures.swift */,
@@ -1388,6 +1413,7 @@
 		FD9ED8BD8AA75B75219E508C /* EdenCodeTests */ = {
 			isa = PBXGroup;
 			children = (
+				00455D6F7E2AE17C04239A4C /* ComposerSpeedTests.swift */,
 				F0F096B6F77D45A6FC12E31E /* PairPayloadTests.swift */,
 				023AAF8B3E7DC07669920600 /* PhoneAPITests.swift */,
 				3F36CE4DA900BCA398D478BB /* PhoneMenuTests.swift */,
@@ -1455,6 +1481,24 @@
 			productName = JarvisCompanion;
 			productReference = F370B0F3655380238F7533AC /* JarvisCompanion.app */;
 			productType = "com.apple.product-type.application";
+		};
+		1FBC5BB58B28BAB2664F7335 /* EdenCodeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C992C7D20A3E265DE601A225 /* Build configuration list for PBXNativeTarget "EdenCodeUITests" */;
+			buildPhases = (
+				88C1F06ED0F746EFE6AEB65C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6669587DFF35F9C31654BB66 /* PBXTargetDependency */,
+			);
+			name = EdenCodeUITests;
+			packageProductDependencies = (
+			);
+			productName = EdenCodeUITests;
+			productReference = C0BE2062009104E29F07AB0E /* EdenCodeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 		4DA8399862190A730096F8AB /* JarvisCompanionWatch */ = {
 			isa = PBXNativeTarget;
@@ -1608,6 +1652,11 @@
 						DevelopmentTeam = 8CV4X23Y2T;
 						ProvisioningStyle = Automatic;
 					};
+					1FBC5BB58B28BAB2664F7335 = {
+						DevelopmentTeam = 8CV4X23Y2T;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 5059A625D298E18B896501E5;
+					};
 					4DA8399862190A730096F8AB = {
 						DevelopmentTeam = 8CV4X23Y2T;
 						ProvisioningStyle = Automatic;
@@ -1663,6 +1712,7 @@
 				5059A625D298E18B896501E5 /* EdenCode */,
 				024F957ECB546A99BD46813C /* EdenCodeWidgets */,
 				05DB4B7D3BCF97C57CE55B22 /* EdenCodeTests */,
+				1FBC5BB58B28BAB2664F7335 /* EdenCodeUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -2001,6 +2051,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		88C1F06ED0F746EFE6AEB65C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A49CF3013A46A810935E5A24 /* ComposerTypingTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A1E04425D8581355CB641A15 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -2159,6 +2217,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B461A712BFEBE3B0E8F2B416 /* ComposerSpeedTests.swift in Sources */,
 				99F73C9B69D828D7AF25C654 /* PairPayloadTests.swift in Sources */,
 				E465EE6F6529AE1A043531B4 /* PhoneAPITests.swift in Sources */,
 				D8EC76ADE8655BC1F151256E /* PhoneMenuTests.swift in Sources */,
@@ -2174,6 +2233,7 @@
 				4DA922A7CA0D8116A8BDCCAA /* ApprovalResponse.swift in Sources */,
 				E27181DE4145B9C38C8FD5C1 /* ApprovalSheet.swift in Sources */,
 				8B0F92CB3DB317C5787A11CA /* Around.swift in Sources */,
+				426A4104BAA9AF852CA38497 /* BodyCount.swift in Sources */,
 				6F4F6E9672C78151BC48E059 /* ChangesScreen.swift in Sources */,
 				FADB3CF2F43B21BBC36E9C49 /* CodeAPI.swift in Sources */,
 				DBFFA497E6736829AE34736E /* CompanionModels.swift in Sources */,
@@ -2252,6 +2312,11 @@
 			target = 4DA8399862190A730096F8AB /* JarvisCompanionWatch */;
 			targetProxy = 469354903DE302F12A9E2049 /* PBXContainerItemProxy */;
 		};
+		6669587DFF35F9C31654BB66 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5059A625D298E18B896501E5 /* EdenCode */;
+			targetProxy = 11250DB6D5F441396809BF19 /* PBXContainerItemProxy */;
+		};
 		AAD8C9CA493C1B3A76B66F09 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 024F957ECB546A99BD46813C /* EdenCodeWidgets */;
@@ -2299,6 +2364,24 @@
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
+		};
+		12983A6799026F103E0D7D35 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.askeden.jarvis.edencode.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = EdenCode;
+			};
+			name = Release;
 		};
 		222F918ED9C09A1AF57A281F /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -2562,6 +2645,24 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
+		};
+		A552A4E556242EFEC85268CD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.askeden.jarvis.edencode.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = EdenCode;
+			};
+			name = Debug;
 		};
 		BBDD837B17B91ED8CFA5ACCD /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -2876,6 +2977,15 @@
 			buildConfigurations = (
 				D0E692B8C2FDB9EE647A8790 /* Debug */,
 				EB065CE8831AFBFE8CDE22D1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C992C7D20A3E265DE601A225 /* Build configuration list for PBXNativeTarget "EdenCodeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A552A4E556242EFEC85268CD /* Debug */,
+				12983A6799026F103E0D7D35 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

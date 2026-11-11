@@ -411,6 +411,22 @@ targets:
       TEST_HOST: $(BUILT_PRODUCTS_DIR)/EdenCode.app/EdenCode
       BUNDLE_LOADER: $(TEST_HOST)
 
+  # Drives Eden Code the way a hand does, on the demo's sample data (DemoBackend through
+  # -EDENCODEFixtures YES): no Mac, nothing on the network. Screenshots go to the folder in
+  # TEST_RUNNER_EDEN_SHOTS when it's set, and are attached to the results either way.
+  EdenCodeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: EdenCodeUITests
+    dependencies:
+      - target: EdenCode
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.uitests
+      IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+      GENERATE_INFOPLIST_FILE: true
+      TEST_TARGET_NAME: EdenCode
+
 schemes:
   JarvisCompanion:
     build:
@@ -437,9 +453,11 @@ schemes:
       targets:
         EdenCode: all
         EdenCodeTests: [test]
+        EdenCodeUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - EdenCodeTests
+        - EdenCodeUITests

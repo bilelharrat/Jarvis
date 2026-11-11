@@ -12,6 +12,7 @@ struct SessionDrawer: View {
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
+        let _ = BodyCount.tick("SessionDrawer")
         // The list scrolls in its own region, clipped, fading out just above the Inbox, the
         // Queue and the Mac, which stay pinned below it (on TestFlight 2 the last sessions
         // drew over them).
@@ -257,6 +258,7 @@ struct DrawerRow: View {
     }
 
     var body: some View {
+        let _ = BodyCount.tick("DrawerRow")
         Button(action: action) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {

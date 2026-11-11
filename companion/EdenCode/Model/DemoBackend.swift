@@ -22,6 +22,9 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     private var answered: Set<String> = []
     /// What the owner typed into each demo session, with the demo's reply.
     private var sent: [Int: [PhoneEntry]] = [:]
+    /// When this demo started: the sample sessions' times count back from it, so the home view
+    /// stays the same from one poll to the next, as a Mac's does while nothing happens.
+    private var started = Date()
 
     /// Back to the sample state (each "Try a demo" starts fresh).
     func reset() {
@@ -29,6 +32,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             kept = ["h3"]
             answered = []
             sent = [:]
+            started = Date()
         }
     }
 
@@ -37,7 +41,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     /// The G mockups' sessions (GDrawer.dc.html): one waits on the owner, two work, the rest
     /// are done today, yesterday and earlier.
     var homeNow: PhoneHome {
-        let now = Date()
+        let now = lock.withLock { started }
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? ago(1440)
         let done = lock.withLock { answered }

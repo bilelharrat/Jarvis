@@ -1,0 +1,205 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import EdenCode
+
+/// What a keystroke costs (2026-11-10, the owner: the input lags, it must be buttery smooth).
+/// The real screens, in a window of their own on the demo's sample data, typed into through the
+/// text view's own keyboard input (insertText, as the keyboard does), with every body counted
+/// (BodyCount): typing redraws the input bar's field, never the session screen, its header or
+/// its transcript. Each test prints one "EDENSPEED" line with the counts and what each key
+/// took to land on screen (insertText and the layout it starts): the main thread's own CPU
+/// time (steady when the Mac is busy) and the clock's.
+@MainActor
+final class ComposerSpeedTests: XCTestCase {
+    /// 40 characters, as the owner types them.
+    static let forty = "Fix the share sheet crash on iPad please"
+
+    private var window: UIWindow?
+
+    override func tearDown() async throws {
+        BodyCount.on = false
+        window?.resignKey()
+        window?.isHidden = true
+        window = nil
+        try await super.tearDown()
+    }
+
+    // MARK: - The session screen
+
+    func testTypingInALongSessionRedrawsOnlyTheInputBar() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.open(session: 99)  // the demo's long session: 640 entries (DEBUG only)
+        let field = try await show(SessionScreen(id: 99).environment(store))
+        let (counts, times) = try await type(Self.forty, into: field)
+        report("session", counts, times)
+        XCTAssertEqual(Self.text(of: field), Self.forty)
+        XCTAssertEqual(counts["SessionScreen", default: 0], 0, "the session screen redrew for keys")
+        XCTAssertEqual(counts["TranscriptRows", default: 0], 0, "the transcript redrew for keys")
+        XCTAssertEqual(counts["TranscriptRow", default: 0], 0, "transcript rows redrew for keys")
+        // The input bar itself: once, when the first letter turns Talk into Send.
+        XCTAssertLessThanOrEqual(counts["EdenComposer", default: 0], 2, "the input bar redrew for keys")
+    }
+
+    func testTypingInANewSessionRedrawsOnlyTheInputBar() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.startNew()
+        let field = try await show(NewSessionScreen().environment(store))
+        let (counts, times) = try await type(Self.forty, into: field)
+        report("new", counts, times)
+        XCTAssertEqual(Self.text(of: field), Self.forty)
+        // Once: the starters go when the first letter comes.
+        XCTAssertLessThanOrEqual(counts["NewSessionScreen", default: 0], 2, "the new-session screen redrew for keys")
+        XCTAssertLessThanOrEqual(counts["EdenComposer", default: 0], 2, "the input bar redrew for keys")
+    }
+
+    /// The draft says blank exactly when `trimmed.isEmpty` did, and only the first letter and
+    /// the last one going tell the bar (what it reads); every other key tells only the field.
+    func testTheDraftTellsTheBarOnlyWhenItTurnsBlankOrNot() {
+        for text in ["", " ", "\n\t ", " a", "a", "\u{00A0}", "  hello  ", "\n\nx\n"] {
+            XCTAssertEqual(ComposerDraft.isBlank(text), text.trimmed.isEmpty, text.debugDescription)
+        }
+        final class Flag: @unchecked Sendable { var moved = false }
+        let draft = ComposerDraft()
+        let flag = Flag()
+        func watch() {
+            flag.moved = false
+            withObservationTracking { _ = draft.blank } onChange: { flag.moved = true }
+        }
+        watch()
+        draft.text = "F"
+        XCTAssertTrue(flag.moved)  // the first letter: Talk becomes Send
+        watch()
+        draft.text = "Fi"
+        draft.text = "Fix "
+        XCTAssertFalse(flag.moved)  // more letters: the bar is left alone
+        watch()
+        draft.text = "  "
+        XCTAssertTrue(flag.moved)  // back to blank
+        XCTAssertTrue(draft.blank)
+    }
+
+    /// The floor: a bare SwiftUI text field of the same kind (vertical, up to 6 lines) on its
+    /// own, typed into the same way. What the input bar costs above this is its own.
+    func testABareTextFieldForComparison() async throws {
+        struct Bare: View {
+            @State private var text = ""
+            var body: some View {
+                VStack {
+                    Spacer()
+                    TextField("", text: $text, axis: .vertical).lineLimit(1...6).padding()
+                }
+            }
+        }
+        let field = try await show(Bare())
+        let (counts, times) = try await type(Self.forty, into: field)
+        report("bare", counts, times)
+        XCTAssertEqual(Self.text(of: field), Self.forty)
+    }
+
+    /// The home poll (every 5 s while the app is in front) brings the same sessions most of
+    /// the time: the session screen, and its transcript, stay as they are while the owner
+    /// types (each of those redraws was a hitch under the keys).
+    func testTheHomePollLeavesAnUnchangedSessionAlone() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.open(session: 99)
+        _ = try await show(SessionScreen(id: 99).environment(store))
+        BodyCount.reset()
+        BodyCount.on = true
+        var times: [Timing] = []
+        for _ in 0..<5 {
+            let timing = Timing.start()
+            await store.refreshAll()
+            window?.layoutIfNeeded()
+            times.append(timing.stop())
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        BodyCount.on = false
+        report("poll", BodyCount.counts, times)
+        XCTAssertEqual(BodyCount.count("SessionScreen"), 0, "the session screen redrew for a poll that brought nothing new")
+        XCTAssertEqual(BodyCount.count("EdenComposer"), 0, "the input bar redrew for a poll that brought nothing new")
+    }
+
+    // MARK: - Helpers
+
+    /// The view in a window of its own over the app's, settled, its field focused.
+    private func show(_ view: some View) async throws -> UIView {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        self.window = window
+        try await Task.sleep(for: .milliseconds(1200))  // the first answer, the transcript laid out
+        let field = try XCTUnwrap(Self.field(in: window), "no text field on screen")
+        XCTAssertTrue(field.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(900))  // the keyboard up, the bar focused
+        return field
+    }
+
+    /// Types each character as the keyboard does, timing each until it's laid out, then lets
+    /// whatever it set off finish before the next. The bodies counted are only the keys'.
+    private func type(_ text: String, into field: UIView) async throws -> ([String: Int], [Timing]) {
+        guard let input = field as? UIKeyInput else { throw XCTSkip("not a text input") }
+        BodyCount.reset()
+        BodyCount.on = true
+        var times: [Timing] = []
+        for character in text {
+            let timing = Timing.start()
+            input.insertText(String(character))
+            window?.layoutIfNeeded()
+            times.append(timing.stop())
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        BodyCount.on = false
+        return (BodyCount.counts, times)
+    }
+
+    /// One key (or poll): the main thread's CPU time and the clock's, in milliseconds.
+    struct Timing {
+        var cpu: Double
+        var wall: Double
+        private var startCPU: UInt64 = 0
+        private var startWall: CFTimeInterval = 0
+
+        static func start() -> Timing {
+            Timing(cpu: 0, wall: 0, startCPU: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), startWall: CACurrentMediaTime())
+        }
+
+        func stop() -> Timing {
+            Timing(cpu: Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - startCPU) / 1_000_000,
+                   wall: (CACurrentMediaTime() - startWall) * 1000)
+        }
+    }
+
+    private func report(_ name: String, _ counts: [String: Int], _ times: [Timing]) {
+        func stats(_ values: [Double]) -> (median: Double, p95: Double, total: Double) {
+            let sorted = values.sorted()
+            return (sorted[sorted.count / 2], sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))], values.reduce(0, +))
+        }
+        let cpu = stats(times.map(\.cpu)), wall = stats(times.map(\.wall))
+        let bodies = counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        let line = String(format: "EDENSPEED %@ keys=%d cpu median=%.2fms p95=%.2fms total=%.1fms | clock median=%.2fms p95=%.2fms total=%.1fms | bodies: %@",
+                          name, times.count, cpu.median, cpu.p95, cpu.total, wall.median, wall.p95, wall.total, bodies)
+        print(line)
+        let attachment = XCTAttachment(string: line)
+        attachment.name = "EDENSPEED \(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    static func field(in view: UIView) -> UIView? {
+        if (view is UITextView || view is UITextField), !view.isHidden, view.window != nil { return view }
+        for sub in view.subviews {
+            if let found = field(in: sub) { return found }
+        }
+        return nil
+    }
+
+    static func text(of field: UIView) -> String? {
+        (field as? UITextView)?.text ?? (field as? UITextField)?.text
+    }
+}

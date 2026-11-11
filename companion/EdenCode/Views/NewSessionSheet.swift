@@ -7,7 +7,8 @@ import SwiftUI
 struct NewSessionScreen: View {
     @Environment(EdenCodeStore.self) private var store
     @State private var project = ""
-    @State private var text = ""
+    /// What's typed in the input bar (only its field reads the text: a key doesn't draw this screen).
+    @State private var draft = ComposerDraft()
     @State private var mode = "ask"
     @State private var model: PhoneOptions.Model?
     @State private var isolated = false
@@ -26,6 +27,7 @@ struct NewSessionScreen: View {
     ]
 
     var body: some View {
+        let _ = BodyCount.tick("NewSessionScreen")
         // The hero fills what's left between ☰ and the input bar and gives way when the
         // keyboard takes the room (it used to keep its height and push the input bar under
         // the keyboard): all of it, then just the question, then nothing.
@@ -57,7 +59,7 @@ struct NewSessionScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear(perform: pickDefaults)
         .onChange(of: store.options.projects) { _, _ in pickDefaults() }
-        .onChange(of: dictation.heard) { _, heard in if !heard.isEmpty { text = heard } }
+        .onChange(of: dictation.heard) { _, heard in if !heard.isEmpty { draft.text = heard } }
         .task { if store.options.projects.isEmpty { await store.refreshAll() } }
     }
 
@@ -157,7 +159,7 @@ struct NewSessionScreen: View {
 
     private var bottom: some View {
         VStack(spacing: 18) {
-            if text.trimmed.isEmpty { starters }
+            if draft.blank { starters }
             if let problem = dictation.problem {
                 Text(problem).font(.eden(size: 12)).foregroundStyle(EdenTheme.failInk)
             }
@@ -171,7 +173,7 @@ struct NewSessionScreen: View {
                 .gGlass(Capsule())
             }
             EdenComposer(
-                text: $text,
+                draft: draft,
                 working: starting,
                 modeID: mode,
                 modeLabel: CodeModes.name(mode),
@@ -201,7 +203,7 @@ struct NewSessionScreen: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(Self.starters, id: \.title) { starter in
-                    Button { text = starter.prompt } label: {
+                    Button { draft.text = starter.prompt } label: {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(starter.title).font(.eden(size: 14, weight: .semibold)).foregroundStyle(EdenTheme.ink)
                             Text(starter.subtitle).font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
@@ -226,7 +228,7 @@ struct NewSessionScreen: View {
 
     private func start() {
         guard let backend = store.backend, !starting else { return }
-        let prompt = text.trimmed
+        let prompt = draft.text.trimmed
         guard !project.isEmpty else { problem = "Choose a project first."; return }
         guard !prompt.isEmpty || !pictures.isEmpty else { return }
         starting = true
@@ -238,7 +240,7 @@ struct NewSessionScreen: View {
             do {
                 let ok = try await backend.newSession(directory: project, prompt: prompt.isEmpty ? "Look at these pictures." : prompt,
                                                       mode: mode, model: model?.ref, isolated: isolated)
-                text = ""
+                draft.text = ""
                 pictures = []
                 if let id = ok.id, !attached.isEmpty { _ = try? await backend.send(id: id, text: "", pictures: attached) }
                 await store.refreshHome()
