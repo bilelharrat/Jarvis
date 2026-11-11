@@ -32,6 +32,35 @@ final class AccessibilityUITests: EdenUITestCase {
         }
     }
 
+    /// A file's own screen (the iPhone's Changes, 2026-11-11): back, Read aloud, the swipe
+    /// hint, Keep, Undo, Kept and the folds are 44 pt targets (the lines are code lines, as above).
+    func testTheFileScreensTargetsAreBigEnough() throws {
+        launch("changes:5")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'share.js in '")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        pause(1.5)
+        let found = try findings(.hitRegion).filter {
+            !$0.contains(": Added ") && !$0.contains(": Removed ") && !$0.contains(": Line ")
+        }
+        XCTAssertEqual(found, [], found.joined(separator: "; "))
+    }
+
+    /// A file's own screen at the largest text size: the title, its state, the hint and the
+    /// bar keep their words whole.
+    func testTheFileScreenKeepsItsWordsAtTheLargestTextSizes() throws {
+        launch("changes:5", biggest)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'share.js in '")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        shot("big-changes-list")
+        row.tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        pause(1.5)
+        shot("big-file-screen")
+        XCTAssertEqual(try findings(.textClipped), [])
+    }
+
     /// At the largest text size the two-button rows grow for their words, and Changes' title
     /// stays one word (the audit doesn't see a word cut to "Not n…", so this measures: the rows
     /// were a fixed 50 pt, the title broke into "Chan / ges").

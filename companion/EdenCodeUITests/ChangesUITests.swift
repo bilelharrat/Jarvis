@@ -88,6 +88,8 @@ final class ChangesUITests: EdenUITestCase {
         app.buttons["Back to the files"].tap()
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 5))
         XCTAssertEqual(row("share.js").label, "share.js in web/chat. 2 changes to review · 1 comment. 14 added, 3 removed.")
+        pause(0.5)
+        shot("06-changes-a-1-moment")  // (the mockup's moment: one comment sent on share.js)
     }
 
     func testKeepAndUndoOnAFileAndKeptTappedAgain() throws {
