@@ -164,6 +164,7 @@ final class HomeUITests: EdenUITestCase {
         open.tap()
         let field = app.textFields["Search sessions, chats and code"]
         XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field")
+        field.tap()
         field.typeText("share")
         let found = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Session: Fix share-sheet crash")).firstMatch
         XCTAssertTrue(found.waitForExistence(timeout: 10), "the search found nothing")

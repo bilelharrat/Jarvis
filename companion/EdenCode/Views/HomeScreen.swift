@@ -421,6 +421,8 @@ struct HomeSearchField: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Search by voice")
         }
+        // (A 40 pt field whose two buttons are 44 pt targets.)
+        .padding(.vertical, -2)
         .frame(minHeight: 40)
         .background(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.62), in: .rect(cornerRadius: 12, style: .continuous))
         .overlay {

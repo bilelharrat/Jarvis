@@ -222,6 +222,7 @@ final class EdenCodeStore {
         problem = nil
         issue = nil
         switchedOff = false
+        relayed = false
         path = []
         openSession = nil
         landed = false
@@ -634,6 +635,7 @@ final class EdenCodeStore {
         issue = nil
         switchedOff = false
         loaded = true
+        relayed = true  // (its sample Mac answers "through the relay", as the mockups show it)
         path = []
         openSession = nil
         panel = nil
