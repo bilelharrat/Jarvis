@@ -85,6 +85,10 @@ final class HomeUITests: EdenUITestCase {
         row("Chat list redesign").swipeLeft()
         XCTAssertTrue(app.buttons["Archive"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Stop"].exists, "Stop on a session at rest")
+        // One that waits on the owner stays until it's answered: Stop alone.
+        row("Passkey sign-in").swipeLeft()
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Archive"].exists, "Archive on a session that waits on you")
     }
 
     func testStopFromTheListEndsItsTurn() throws {

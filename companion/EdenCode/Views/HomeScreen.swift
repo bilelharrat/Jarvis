@@ -175,7 +175,9 @@ struct HomeList: View {
     }
 
     /// One session: the row (drawn again only when what it shows changes), and Stop and
-    /// Archive on a swipe to the left (Stop only while it works or waits mid-turn).
+    /// Archive on a swipe to the left: Stop while it works or waits mid-turn, Archive unless it
+    /// waits on the owner (that one stays on the list until it's answered: archiving it would
+    /// do nothing you could see).
     private func row(_ session: PhoneSummary, in kind: PhoneHome.HomeSection.Kind, home: PhoneHome) -> some View {
         let live = kind != .recent
         let fresh = store.freshSession == session.id
@@ -188,10 +190,12 @@ struct HomeList: View {
             .alignmentGuide(.listRowSeparatorLeading) { _ in 40 }
             // (iOS offers a row's swipe actions to VoiceOver as its actions too.)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button { Task { await store.archive(session: session.id) } } label: {
-                    Label("Archive", systemImage: "archivebox")
+                if kind != .needsYou {
+                    Button { Task { await store.archive(session: session.id) } } label: {
+                        Label("Archive", systemImage: "archivebox")
+                    }
+                    .tint(Color(light: 0x5856D6, dark: 0x5E5CE6))
                 }
-                .tint(Color(light: 0x5856D6, dark: 0x5E5CE6))
                 if live {
                     Button { Task { await store.stop(session: session.id) } } label: {
                         Label("Stop", systemImage: "stop.fill")
