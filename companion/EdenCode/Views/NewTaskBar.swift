@@ -327,20 +327,19 @@ struct ProjectChip: View {
         @Bindable var task = store.newTask
         let projects = store.home.projectsByUse(store.options.projects)
         Menu {
-            Section("Recent") {
-                Picker("Recent projects", selection: $task.project) {
-                    ForEach(projects.prefix(3)) { item in
-                        Label {
-                            Text(item.project.name)
-                            Text(ProjectChip.subtitle(item))
-                        } icon: {
-                            Image(systemName: "folder")
-                        }
-                        .tag(item.project.name)
+            // (An inline picker's name is its group's heading in a menu: "Recent".)
+            Picker("Recent", selection: $task.project) {
+                ForEach(projects.prefix(3)) { item in
+                    Label {
+                        Text(item.project.name)
+                        Text(ProjectChip.subtitle(item))
+                    } icon: {
+                        Image(systemName: "folder")
                     }
+                    .tag(item.project.name)
                 }
-                .pickerStyle(.inline)
             }
+            .pickerStyle(.inline)
             Section {
                 Button { choosingProject = true } label: { Label("All projects…", systemImage: "magnifyingglass") }
                 Toggle(isOn: $task.isolated) { Label("Work in an isolated copy", systemImage: "arrow.triangle.branch") }
