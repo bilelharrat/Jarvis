@@ -12,10 +12,13 @@ final class HuntTests: EdenUITestCase {
         // The drawer, by a swipe from the left edge, then shut by one to the left.
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
-        XCTAssertTrue(app.buttons["New session"].waitForExistence(timeout: 5), "the drawer didn't open")
+        // (The drawer's Inbox: "New session" is also the header's ✎.)
+        let drawer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Inbox")).firstMatch
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5), "the drawer didn't open")
         shot("hunt-02-drawer")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)))
+        // (This swipe starts on a row: it shuts the drawer and opens nothing, SwipeUITests.)
         pause(1)
         shot("hunt-03-drawer-shut")
 
@@ -26,7 +29,10 @@ final class HuntTests: EdenUITestCase {
         field.typeText("Also add a test for the empty link")
         pause(0.5)
         shot("hunt-04-typing-while-working")
-        app.buttons["Send"].tap()
+        // (The input bar's Send, not the keyboard's return key, also called "send".)
+        let keyboardTop = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : .greatestFiniteMagnitude
+        try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Send'")).allElementsBoundByIndex
+            .first { $0.frame.maxY <= keyboardTop + 1 }).tap()
         pause(1.5)
         shot("hunt-05-sent-while-working")
 
@@ -93,7 +99,7 @@ final class HuntTests: EdenUITestCase {
             launch(screen)
             pause(2.5)
             try app.performAccessibilityAudit { issue in
-                found.append("\(screen): \(issue.auditType) · \(issue.compactDescription) · \(issue.element?.label ?? "-")")
+                found.append("\(screen): \(issue.compactDescription) · \(issue.element?.label ?? "-") \(issue.element.map { "\($0.frame)" } ?? "")")
                 return true  // (written down, not failed: this walk only looks)
             }
             app.terminate()
