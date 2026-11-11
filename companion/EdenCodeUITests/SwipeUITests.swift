@@ -27,6 +27,34 @@ final class SwipeUITests: EdenUITestCase {
         XCTAssertFalse(titlePill("Chat list redesign").exists, "the row the swipe started on was opened")
     }
 
+    /// What a search found sits where the drawer's rows were (the search lane's results, merged
+    /// with this guard for build 11): a swipe shutting the drawer from one opens nothing either.
+    func testSwipingTheDrawerShutFromASearchResultOpensNoSession() throws {
+        launch("drawer:7", ["-EDENCODESearch", "share"])
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Session: Fix share-sheet crash")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the search found nothing in the drawer")
+        XCTAssertTrue(drawer.exists)
+        pause(1)  // (the Mac's answer in: the row stays where it is)
+        // Straight across at the row's own height (the results sit high in the drawer: a drag to
+        // the screen's middle would be a diagonal one, the list's to scroll).
+        let level = row.frame.midY / app.frame.height
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: level)))
+        wait("the drawer to shut") { !self.drawer.exists }
+        pause(0.8)
+        shot("swipe-3-drawer-shut-from-a-search-result")
+        XCTAssertTrue(titlePill("VoiceOver labels").exists, "the session open before the swipe stays open")
+        XCTAssertFalse(titlePill("Fix share-sheet crash").exists, "the search result the swipe started on was opened")
+    }
+
+    func testATapOnASearchResultStillOpensIt() throws {
+        launch("drawer:7", ["-EDENCODESearch", "share"])
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Session: Fix share-sheet crash")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the search found nothing in the drawer")
+        row.tap()
+        XCTAssertTrue(titlePill("Fix share-sheet crash").waitForExistence(timeout: 5), "a tap on the result didn't open it")
+    }
+
     func testATapOnARowStillOpensIt() throws {
         launch("drawer:5")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Chat list redesign")).firstMatch

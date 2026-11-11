@@ -58,7 +58,7 @@ struct SearchProjectChip: View {
     let search: SessionSearch
 
     var body: some View {
-        Button { search.choose(project: nil) } label: {
+        Button { if SwipeGuard.allowsTap() { search.choose(project: nil) } } label: {
             HStack(spacing: 6) {
                 Image(systemName: "folder").font(.eden(size: 12, weight: .semibold))
                 Text(project).font(.eden(size: 13, weight: .semibold)).lineLimit(1)
@@ -129,7 +129,7 @@ struct SearchResultsView: View {
     }
 }
 
-/// A group's title (G2's "Today" style).
+/// A group's title (G2's "Today" style, in the AA grey the drawer's day headings use).
 struct SearchGroupHeader: View {
     var title: String
     var first: Bool
@@ -137,7 +137,7 @@ struct SearchGroupHeader: View {
     var body: some View {
         Text(title)
             .font(.eden(size: 13, weight: .semibold))
-            .foregroundStyle(EdenTheme.chevron)
+            .foregroundStyle(EdenTheme.muted)
             .padding(EdgeInsets(top: first ? 10 : 14, leading: 12, bottom: 4, trailing: 12))
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -192,7 +192,9 @@ private struct SearchRow<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Button(action: action) {
+        // (A swipe that shuts the drawer from a result isn't a tap on it, as with the drawer's
+        // own rows: SwipeGuard. Without it the swipe opened the result's session.)
+        Button { if SwipeGuard.allowsTap() { action() } } label: {
             VStack(alignment: .leading, spacing: 2) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
@@ -258,7 +260,7 @@ struct SearchChatRow: View, Equatable {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(chat.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                if !when.isEmpty { Text(when).font(.eden(size: 12)).foregroundStyle(EdenTheme.chevron).lineLimit(1) }
+                if !when.isEmpty { Text(when).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted).lineLimit(1) }
             }
             if !chat.snippet.isEmpty {
                 Text(chat.snippet).font(.eden(size: 14)).foregroundStyle(EdenTheme.ink2).lineLimit(2)
@@ -316,7 +318,7 @@ struct SearchSymbolRow: View, Equatable {
                 Text(symbol.mark).font(.eden(size: 14, weight: .semibold)).foregroundStyle(EdenTheme.accent)
                 Text(symbol.name).font(.eden(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(EdenTheme.ink).lineLimit(1)
                 if !symbol.kind.isEmpty {
-                    Text(symbol.kind).font(.eden(size: 12)).foregroundStyle(EdenTheme.chevron).lineLimit(1)
+                    Text(symbol.kind).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted).lineLimit(1)
                 }
             }
             Text("\(symbol.path):\(symbol.line)")
