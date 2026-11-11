@@ -198,6 +198,18 @@ struct SessionScreen: View {
                             .frame(maxWidth: .infinity)
                             .accessibilityLabel("Earlier messages load as you scroll up")
                     }
+                    if !model.loaded && model.shownRows.isEmpty && model.live.isEmpty && model.problem == nil {
+                        // Its first answer is on the way (over the relay, a second or two): say
+                        // so, rather than an empty screen.
+                        HStack(spacing: 10) {
+                            Spinner(size: 14)
+                            Text("Opening the session…").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 24)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Opening the session")
+                    }
                     if !model.shownRows.isEmpty {
                         LazyVStack(alignment: .leading, spacing: spacing) {
                             // (Not .equatable(): that wraps the rows into one view, which the
