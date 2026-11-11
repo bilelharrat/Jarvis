@@ -81,6 +81,19 @@ final class ComposerSpeedTests: XCTestCase {
         XCTAssertTrue(draft.blank)
     }
 
+    /// Typing a search in the sessions drawer: the field and the results redraw, the drawer
+    /// around them (its list, the Inbox and Queue, the Mac) once, when the first letter comes.
+    func testTypingASearchRedrawsTheSearchNotTheDrawer() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        let field = try await show(SessionDrawer().environment(store).frame(width: 320))
+        let (counts, times) = try await type("share sheet", into: field)
+        report("drawer", counts, times)
+        XCTAssertEqual(Self.text(of: field), "share sheet")
+        XCTAssertLessThanOrEqual(counts["SessionDrawer", default: 0], 2, "the drawer redrew for keys")
+        XCTAssertEqual(counts["DrawerRow", default: 0], 0, "the drawer's rows redrew for keys")
+    }
+
     /// The floor: a bare SwiftUI text field of the same kind (vertical, up to 6 lines) on its
     /// own, typed into the same way. What the input bar costs above this is its own.
     func testABareTextFieldForComparison() async throws {
@@ -121,6 +134,36 @@ final class ComposerSpeedTests: XCTestCase {
         report("poll", BodyCount.counts, times)
         XCTAssertEqual(BodyCount.count("SessionScreen"), 0, "the session screen redrew for a poll that brought nothing new")
         XCTAssertEqual(BodyCount.count("EdenComposer"), 0, "the input bar redrew for a poll that brought nothing new")
+    }
+
+    /// What a streamed reply costs the main thread while the owner types: each answer of the
+    /// long poll brings the whole reply so far, and the live bubble draws it again.
+    func testAStreamedReplysUpdatesCostLittle() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.open(session: 99)
+        _ = try await show(SessionScreen(id: 99).environment(store))
+        let model = try XCTUnwrap(store.sessionModel(99))
+        let words = (1...700).map { $0 % 9 == 0 ? "**word\($0)**" : $0 % 13 == 0 ? "`code\($0)`" : "word\($0)" }
+        var view = PhoneView(id: 99)
+        view.status = .done
+        view.title = "A long session"
+        BodyCount.reset()
+        BodyCount.on = true
+        var times: [Timing] = []
+        for step in stride(from: 20, through: words.count, by: 20) {
+            view.live = words.prefix(step).joined(separator: step % 100 == 0 ? "\n\n" : " ")
+            view.v = "live-\(step)"
+            let timing = Timing.start()
+            model.apply(view)
+            window?.layoutIfNeeded()
+            times.append(timing.stop())
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        BodyCount.on = false
+        report("stream", BodyCount.counts, times)
+        XCTAssertEqual(BodyCount.count("SessionScreen"), 0, "the session screen redrew for streamed words")
+        XCTAssertEqual(BodyCount.count("TranscriptRow"), 0, "transcript rows redrew for streamed words")
     }
 
     // MARK: - Helpers
