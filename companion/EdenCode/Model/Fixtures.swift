@@ -33,5 +33,7 @@ enum EdenDebug {
     static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
     /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
     static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
+    /// -EDENCODELiveTurn YES: "Resume after restart" (session:11) is still working on its second turn.
+    static var liveTurn: Bool { defaults.bool(forKey: "EDENCODELiveTurn") }
 }
 #endif

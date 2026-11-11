@@ -39,6 +39,12 @@ struct SessionScreen: View {
     @State private var heldPage: PhoneView?
     /// This screen started the model's long poll (and stops it once, as it goes).
     @State private var watching = false
+    /// The iPhone's turns whose work lines are open (the chat: ChatRows).
+    @State private var folds = TurnFolds()
+    /// A compact width (the iPhone) reads the session as a chat, each turn's work folded into
+    /// one line (redesign item 3 A); the iPad's regular width keeps its rows as they are.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var chat: Bool { sizeClass != .regular }
     private let speaker = Speaker.shared
 
     var body: some View {
@@ -193,19 +199,26 @@ struct SessionScreen: View {
     /// status line, the bottom mark) is always made, so "to the bottom" lands exactly.
     private func transcript(_ model: SessionModel, width: CGFloat) -> some View {
         let inner = width - 40
-        let spacing: CGFloat = pendingCard == nil ? 18 : 16
+        let chat = self.chat
+        // (The chat spaces its rows itself, by the turn: ChatRow.top.)
+        let spacing: CGFloat = chat ? 0 : pendingCard == nil ? 18 : 16
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: spacing) {
-                    if store.issue == nil, let problem = model.problem { ProblemBanner(text: problem) } else { StoreProblemBanner() }
+                    if store.issue == nil, let problem = model.problem {
+                        ProblemBanner(text: problem).padding(.bottom, chat ? 18 : 0)
+                    } else {
+                        StoreProblemBanner()
+                    }
                     if model.olderBefore > 0 {
                         // More above, on the Mac: they come as the owner reads back to the top
                         // (readBack; the session opened on its newest entries).
                         Spinner(size: 14)
                             .frame(maxWidth: .infinity)
+                            .padding(.bottom, chat ? 18 : 0)
                             .accessibilityLabel("Earlier messages load as you scroll up")
                     }
-                    if !model.loaded && model.shownRows.isEmpty && model.live.isEmpty && model.problem == nil {
+                    if !model.loaded && (chat ? model.chatRows.isEmpty : model.shownRows.isEmpty) && model.live.isEmpty && model.problem == nil {
                         // Its first answer is on the way (over the relay, a second or two): say
                         // so, rather than an empty screen.
                         HStack(spacing: 10) {
@@ -217,43 +230,10 @@ struct SessionScreen: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel("Opening the session")
                     }
-                    if !model.shownRows.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: spacing) {
-                            // (Not .equatable(): that wraps the rows into one view, which the
-                            // stack would then make whole. SwiftUI compares the rows itself.)
-                            TranscriptRows(rows: model.shownRows, inner: inner, filesChanged: filesChanged, session: id)
-                        }
-                    }
-                    LiveReply(model: model, inner: inner)
-                    if filesChanged > 0 {
-                        Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
-                            HStack(spacing: 8) {
-                                DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
-                                Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
-                                Text("›").font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(PressScale(scale: 0.97))
-                        .gGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
-                        .accessibilityLabel("\(filesChanged) files changed. See the changes")
-                    }
-                    if let copy = model.view.copy { copyBar(copy) }
-                    if !model.view.todos.isEmpty { todoList(model.view.todos) }
-                    if model.working {
-                        HStack(spacing: 10) {
-                            Spinner(size: 14)
-                            Text(model.view.doing.isEmpty ? "Working" : model.view.doing.replacingOccurrences(of: "…", with: ""))
-                                .font(.eden(size: 14))
-                                .foregroundStyle(EdenTheme.muted)
-                                .lineLimit(1)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(model.statusLine)
-                        .accessibilityAddTraits(.updatesFrequently)
+                    if chat {
+                        chatTail(model, inner: inner)
+                    } else {
+                        rowsTail(model, inner: inner, spacing: spacing)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -269,9 +249,14 @@ struct SessionScreen: View {
             // (A short one still starts at the top, under the header.)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // (Scrolled up to read, or with a finger on it, a reply growing below moves nothing on
-            // screen: anchored at the end, every streamed word pulled the list back under the finger.)
-            .defaultScrollAnchor(following && !touching ? .bottom : .top, for: .sizeChanges)
+            // screen: anchored at the end, every streamed word pulled the list back under the finger.
+            // A turn's steps opening grow below their line, which stays put: folds.holding.)
+            .defaultScrollAnchor(following && !touching && !folds.holding ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(.top, for: .alignment)
+            .onChange(of: folds.holding) { _, holding in
+                // (The steps open: the newest may be out of sight now, or still in it.)
+                if !holding { following = atEnd }
+            }
             // A new entry at the end: there, smoothly once the session has loaded (its first
             // answer just lands at the bottom; an older page coming in above moves nothing),
             // while the reader is at the newest or it's their own message.
@@ -341,6 +326,67 @@ struct SessionScreen: View {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+
+    /// The iPhone's chat (redesign item 3 A): the turns, each one's work folded into its line
+    /// (which is live while it runs, so there's no status line under them), its files chip and
+    /// receipt under its reply; then the reply streaming in, the isolated copy and the plan.
+    @ViewBuilder
+    private func chatTail(_ model: SessionModel, inner: CGFloat) -> some View {
+        let rows = model.chatRows
+        if !rows.isEmpty {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ChatRows(rows: rows, inner: inner, session: id, folds: folds, model: model)
+            }
+        }
+        // (Under a work line, its own space is there already.)
+        LiveReply(model: model, inner: inner, top: rows.isEmpty ? 0 : rows.last.map { if case .work = $0.kind { 0 } else { 14 } } ?? 14)
+        if let copy = model.view.copy { copyBar(copy).padding(.top, 18) }
+        if !model.view.todos.isEmpty { todoList(model.view.todos).padding(.top, 18) }
+    }
+
+    /// The iPad's rows (and every width's before the chat): steps in their panel, "N files
+    /// changed ›", the one live status line.
+    @ViewBuilder
+    private func rowsTail(_ model: SessionModel, inner: CGFloat, spacing: CGFloat) -> some View {
+        if !model.shownRows.isEmpty {
+            LazyVStack(alignment: .leading, spacing: spacing) {
+                // (Not .equatable(): that wraps the rows into one view, which the
+                // stack would then make whole. SwiftUI compares the rows itself.)
+                TranscriptRows(rows: model.shownRows, inner: inner, filesChanged: filesChanged, session: id)
+            }
+        }
+        LiveReply(model: model, inner: inner)
+        if filesChanged > 0 {
+            Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
+                HStack(spacing: 8) {
+                    DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
+                    Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
+                    Text("›").font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .gGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
+            .accessibilityLabel("\(filesChanged) files changed. See the changes")
+        }
+        if let copy = model.view.copy { copyBar(copy) }
+        if !model.view.todos.isEmpty { todoList(model.view.todos) }
+        if model.working {
+            HStack(spacing: 10) {
+                Spinner(size: 14)
+                Text(model.view.doing.isEmpty ? "Working" : model.view.doing.replacingOccurrences(of: "…", with: ""))
+                    .font(.eden(size: 14))
+                    .foregroundStyle(EdenTheme.muted)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(model.statusLine)
+            .accessibilityAddTraits(.updatesFrequently)
         }
     }
 

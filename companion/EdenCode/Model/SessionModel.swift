@@ -36,7 +36,12 @@ final class SessionModel {
     private(set) var rows: [Row] = []
     /// What the transcript draws: the rows less the step running now (visibleRows).
     private(set) var shownRows: [Row] = []
-    private(set) var receipts: [PhoneReceipt] = []
+    /// The iPhone's chat (ChatRow: each turn's work folded into one line), worked out with
+    /// the rows, and again when the receipts come or the session starts or stops working.
+    private(set) var chatRows: [ChatRow] = []
+    private(set) var receipts: [PhoneReceipt] = [] {
+        didSet { if receipts != oldValue { showChat() } }
+    }
     /// The first entry this phone holds while older ones are still on the Mac (the session
     /// opened on its newest: code_phone.view's tail); 0 when it has them all, or the Mac sent
     /// them all from the first (an older Mac).
@@ -126,11 +131,32 @@ final class SessionModel {
         }
         rows = Self.rows(list)
         showRows()
+        askForNewReceipts()
     }
 
     private func showRows() {
         let shown = Self.visibleRows(rows, working: working)
         if shown != shownRows { shownRows = shown }
+        showChat()
+    }
+
+    private func showChat() {
+        let chat = Self.chat(entries, receipts: receipts, working: working)
+        if chat != chatRows { chatRows = chat }
+    }
+
+    /// A receipt's entry that came after the receipts were fetched (it's written once the
+    /// turn's checks are in, up to minutes after the turn): fetched again, once for it, so its
+    /// line has its cost and its chip its counts.
+    @ObservationIgnored private var receiptsAskedFor: Set<Int> = []
+    private func askForNewReceipts() {
+        let have = Set(receipts.map(\.i))
+        let new = entries.suffix(40).filter {
+            $0.role == .note && $0.text.hasPrefix("Proof · ") && !have.contains($0.i) && !receiptsAskedFor.contains($0.i)
+        }
+        guard !new.isEmpty else { return }
+        receiptsAskedFor.formUnion(new.map(\.i))
+        Task { await loadReceipts() }
     }
 
     // MARK: - The streamed words, drawn at most every liveEvery
