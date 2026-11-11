@@ -32,14 +32,27 @@ final class AccessibilityUITests: EdenUITestCase {
         }
     }
 
+    /// At the largest text size the two-button rows grow for their words, and Changes' title
+    /// stays one word (the audit doesn't see a word cut to "Not n…", so this measures: the rows
+    /// were a fixed 50 pt, the title broke into "Chan / ges").
     func testNoWordsCutShortAtTheLargestTextSizes() throws {
-        for screen in ["session:6", "changes:5"] {
-            launch(screen, biggest)
-            pause(2.5)
-            shot("big-\(screen.replacingOccurrences(of: ":", with: "-"))")
-            let found = try findings(.textClipped)
-            XCTAssertEqual(found, [], "\(screen): \(found.joined(separator: "; "))")
-            app.terminate()
-        }
+        launch("session:6", biggest)
+        let no = app.buttons["Not now"]
+        XCTAssertTrue(no.waitForExistence(timeout: 10))
+        pause(1.5)
+        shot("big-session-6")
+        XCTAssertGreaterThan(no.frame.height, 60, "Not now was cut to fit 50 pt")
+        XCTAssertEqual(try findings(.textClipped), [])
+        app.terminate()
+
+        launch("changes:5", biggest)
+        let open = app.buttons["Open pull request"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        pause(1.5)
+        shot("big-changes-5")
+        XCTAssertGreaterThan(open.frame.height, 60, "Open pull request was cut to fit 50 pt")
+        let title = app.staticTexts["Changes"]
+        XCTAssertLessThan(title.frame.height, 90, "the title broke inside the word")
+        XCTAssertEqual(try findings(.textClipped), [])
     }
 }
