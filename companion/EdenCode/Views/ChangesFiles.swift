@@ -436,7 +436,7 @@ struct CommitSheet: View {
                 .accessibilityAddTraits(.isHeader)
             if let changes {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(changes.totalFiles) file\(changes.totalFiles == 1 ? "" : "s") · +\(changes.totalAdded) −\(changes.totalRemoved)")
+                    Text("\(model.view == "turn" ? "This turn’s changes" : "This session’s changes"): \(changes.totalFiles) file\(changes.totalFiles == 1 ? "" : "s") · +\(changes.totalAdded) −\(changes.totalRemoved)")
                         .font(.eden(size: 13).monospacedDigit()).foregroundStyle(EdenTheme.muted)
                     if unkept > 0 {
                         Text("The \(unkept) change\(unkept == 1 ? "" : "s") you haven’t kept go in too.")

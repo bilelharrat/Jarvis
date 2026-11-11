@@ -310,7 +310,7 @@ final class ChangesTests: XCTestCase {
         }
         let older: any CodeBackend = OlderMac()
         do {
-            _ = try await older.commit(id: 5, message: "m")
+            _ = try await older.commit(id: 5, message: "m", view: "turn")
             XCTFail("an older Mac has no commit")
         } catch {
             XCTAssertEqual(error as? JarvisError, .unsupported)

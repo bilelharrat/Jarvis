@@ -31,10 +31,11 @@ protocol CodeBackend: Sendable {
     func receipts(id: Int) async throws -> PhoneReceipts
     /// One file of a view with its lines, which the view listed without them (too big).
     func changedFile(id: Int, view: String, path: String) async throws -> PhoneChanges.File?
-    /// Commits the session's own changes with this message (POST /commit).
-    func commit(id: Int, message: String) async throws -> PhoneCommitResult
-    /// A commit message written for the session's changes; nothing is committed or staged.
-    func commitMessage(id: Int) async throws -> PhoneCommitResult
+    /// Commits the session's own changes in this view ("turn": its latest turn's) with this
+    /// message (POST /commit).
+    func commit(id: Int, message: String, view: String) async throws -> PhoneCommitResult
+    /// A commit message written for those changes; nothing is committed or staged.
+    func commitMessage(id: Int, view: String) async throws -> PhoneCommitResult
     func todos() async throws -> PhoneTodos
     func startTodo(card: String) async throws -> PhoneOK
     func usage() async throws -> PhoneUsage
@@ -80,8 +81,8 @@ extension CodeBackend {
 
     // (A backend without them, as an older Mac: a 404's "not on your Mac yet".)
     func changedFile(id: Int, view: String, path: String) async throws -> PhoneChanges.File? { throw JarvisError.unsupported }
-    func commit(id: Int, message: String) async throws -> PhoneCommitResult { throw JarvisError.unsupported }
-    func commitMessage(id: Int) async throws -> PhoneCommitResult { throw JarvisError.unsupported }
+    func commit(id: Int, message: String, view: String) async throws -> PhoneCommitResult { throw JarvisError.unsupported }
+    func commitMessage(id: Int, view: String) async throws -> PhoneCommitResult { throw JarvisError.unsupported }
 
     /// The unchanged lines start...end of a file (the Mac's code_lines, at most 200 at once),
     /// for a fold between two changes; nil when the Mac can't say (an older Mac, a file
@@ -190,12 +191,12 @@ struct LiveBackend: CodeBackend {
         return found.file
     }
 
-    func commit(id: Int, message: String) async throws -> PhoneCommitResult {
-        try await post("commit", ["id": .int(id), "message": .string(message)], timeout: 60)
+    func commit(id: Int, message: String, view: String) async throws -> PhoneCommitResult {
+        try await post("commit", ["id": .int(id), "message": .string(message), "view": .string(view)], timeout: 60)
     }
 
-    func commitMessage(id: Int) async throws -> PhoneCommitResult {
-        try await post("commit", ["id": .int(id), "write": .bool(true)], timeout: 100)
+    func commitMessage(id: Int, view: String) async throws -> PhoneCommitResult {
+        try await post("commit", ["id": .int(id), "write": .bool(true), "view": .string(view)], timeout: 100)
     }
 
     func todos() async throws -> PhoneTodos { try await get("todos") }

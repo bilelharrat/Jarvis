@@ -522,13 +522,13 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     }
 
     /// Commit, as a Mac does: the session's changes go into a commit and leave its view.
-    func commit(id: Int, message: String) async throws -> PhoneCommitResult {
+    func commit(id: Int, message: String, view: String) async throws -> PhoneCommitResult {
         let subject = message.split(separator: "\n").first.map(String.init) ?? message
         lock.withLock { gone.formUnion(["h1", "h2", "h3", "h4", "h5", "h6"]) }
         return PhoneCommitResult(ok: true, said: "Committed 3f2a9c1: \(subject)")
     }
 
-    func commitMessage(id: Int) async throws -> PhoneCommitResult {
+    func commitMessage(id: Int, view: String) async throws -> PhoneCommitResult {
         PhoneCommitResult(ok: true, message: "Share a chat's photo once its upload is done\n\nThe share sheet got the photo's link before the upload finished, so the link was empty. share() now waits for the upload, and a failed share says so.")
     }
     func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK { PhoneOK(ok: true) }

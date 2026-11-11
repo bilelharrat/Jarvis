@@ -387,7 +387,7 @@ final class ChangesModel {
     func writeMessage() async -> String? {
         guard let backend = backend else { return nil }
         do {
-            let answer = try await backend.commitMessage(id: id)
+            let answer = try await backend.commitMessage(id: id, view: view)
             if answer.message.isEmpty { said = answer.said.isEmpty ? "Couldn’t write a message." : answer.said }
             return answer.message.isEmpty ? nil : answer.message
         } catch JarvisError.unsupported {
@@ -404,7 +404,7 @@ final class ChangesModel {
         busy = true
         defer { busy = false }
         do {
-            let answer = try await backend.commit(id: id, message: message)
+            let answer = try await backend.commit(id: id, message: message, view: view)
             said = answer.said.isEmpty ? (answer.ok ? "Committed." : "Not committed.") : answer.said
             UIAccessibility.post(notification: .announcement, argument: said ?? "")
             if answer.ok && !answer.waiting { await load() }
