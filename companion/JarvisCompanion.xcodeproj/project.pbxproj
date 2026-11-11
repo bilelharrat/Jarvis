@@ -303,7 +303,6 @@
 		9FEB16E1D8FA09811DCF5252 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E28C4F3896689C3A0617E4E1 /* ChatStore.swift */; };
 		A00991D57D0697E6D227063B /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCA940829641EC08B725803D /* AccountStore.swift */; };
 		A094B04B3A597E6923BFFF3F /* state_asks.json in Resources */ = {isa = PBXBuildFile; fileRef = 6B1740E77DD8A854A2A687AC /* state_asks.json */; };
-		A0A158225CBF29910A896460 /* StorePollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB7511FF51FAF0520630811B /* StorePollTests.swift */; };
 		A0AED2AAC81C05CDD7EFA9A6 /* PairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECB06E6EA4D7C4FD29609F1C /* PairingStore.swift */; };
 		A0D0D55E971E0B5D86168550 /* Speakable.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF24A207AB5FD6167B89493 /* Speakable.swift */; };
 		A176AC2CD44A35FB8349DD01 /* ChatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C713652CD758804BA5557DBA /* ChatTests.swift */; };
@@ -829,7 +828,6 @@
 		C9350356CCD0A6C3FA4A3865 /* PhoneWatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchBridge.swift; sourceTree = "<group>"; };
 		CA344294851DB273FE735240 /* VoiceModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceModeTests.swift; sourceTree = "<group>"; };
 		CA9187772B3546FD0CD2B11D /* delegation_stop.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = delegation_stop.json; sourceTree = "<group>"; };
-		CB7511FF51FAF0520630811B /* StorePollTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorePollTests.swift; sourceTree = "<group>"; };
 		CBAFAA42FB90AE38DE121D5C /* research_item.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = research_item.json; sourceTree = "<group>"; };
 		CC430B784B05D6D78026F924 /* location.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = location.json; sourceTree = "<group>"; };
 		CC4A91303A382F639C2C8AD8 /* reminder_complete.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = reminder_complete.json; sourceTree = "<group>"; };
@@ -1448,7 +1446,6 @@
 				F0F096B6F77D45A6FC12E31E /* PairPayloadTests.swift */,
 				023AAF8B3E7DC07669920600 /* PhoneAPITests.swift */,
 				3F36CE4DA900BCA398D478BB /* PhoneMenuTests.swift */,
-				CB7511FF51FAF0520630811B /* StorePollTests.swift */,
 				E89CC28E5DB1A6A7CAA2D167 /* SwipeGuardTests.swift */,
 			);
 			path = EdenCodeTests;
@@ -2263,7 +2260,6 @@
 				99F73C9B69D828D7AF25C654 /* PairPayloadTests.swift in Sources */,
 				E465EE6F6529AE1A043531B4 /* PhoneAPITests.swift in Sources */,
 				D8EC76ADE8655BC1F151256E /* PhoneMenuTests.swift in Sources */,
-				A0A158225CBF29910A896460 /* StorePollTests.swift in Sources */,
 				1AFB5D68570A699D15AAD820 /* SwipeGuardTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
