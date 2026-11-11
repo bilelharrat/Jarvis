@@ -429,6 +429,8 @@ struct CommitSheet: View {
         let _ = BodyCount.tick("CommitSheet")
         let changes = model.changes
         let unkept = model.unkept.count
+        // (scrolls: at the largest text sizes, with the keyboard up, it's taller than the sheet)
+        ScrollView {
         VStack(alignment: .leading, spacing: 12) {
             Text("Commit").font(.eden(size: 17, weight: .semibold)).foregroundStyle(EdenTheme.ink)
                 .accessibilityAddTraits(.isHeader)
@@ -479,6 +481,9 @@ struct CommitSheet: View {
             }
         }
         .padding(20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .presentationDetents([.medium, .large])
     }
 }
