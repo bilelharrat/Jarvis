@@ -55,6 +55,21 @@ final class EdenCodeAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {}
+
+    /// A Mac's quiet push about its sleep (going to sleep, or awake again): the foot line and
+    /// the wake card change with it, and "Tell me when it's back" is told (MacSleepNotes).
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard let notice = MacSleepNotes.notice(userInfo) else { return completionHandler(.noData) }
+        MainActor.assumeIsolated {
+            if let store = PushRegistrar.shared.store {
+                store.heard(sleepNotice: userInfo)
+            } else {
+                MacSleepNotes.heardAlone(notice, macs: MacStore.load())  // (woken in the background: no screen yet)
+            }
+        }
+        completionHandler(.newData)
+    }
 }
 
 #if DEBUG
@@ -76,6 +91,7 @@ enum EdenDebugOpen {
         case "inbox": store.show(.inbox)
         case "queue": store.show(.queue)
         case "settings": store.show(.settings)
+        case "usage": store.show(.usage)
         case "new": store.startNew()
         case "pair": store.showPairing = true
         case "pane":  // pane:<session>:<changes|files|git|commands> (the iPad)

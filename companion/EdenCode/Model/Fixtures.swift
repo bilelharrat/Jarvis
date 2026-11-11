@@ -33,5 +33,18 @@ enum EdenDebug {
     static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
     /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
     static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
+    /// -EDENCODEMacLink relay | asleep: the demo's Mac reached through the relay, or asleep
+    /// (the foot line's states and the wake card, mockup 08-usage-connection-a-2).
+    static var macLink: MacLink? {
+        switch defaults.string(forKey: "EDENCODEMacLink") {
+        case "direct": .direct
+        case "relay": .relay
+        case "asleep": .asleep
+        case "unreachable": .unreachable
+        default: nil
+        }
+    }
+    /// -EDENCODEUsageNear YES: the demo's 5-hour limit at 86 %, resetting in 24 min (mockup a-3).
+    static var usageNear: Bool { defaults.bool(forKey: "EDENCODEUsageNear") }
 }
 #endif

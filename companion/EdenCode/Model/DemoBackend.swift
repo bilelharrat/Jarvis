@@ -122,9 +122,38 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             defaultModel: "claude:opus")
     }
 
+    /// The Usage page's numbers (mockup 08-usage-connection-a-1): $4.51 today of a $20 cap, by
+    /// model; the 5-hour limit at 38 % resetting in 1 h 39 min (86 % in 24 min with
+    /// -EDENCODEUsageNear), the weekly at 61 % until Saturday 6:00 AM; five sessions today.
     var usageNow: PhoneUsage {
-        PhoneUsage(today: 4.51, dayCap: 20, recent: (1...7).map { PhoneUsage.Day(day: "2026-10-\(9 + $0)", total: Double($0) * 0.9) },
-                   windows: [PhoneUsage.Window(kind: "five_hour", percent: 38), PhoneUsage.Window(kind: "seven_day", percent: 61)])
+        let now = Date()
+        var near = false
+        #if DEBUG
+        near = EdenDebug.usageNear
+        #endif
+        let saturday = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 6, minute: 0, weekday: 7),
+                                                 matchingPolicy: .nextTime) ?? now.addingTimeInterval(3 * 86_400)
+        let heard = now.addingTimeInterval(-60)
+        return PhoneUsage(
+            today: 4.51, dayCap: 20,
+            recent: (1...7).map { PhoneUsage.Day(day: "2026-10-\(9 + $0)", total: Double($0) * 0.9) },
+            windows: [PhoneUsage.Window(kind: "five_hour", percent: near ? 86 : 38,
+                                        resetsAt: now.addingTimeInterval(near ? 24 * 60 : 99 * 60), heard: heard),
+                      PhoneUsage.Window(kind: "seven_day", percent: 61, resetsAt: saturday, heard: heard)],
+            byModel: [PhoneUsage.ModelCost(name: "Opus 5.5", cost: 2.20), PhoneUsage.ModelCost(name: "Sonnet 5.5", cost: 1.69),
+                      PhoneUsage.ModelCost(name: "GPT-6.1 Sol", cost: 0.50), PhoneUsage.ModelCost(name: "Haiku 5", cost: 0.12)],
+            // (a working one's time counts on from here: just under the minute shown, so a
+            // screenshot taken soon after still says it)
+            sessions: [PhoneUsage.SessionCost(id: 5, title: "Fix share-sheet crash", project: "askeden", model: "Opus 5.5",
+                                              cost: 1.42, seconds: 38 * 60 - 15, working: true),
+                       PhoneUsage.SessionCost(id: 11, title: "Resume after restart", model: "Model Router", cost: 1.32, seconds: 10 * 60),
+                       PhoneUsage.SessionCost(id: 7, title: "VoiceOver labels", project: "askeden", model: "Opus 5.5",
+                                              cost: 0.78, seconds: 21 * 60 - 15, working: true),
+                       PhoneUsage.SessionCost(id: 6, title: "Passkey sign-in", project: "askeden", model: "Sonnet 5.5",
+                                              cost: 0.61, seconds: 18 * 60, waiting: true),
+                       PhoneUsage.SessionCost(id: 4, title: "Chat list redesign", project: "eden messenger", model: "Sonnet 5.5",
+                                              cost: 0.38, seconds: 9 * 60)],
+            planHeard: heard, fetched: now)
     }
 
     var todosNow: PhoneTodos {

@@ -58,23 +58,31 @@ struct SessionDrawer: View {
             if let project = store.search.project {
                 SearchProjectChip(project: project, search: store.search)
             }
-            Button { if SwipeGuard.allowsTap() { store.startNew() } } label: {
-                HStack(spacing: 12) {
-                    PencilGlyph()
-                        .stroke(EdenTheme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                        .frame(width: 20, height: 20)
-                    Text("New session").font(.eden(size: 16, weight: .semibold)).foregroundStyle(EdenTheme.ink)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
+            // (On the iPhone, while the Mac sleeps, the wake card at the foot takes its place:
+            // a new session can't start then.)
+            if store.split || store.link != .asleep {
+                newSession
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.top, 9)
         .padding(.bottom, 10)
+    }
+
+    private var newSession: some View {
+        Button { if SwipeGuard.allowsTap() { store.startNew() } } label: {
+            HStack(spacing: 12) {
+                PencilGlyph()
+                    .stroke(EdenTheme.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .frame(width: 20, height: 20)
+                Text("New session").font(.eden(size: 16, weight: .semibold)).foregroundStyle(EdenTheme.ink)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - The list
@@ -116,7 +124,8 @@ struct SessionDrawer: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(group.sessions) { session in
                 DrawerRow(session: session, showsStatus: group.title == "Today",
-                          waiting: store.home.needsYou(session), current: session.id == store.openSession) {
+                          waiting: store.home.needsYou(session), current: session.id == store.openSession,
+                          paused: asleep && session.status == .working) {
                     store.open(session: session.id)
                 }
             }
@@ -183,9 +192,18 @@ struct SessionDrawer: View {
         .accessibilityLabel(count > 0 ? "\(title), \(count)" : title)
     }
 
+    /// The Mac said it went to sleep (the iPhone's layout: its working sessions show as paused).
+    private var asleep: Bool { !store.split && store.link == .asleep }
+
     // MARK: - The Mac and Settings
 
-    private var footer: some View {
+    @ViewBuilder private var footer: some View {
+        if store.split { macAndSettings } else { PhoneDrawerFoot() }
+    }
+
+    /// The iPad's (and, before the iPhone's redesign, the iPhone's): the Mac in use with how
+    /// it's connected, and Settings.
+    private var macAndSettings: some View {
         HStack(spacing: 10) {
             Menu {
                 ForEach(store.macs, id: \.baseURL) { mac in
@@ -249,19 +267,48 @@ struct SessionDrawer: View {
     }
 }
 
+/// The iPhone drawer's foot (redesign 8 A, until the home is the session list): Settings and
+/// today's cost beside it (the Usage button), the wake card while the Mac sleeps, and the
+/// Mac's line saying how the phone reaches it.
+struct PhoneDrawerFoot: View {
+    @Environment(EdenCodeStore.self) private var store
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                GCircleButton(glyph: GearGlyph(), label: "Settings") { if SwipeGuard.allowsTap() { store.show(.settings) } }
+                UsageButton()
+                Spacer(minLength: 0)
+            }
+            if store.link == .asleep {
+                WakeCard().padding(.top, 8)
+            }
+            MacLine()
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .overlay(alignment: .top) { Rectangle().fill(EdenTheme.divider).frame(height: 1) }
+    }
+}
+
 /// One session in the drawer: its name and (today) its one coloured word, the dot or spinner
-/// at the end; the open one sits on a lighter glass.
+/// at the end; the open one sits on a lighter glass. paused: it was working when the Mac went
+/// to sleep (a moon, "Paused while your Mac sleeps").
 struct DrawerRow: View {
     var session: PhoneSummary
     var showsStatus: Bool
     var waiting: Bool
     var current: Bool
+    var paused = false
     var action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
+    static let pausedWord = "Paused while your Mac sleeps"
+
     private var status: CodeStatus { waiting ? .needsYou : session.status }
     private var word: String {
-        GStatus.showsIndicator(status) ? GStatus.drawerWord(status) : GStatus.restingLine(session.updatedAt)
+        if paused { return Self.pausedWord }
+        return GStatus.showsIndicator(status) ? GStatus.drawerWord(status) : GStatus.restingLine(session.updatedAt)
     }
 
     var body: some View {
@@ -272,7 +319,7 @@ struct DrawerRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink).lineLimit(1)
                     if showsStatus {
-                        Text(word).font(.eden(size: 13)).foregroundStyle(GStatus.ink(status)).lineLimit(1)
+                        Text(word).font(.eden(size: 13)).foregroundStyle(paused ? EdenTheme.muted : GStatus.ink(status)).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -300,7 +347,9 @@ struct DrawerRow: View {
     }
 
     @ViewBuilder private var indicator: some View {
-        if status == .working {
+        if paused {
+            Image(systemName: "moon.fill").font(.eden(size: 12)).foregroundStyle(EdenTheme.chevron).accessibilityHidden(true)
+        } else if status == .working {
             Spinner(size: 14)
         } else {
             Circle().fill(EdenTheme.dot(status)).frame(width: 9, height: 9).accessibilityHidden(true)

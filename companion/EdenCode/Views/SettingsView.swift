@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings (from the drawer's gear): the Macs (switch, pair another, unpair), how away-from-home works, spoken
-/// replies, Live Activities, and the usage glance in full.
+/// replies, Live Activities, and (on the iPad) the usage glance in full: the iPhone's is the Usage page.
 struct SettingsView: View {
     @Environment(EdenCodeStore.self) private var store
     @State private var removing: Pairing?
@@ -39,7 +39,8 @@ struct SettingsView: View {
             Section("Lock Screen") {
                 Toggle("Live Activities for running sessions", isOn: $store.liveActivitiesOn)
             }
-            if let usage = store.usage {
+            // (On the iPhone it's the Usage page's, from its button on the home: the iPad keeps it here.)
+            if let usage = store.usage, store.split {
                 Section("Usage") {
                     LabeledContent("Today", value: Money.text(usage.today))
                     if usage.dayCap > 0 { LabeledContent("Daily cap", value: Money.text(usage.dayCap)) }

@@ -341,7 +341,8 @@ enum Keyboard {
     }
 }
 
-/// The Inbox, the Queue or Settings, opened from the drawer, with Done.
+/// The Inbox, the Queue or Settings, opened from the drawer, with Done; and Usage, from its
+/// button (the iPhone's).
 struct PanelSheet: View {
     var panel: EdenCodeStore.Panel
     @Environment(EdenCodeStore.self) private var store
@@ -353,6 +354,7 @@ struct PanelSheet: View {
                 case .inbox: InboxView()
                 case .queue: QueueView()
                 case .settings: SettingsView()
+                case .usage: UsageSheet()
                 }
             }
             .toolbar {
