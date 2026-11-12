@@ -162,6 +162,22 @@ final class PairPayloadTests: XCTestCase {
         }
     }
 
+    /// Something that isn't Eden Code answering at the address being paired with (a router's
+    /// page, another server on the port) is the address's fault: pairing says so, not "your
+    /// Mac's answer didn't make sense", which is what a paired Mac's unreadable answer says.
+    func testAnAddressThatIsntEdenCodeSaysToCheckTheAddress() throws {
+        let typed = try XCTUnwrap(PairingView.typedProblem(JarvisError.notJarvis))
+        XCTAssertTrue(typed.contains("isn’t Eden Code") && typed.contains("Check the address and the port"), typed)
+        XCTAssertFalse(typed.contains("didn’t make sense"), typed)
+        let scanned = PairingView.scanProblem(JarvisError.notJarvis)
+        XCTAssertTrue(scanned.contains("isn’t Eden Code") && scanned.contains("scan again"), scanned)
+        // Anything else reads as it does everywhere.
+        XCTAssertEqual(PairingView.typedProblem(JarvisError.unpaired), EdenCodeProblem.describe(JarvisError.unpaired))
+        for words in [typed, scanned] {
+            XCTAssertFalse(words.contains("—") || words.localizedCaseInsensitiveContains("jarvis") || words.contains("Secretary"), words)
+        }
+    }
+
     // MARK: - edencode://pair from the Camera app
 
     @MainActor

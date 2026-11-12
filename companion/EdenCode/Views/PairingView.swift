@@ -207,8 +207,20 @@ struct PairingView: View {
             "Something other than your Mac answered at its address, so the code wasn’t sent. Check you’re on the same Wi-Fi and scan again."
         case .unreachable, .timedOut, .connectionLost:
             "Can’t reach your Mac. Use the same Wi-Fi, or turn on Tailscale or sign in to your Eden account, then scan again."
+        case .notJarvis:
+            "Something answered at your Mac’s address, but it isn’t Eden Code. Check Eden Code is open on your Mac and scan again."
         default: EdenCodeProblem.describe(error) ?? "Something went wrong."
         }
+    }
+
+    /// What went wrong pairing with a typed address: one that answers but isn't Eden Code is
+    /// the address's fault, not "an answer that didn't make sense" (EdenCodeProblem's words for
+    /// a paired Mac's answer it can't read).
+    nonisolated static func typedProblem(_ error: Error) -> String? {
+        if (error as? JarvisError) == .notJarvis {
+            return "Something answered at that address, but it isn’t Eden Code. Check the address and the port (usually 8765)."
+        }
+        return EdenCodeProblem.describe(error)
     }
 
     private func probe() {
@@ -227,7 +239,7 @@ struct PairingView: View {
                 #endif
             } catch {
                 working = false
-                problem = EdenCodeProblem.describe(error)
+                problem = Self.typedProblem(error)
             }
         }
     }
@@ -248,7 +260,7 @@ struct PairingView: View {
                 #if DEBUG
                 print("Eden Code pairing failed: \(error)")
                 #endif
-                problem = EdenCodeProblem.describe(error)
+                problem = Self.typedProblem(error)
             }
         }
     }
