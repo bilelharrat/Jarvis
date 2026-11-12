@@ -319,7 +319,8 @@ targets:
       # Lock Screen, Usage, new task on the list): companion/BUILD-12-NOTES.md.
       # 13 for the App Store (contrast, privacy manifests, push environment, failure states,
       # a quicker transcript): companion/BUILD-13-NOTES.md.
-      CURRENT_PROJECT_VERSION: "13"
+      # 14 for the session's plan folding (a long plan filled the screen): companion/BUILD-14-NOTES.md.
+      CURRENT_PROJECT_VERSION: "14"
       GENERATE_INFOPLIST_FILE: false
       TARGETED_DEVICE_FAMILY: "1,2"
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
@@ -388,7 +389,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.widgets
       INFOPLIST_FILE: EdenCodeWidgets/Info.plist
-      CURRENT_PROJECT_VERSION: "13"  # (an extension's build number is its app's)
+      CURRENT_PROJECT_VERSION: "14"  # (an extension's build number is its app's)
       GENERATE_INFOPLIST_FILE: false
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
       TARGETED_DEVICE_FAMILY: "1,2"
@@ -421,7 +422,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.notify
       INFOPLIST_FILE: EdenCodeNotify/Info.plist
-      CURRENT_PROJECT_VERSION: "13"  # (an extension's build number is its app's)
+      CURRENT_PROJECT_VERSION: "14"  # (an extension's build number is its app's)
       GENERATE_INFOPLIST_FILE: false
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
       TARGETED_DEVICE_FAMILY: "1,2"
