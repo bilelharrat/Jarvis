@@ -21,6 +21,7 @@ struct BackgroundJobsBar: View, Equatable {
     @State private var open: Bool
     @ScaledMetric(relativeTo: .footnote) private var line: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Up to this many sit on the line itself.
     static let few = 2
@@ -95,7 +96,9 @@ struct BackgroundJobsBar: View, Equatable {
                     .font(.eden(size: 13, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(EdenTheme.ink2)
-                    .lineLimit(1)
+                    // (Two lines at the largest text sizes, not "4 running in th…".)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 Text("›")
                     .font(.eden(size: 17, weight: .medium))

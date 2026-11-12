@@ -293,9 +293,11 @@ final class EdenCodeStore {
         async let options = try? backend?.options()
         async let usage = try? backend?.usage()
         async let todos = try? backend?.todos()
-        if let found = await options { self.options = found }
+        // (Each only when it changes: setting an @Observable property tells every view that
+        // reads it, even to the same value; the iPad's input bar reads the options.)
+        if let found = await options, found != self.options { self.options = found }
         if let found = await usage { took(found) }
-        if let found = await todos { self.todos = found }
+        if let found = await todos, found != self.todos { self.todos = found }
     }
 
     func refreshHome() async {
@@ -309,7 +311,8 @@ final class EdenCodeStore {
             }
             // (Each only when it changes: a poll every 5 s mostly brings the same, and setting
             // an @Observable property tells every view that reads it even when it's the same:
-            // the list, the session's back button, the Mac line and the bar drew each time.)
+            // the list, the session's back button, the Mac line, the bar and the session screen,
+            // which reads the cards waiting, drew each time.)
             if home != found { home = found }
             if !loaded { loaded = true }
             land()
@@ -660,12 +663,20 @@ final class EdenCodeStore {
     // MARK: - Doing
 
     /// Answers a card (Face ID first for a risky yes, as the Mac asks Touch ID). False when
-    /// the owner didn't confirm or the Mac didn't take it.
+    /// the owner didn't confirm or the Mac didn't take it. reason: what Face ID says where it
+    /// asks (an "always" says its scope: "Don't ask again for wrangler d1 commands in askeden").
     @discardableResult
-    func answer(_ card: PhoneCard, _ choice: ApprovalChoice, feedback: String? = nil) async -> Bool {
-        if card.macOnly && !choice.isNegative { return false }
+    func answer(_ card: PhoneCard, _ choice: ApprovalChoice, feedback: String? = nil, reason: String? = nil) async -> Bool {
+        if card.macOnly && !choice.isNegative && choice.id != card.noChoice.id { return false }
         if card.needsFaceID(choice) {
-            guard await OwnerCheck.confirm("Allow this on your Mac") else { return false }
+            #if DEBUG
+            let skip = EdenDebug.skipUnlock  // (UI tests: the simulator's passcode isn't ours)
+            #else
+            let skip = false
+            #endif
+            if !skip {
+                guard await OwnerCheck.confirm(reason ?? "Allow this on your Mac") else { return false }
+            }
         }
         do {
             let ok = try await backend?.answer(card: card.id, choice: choice.id, feedback: feedback)

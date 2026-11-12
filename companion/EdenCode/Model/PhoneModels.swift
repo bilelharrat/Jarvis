@@ -79,20 +79,24 @@ struct PhoneCard: Identifiable, Equatable, Sendable, Decodable {
     var tool: String
     /// The isolated copy's slug, for a Land or Discard card the phone put up.
     var copy: String?
+    /// The step's own few words ("Run a database migration": a Bash call's description), when
+    /// the Mac sends them (2026-11-11); "" otherwise.
+    var summary: String
 
     var id: String { approval.id }
     var taskID: Int? { approval.taskID }
 
-    init(approval: Approval, macOnly: Bool = false, faceID: Bool = false, tool: String = "", copy: String? = nil) {
+    init(approval: Approval, macOnly: Bool = false, faceID: Bool = false, tool: String = "", copy: String? = nil, summary: String = "") {
         self.approval = approval
         self.macOnly = macOnly
         self.faceID = faceID
         self.tool = tool
         self.copy = copy
+        self.summary = summary
     }
 
     private enum Key: String, CodingKey {
-        case tool, copy
+        case tool, copy, summary
         case macOnly = "mac_only"
         case faceID = "face_id"
     }
@@ -104,19 +108,102 @@ struct PhoneCard: Identifiable, Equatable, Sendable, Decodable {
         tool = c.text(.tool) ?? ""
         faceID = c.flag(.faceID) ?? (tool == "Bash")
         copy = c.text(.copy).flatMap { $0.isEmpty ? nil : $0 }
+        summary = c.text(.summary)?.trimmed ?? ""
     }
 
-    /// The answers that say yes (every choice but the negative ones).
-    var yesChoices: [ApprovalChoice] { approval.choices.filter { !$0.isNegative } }
-    /// The no.
-    var noChoice: ApprovalChoice { approval.choices.first(where: \.isNegative) ?? ApprovalChoice(id: "deny", label: "Deny") }
-    /// A yes that allows from now on ("Always allow migrations in this project").
+    /// The answers that say yes (every choice but the no).
+    var yesChoices: [ApprovalChoice] {
+        let no = noChoice.id
+        return approval.choices.filter { !$0.isNegative && $0.id != no }
+    }
+    /// The no: the negative one; a Claude question's Skip, a plan's Keep planning (a Mac's
+    /// "skip" and "plan_keep" read as yeses before, so a question showed Skip twice).
+    var noChoice: ApprovalChoice {
+        approval.choices.first(where: \.isNegative)
+            ?? approval.choices.first { ["skip", "plan_keep"].contains($0.id.lowercased()) }
+            ?? ApprovalChoice(id: "deny", label: "Deny")
+    }
+    /// A yes that allows from now on ("Yes, and don't ask again for wrangler d1 commands in askeden").
     func isStanding(_ choice: ApprovalChoice) -> Bool {
         "\(choice.id) \(choice.label)".lowercased().contains("always")
     }
     /// Face ID before this answer.
     func needsFaceID(_ choice: ApprovalChoice) -> Bool {
-        !choice.isNegative && (faceID || isStanding(choice))
+        !choice.isNegative && choice.id != noChoice.id && (faceID || isStanding(choice))
+    }
+
+    /// A Claude plan to approve (ExitPlanMode: Go, auto-accept edits / Go, ask before edits /
+    /// Keep planning): its answers are options, as a question's are.
+    var isPlan: Bool { approval.askKind == "plan" || tool == "ExitPlanMode" }
+
+    /// The plain yes (Allow): the first yes that isn't a standing one.
+    var allowChoice: ApprovalChoice? { yesChoices.first { !isStanding($0) } }
+    /// "Always for this command": the Mac's standing yes, when it offers one.
+    var standingChoice: ApprovalChoice? { yesChoices.first(where: isStanding) }
+    /// The small link under Allow: the Mac's other yes ("Always for this command", "Allow all
+    /// edits this session"), when it has one.
+    var linkChoice: ApprovalChoice? {
+        let allow = allowChoice?.id
+        return standingChoice ?? yesChoices.first { $0.id != allow }
+    }
+
+    /// The link's words: "Always for this command" for a command's standing yes (its scope is
+    /// what Face ID then says), the Mac's own words otherwise.
+    func linkWords(_ choice: ApprovalChoice) -> String {
+        if isStanding(choice) { return tool == "Bash" ? "Always for this command" : "Always allow this" }
+        if choice.id == "allow_edits" { return "Allow all edits this session" }
+        return choice.label
+    }
+
+    /// The iPhone's small card above the input box (redesign 4 A): a yes-or-no on a step
+    /// (Deny, Allow, maybe Always). A question, a plan and a card only the Mac may allow keep
+    /// the full card (their options, or the Mac's own answer), above the input box too.
+    var compact: Bool { !approval.isQuestion && !isPlan && !macOnly && allowChoice != nil }
+
+    /// The card's one line: the step's own words when the Mac sends them ("Run a database
+    /// migration"), else the question without its "Eden Code in askeden wants to" ("Run a
+    /// command"), else the question.
+    var line: String {
+        if !summary.isEmpty { return summary }
+        let question = approval.question.trimmed
+        if let wants = question.range(of: " wants to ") {
+            let rest = question[wants.upperBound...]
+            if !rest.isEmpty { return rest.prefix(1).uppercased() + rest.dropFirst() }
+        }
+        return question
+    }
+
+    /// The command (or what the step touches), without the Mac's "$ " prompt.
+    var command: String {
+        let detail = approval.detail
+        return detail.hasPrefix("$ ") ? String(detail.dropFirst(2)) : detail
+    }
+
+    /// What the words typed in the input box answer while this card waits: a question's own
+    /// words ("other"), a plan's Keep planning (with what to change), else the no (with what
+    /// to do instead: the Mac's "No, and tell Claude what to do differently").
+    var wordsChoice: ApprovalChoice {
+        if approval.isQuestion, approval.freeChoices.contains("other") { return ApprovalChoice(id: "other", label: "Other") }
+        return noChoice
+    }
+
+    /// What the input box says under this card: what typing there does (wordsChoice).
+    var boxPrompt: String {
+        if approval.isQuestion { return "Or answer in your own words…" }
+        if isPlan { return "Or say what to change…" }
+        return "Or say what to do instead…"
+    }
+
+    /// What Face ID says before a standing yes: its scope, in the Mac's words ("Don't ask
+    /// again for wrangler d1 commands in askeden").
+    func standingReason(_ choice: ApprovalChoice) -> String {
+        var words = choice.label.trimmed
+        for lead in ["Yes, and ", "Yes and ", "Yes, "] where words.hasPrefix(lead) {
+            words = String(words.dropFirst(lead.count))
+            break
+        }
+        guard !words.isEmpty else { return "Allow this from now on" }
+        return words.prefix(1).uppercased() + words.dropFirst()
     }
 }
 
@@ -758,6 +845,8 @@ struct PhoneView: Equatable, Sendable, Decodable {
     /// Model Router is on: modelLabel says "Model Router", routedLabel the model it last chose.
     var router = false
     var routedLabel = ""
+    /// The effort it thinks at (low … max), when the Mac says (2026-11-11); "" from an older Mac.
+    var effort = ""
     var live = ""
     var todos: [Todo] = []
     /// Its background jobs, oldest first (a Mac before 2026-11-11 sends none).
@@ -779,6 +868,7 @@ struct PhoneView: Equatable, Sendable, Decodable {
 
     private enum Key: String, CodingKey {
         case id, title, project, status, doing, mode, model, live, todos, background, cards, copy, next, seen, v, entries, changed, more, before
+        case effort
         case modeLabel = "mode_label"
         case modelLabel = "model_label"
         case router
@@ -801,6 +891,7 @@ struct PhoneView: Equatable, Sendable, Decodable {
         modelLabel = ModelMenu.friendly(c.text(.modelLabel) ?? model, ref: model)
         router = c.flag(.router) ?? (model == ModelMenu.routerRef)
         routedLabel = c.text(.routedLabel) ?? ""
+        effort = c.text(.effort) ?? ""
         live = c.text(.live) ?? ""
         todos = c.list(Todo.self, .todos)
         background = c.list(Job.self, .background)

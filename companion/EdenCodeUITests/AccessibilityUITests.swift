@@ -23,9 +23,9 @@ final class AccessibilityUITests: EdenUITestCase {
             pause(2.5)
             // (A diff's lines are its code's lines, 18 pt each, as in any code view; a tap on one
             // comments on it, and each change has its own 40 pt comment button too.)
-            // (The input bar's Dictate is EdenComposer's: its own lane's file, reported there.)
+            // (The iPhone's input box, 5 A, gives Dictate its 44 pt too.)
             let found = try findings(.hitRegion).filter {
-                !$0.contains(": Added ") && !$0.contains(": Removed ") && !$0.contains(": Line ") && !$0.contains(": Dictate ")
+                !$0.contains(": Added ") && !$0.contains(": Removed ") && !$0.contains(": Line ")
             }
             XCTAssertEqual(found, [], "\(screen): \(found.joined(separator: "; "))")
             app.terminate()
@@ -107,11 +107,13 @@ final class AccessibilityUITests: EdenUITestCase {
     /// were a fixed 50 pt, the title broke into "Chan / ges").
     func testNoWordsCutShortAtTheLargestTextSizes() throws {
         launch("session:6", biggest)
-        let no = app.buttons["Not now"]
+        // (The iPhone's small card, 4 A: Deny and Allow grow with their words too.)
+        let no = app.buttons["Deny"], yes = app.buttons["Allow, with Face ID"]
         XCTAssertTrue(no.waitForExistence(timeout: 10))
         pause(1.5)
         shot("big-session-6")
-        XCTAssertGreaterThan(no.frame.height, 60, "Not now was cut to fit 50 pt")
+        XCTAssertGreaterThanOrEqual(no.frame.height, 46, "Deny was cut to fit")
+        XCTAssertEqual(no.frame.height, yes.frame.height, accuracy: 1, "Deny and Allow aren't one height")
         XCTAssertEqual(try findings(.textClipped), [])
         app.terminate()
 

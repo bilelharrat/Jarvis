@@ -52,7 +52,7 @@ final class SwipeUITests: EdenUITestCase {
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: level)))
         pause(1)
         shot("swipe-2-from-allow")
-        XCTAssertTrue(element("Can I add the passkeys table?").exists, "the card the swipe crossed was answered")
+        XCTAssertTrue(element("Run a database migration").exists, "the card the swipe crossed was answered")
         XCTAssertTrue(titlePill("Passkey sign-in").exists, "the swipe left the session")
     }
 }

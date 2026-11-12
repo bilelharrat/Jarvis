@@ -41,6 +41,9 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     /// Words the demo's search was asked for (with -EDENCODESearchSlowCode, the first answer
     /// for each comes with its code cut short).
     private var searchedWords: Set<String> = []
+    /// The model, effort and mode picked in a session's sheet (the input box's label), by
+    /// session: "model" (a ref), "effort", "mode".
+    private var picks: [Int: [String: String]] = [:]
     /// When this demo began: its sessions' times count back from then, so the home view it
     /// answers stays the same from one poll to the next until something in it changes, as a
     /// Mac's does (counted from each poll, the demo redrew the session screen every 5 s).
@@ -61,6 +64,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             archived = []
             started = []
             prompts = [:]
+            picks = [:]
             answeredAt = Date()
             origin = Date()
         }
@@ -74,6 +78,9 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     private var version: String {
         lock.withLock {
             "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)-\(stoppedJobs.count)-\(stopped.count)-\(archived.count)-\(started.count)-\(gone.count)"
+                + (picks.isEmpty ? "" : "-" + picks.keys.sorted().map { id in
+                    (picks[id] ?? [:]).sorted { $0.key < $1.key }.map { "\(id)\($0.key)=\($0.value)" }.joined(separator: ",")
+                }.joined(separator: ";"))
         }
     }
 
@@ -138,10 +145,11 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     static let migrationCard = PhoneCard(
         approval: Approval(id: "c-migrate", question: "Can I add the passkeys table?",
                            detail: "wrangler d1 migrations apply eden --remote",
-                           choices: [ApprovalChoice(id: "allow", label: "Allow"), ApprovalChoice(id: "always", label: "Always allow migrations in this project"),
+                           choices: [ApprovalChoice(id: "allow", label: "Allow"),
+                                     ApprovalChoice(id: "always", label: "Yes, and don't ask again for wrangler d1 commands in askeden"),
                                      ApprovalChoice(id: "deny", label: "Deny")],
                            source: .code, taskID: 6),
-        faceID: true, tool: "Bash")
+        faceID: true, tool: "Bash", summary: "Run a database migration")
 
     static var questionCard: PhoneCard {
         var approval = Approval(id: "c-question", question: "Which sign-in should the button use?",
@@ -224,8 +232,12 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         v.status = summary?.status ?? .working
         v.mode = summary?.mode ?? "ask"
         v.modeLabel = CodeModes.name(v.mode)
-        v.model = "claude:opus"
-        v.modelLabel = summary?.model ?? "Opus 5.5"
+        // (Its model by the list's short name: "Sonnet 5.5" is Claude Sonnet 5.5's row.)
+        let named = summary?.model ?? "Opus 5.5"
+        let row = optionsNow.models.first { !$0.router && ($0.name == named || $0.name.hasSuffix(" " + named)) }
+        v.model = row?.ref ?? "claude:opus"
+        v.modelLabel = row?.name ?? named
+        v.effort = "medium"
         v.doing = v.status == .working ? (summary?.step.isEmpty == false ? summary?.step ?? "" : "Running tests · 3 of 41") : ""
         #if DEBUG
         if id == 99 {
@@ -248,17 +260,18 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             return v
         }
         #endif
-        let now = lock.withLock { origin }
-        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         if let asked = lock.withLock({ prompts[id] }) {
             // Started from the list's new-task bar: what was asked, when it was asked.
             let since = lock.withLock { started.first { $0.id == id }?.updatedAt }
             v.entries = [PhoneEntry(i: 1, role: .user, text: asked, at: since)]
             v.entries += lock.withLock { sent[id] ?? [] }
+            applyPicks(&v)
             v.next = v.entries.last?.i ?? 0
             v.v = version
             return v
         }
+        let now = lock.withLock { origin }
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         if id == 11 {
             v.model = "router"
             v.modelLabel = "Model Router"
@@ -278,12 +291,15 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             }
             #endif
         } else if id == 6 {
-            // GAsk.dc.html
+            // GAsk.dc.html, as the redesign's 04-approval-a draws it.
             v.entries = [
-                PhoneEntry(i: 1, role: .user, text: "Add passkey sign-in to the site.", at: ago(14)),
-                PhoneEntry(i: 2, role: .tool, text: "Wrote the sign-in flow", at: ago(12)),
-                PhoneEntry(i: 3, role: .tool, text: "24 tests passed", at: ago(10)),
-                PhoneEntry(i: 4, role: .assistant, text: "Done with the code. The last step is the database: I need to add one table for passkeys.", at: ago(9)),
+                PhoneEntry(i: 1, role: .user, text: "Add passkey sign-in to the site. Keep email links as the fallback.", at: ago(14)),
+                PhoneEntry(i: 2, role: .assistant, text: "On it. Passkeys need a sign-in flow, two endpoints and one table. I’ll write and test the code first, then ask before I touch the database.", at: ago(13.5)),
+                PhoneEntry(i: 3, role: .tool, text: "Read auth.ts and sign-in.js", at: ago(13)),
+                PhoneEntry(i: 4, role: .tool, text: "Wrote the sign-in flow", at: ago(12)),
+                PhoneEntry(i: 5, role: .tool, text: "Wrote migration 0042_passkeys.sql", at: ago(11)),
+                PhoneEntry(i: 6, role: .tool, text: "24 tests passed", at: ago(10)),
+                PhoneEntry(i: 7, role: .assistant, text: "Done with the code. The last step is the database: I need to add one table for passkeys.", at: ago(9)),
             ]
         } else {
             // GChat.dc.html: a turn that fixed it (its receipt: the four files Changes shows), then the one under
@@ -308,9 +324,31 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         v.entries += lock.withLock { sent[id] ?? [] }
         let stopped = lock.withLock { stoppedJobs }
         v.background = (Self.jobs[id] ?? []).filter { !stopped.contains($0.id) }
+        applyPicks(&v)
         v.next = v.entries.last?.i ?? 0
         v.v = version
         return v
+    }
+
+    /// What was picked in the session's sheet (model, effort, mode), over what the demo says.
+    private func applyPicks(_ v: inout PhoneView) {
+        let id = v.id
+        guard let picked = lock.withLock({ picks[id] }) else { return }
+        if let ref = picked["model"], let row = optionsNow.models.first(where: { $0.ref == ref }) {
+            v.model = row.ref
+            v.modelLabel = row.name
+            v.router = row.router
+            v.routedLabel = row.router ? "Claude Sonnet 5.5" : ""
+        }
+        if let effort = picked["effort"] { v.effort = effort }
+        if let mode = picked["mode"] {
+            v.mode = mode
+            v.modeLabel = CodeModes.name(mode)
+        }
+    }
+
+    private func pick(_ key: String, _ value: String, session id: Int) {
+        lock.withLock { picks[id, default: [:]][key] = value }
     }
 
     /// "Resume after restart", as the redesign's mockups draw it (03-session-a): a turn of 12
@@ -653,8 +691,14 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         }
         return PhoneOK(ok: true)
     }
-    func setMode(id: Int, mode: String) async throws -> PhoneOK { PhoneOK(ok: true) }
-    func setModel(id: Int, ref: String) async throws -> PhoneOK { PhoneOK(ok: true) }
+    func setMode(id: Int, mode: String) async throws -> PhoneOK {
+        pick("mode", mode, session: id)
+        return PhoneOK(ok: true)
+    }
+    func setModel(id: Int, ref: String) async throws -> PhoneOK {
+        pick("model", ref, session: id)
+        return PhoneOK(ok: true)
+    }
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
         try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: nil)
     }
@@ -732,6 +776,11 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
 
     /// The window's actions, as the iPad's panes use them: sample answers, nothing changes.
     func action(_ name: String, session: Int?, fields: [String: JSONValue], timeout: TimeInterval) async throws -> CodeActionResult {
+        // The input box's sheet: an effort, Plan or Bypass (the window's own effort and mode).
+        if ["effort", "mode"].contains(name), let session, let value = fields[name]?.stringValue {
+            pick(name, value, session: session)
+            return CodeActionResult(["ok": true])
+        }
         switch name {
         case "files":
             let files: [JSONValue] = Self.demoFiles.map { .string($0) }

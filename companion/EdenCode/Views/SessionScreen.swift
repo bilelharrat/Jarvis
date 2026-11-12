@@ -6,9 +6,10 @@ import SwiftUI
 /// owner, 01-home A-2; the title pill with the session's name and one coloured word,
 /// "Working · askeden"; ✎ starts a new session); the owner's words in blue,
 /// Eden's replies in frosted bubbles, steps in one glass panel of ✓ lines, "N files changed ›"
-/// (the Changes screen), one live status line; Eden chat's input bar at the bottom. A card
-/// that waits on the owner takes the input bar's place (G4, GAsk.dc.html) until answered, or
-/// until "Reply instead".
+/// (the Changes screen), one live status line; the input box at the bottom. On the iPhone
+/// (5 A, 4 A) it's PhoneComposer, its model label over it, and a card that waits sits right
+/// on it, the box answering it in words; on the iPad, Eden chat's input bar, whose place a
+/// card takes (G4, GAsk.dc.html) until answered, or until "Reply instead".
 struct SessionScreen: View {
     let id: Int
     @Environment(EdenCodeStore.self) private var store
@@ -20,8 +21,10 @@ struct SessionScreen: View {
     @State private var confirmCopy: String?
     /// Cards answered here, hidden before the Mac's next answer drops them.
     @State private var answered: Set<String> = []
-    /// "Reply instead": the card whose question the input bar answers in words.
+    /// "Reply instead" (the iPad): the card whose question the input bar answers in words.
     @State private var replyingTo: String?
+    /// The iPhone's model, effort and mode sheet (its input box's label), open.
+    @State private var choosingSettings = false
     /// The owner has scrolled the transcript, and it's within a screen of its top: the older
     /// pages load then (readBack).
     @State private var scrolled = false
@@ -92,6 +95,10 @@ struct SessionScreen: View {
                 #endif
             }
             if !watching, let model { watching = true; model.start() }
+            #if DEBUG
+            // -EDENCODEModels YES: the iPhone's model, effort and mode sheet open (screenshots).
+            if EdenDebug.models && chat { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { choosingSettings = true } }
+            #endif
         }
         .onDisappear {
             if watching { watching = false; model?.stopWatching() }
@@ -113,6 +120,15 @@ struct SessionScreen: View {
             }
         } message: {
             Text("Your Mac puts up its card; answer it here or there.")
+        }
+        .sheet(isPresented: $choosingSettings) {
+            if let model {
+                SessionSettingsFor(model: model)
+                    // (As 05-composer-a-2 draws it: the session's title still in sight above it,
+                    // and its three groups whole on a 6.3" iPhone, Bypass included.)
+                    .presentationDetents([.fraction(0.92), .large])
+                    .presentationBackground(.regularMaterial)
+            }
         }
     }
 
@@ -483,7 +499,9 @@ struct SessionScreen: View {
     }
 
     @ViewBuilder private func bottom(room: CGFloat) -> some View {
-        if let card = pendingCard, replyingTo != card.id {
+        if chat {
+            phoneBottom(room: room)
+        } else if let card = pendingCard, replyingTo != card.id {
             AskCard(card: card,
                     onReply: card.macOnly ? nil : { replyingTo = card.id },
                     onAnswered: { answered.insert(card.id) })
@@ -501,17 +519,101 @@ struct SessionScreen: View {
         return card
     }
 
+    /// The iPhone's bottom (the redesign's 4 A and 5 A): a card that waits sits right on the
+    /// input box (8 pt apart), which stays and reads "Or say what to do instead…"; the box's
+    /// model label comes back once the card is answered.
+    private func phoneBottom(room: CGFloat) -> some View {
+        let card = pendingCard
+        return VStack(spacing: 8) {
+            jobsBar(room: room)
+            if let card {
+                // (At the largest text sizes the card's words scroll inside it past a share of
+                // the screen, so the card, the box and some transcript all fit.)
+                Group {
+                    if card.compact {
+                        CompactAskCard(card: card, topMost: max(110, room * 0.24), onAnswered: { answered.insert(card.id) })
+                    } else {
+                        // (A question, a plan, one only the Mac may allow: the full card.)
+                        AskCard(card: card, most: max(220, room * 0.5), onAnswered: { answered.insert(card.id) })
+                    }
+                }
+                .id(card.id)
+                .padding(.horizontal, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            notes
+            PhoneComposer(
+                draft: draft,
+                working: model?.working ?? false,
+                answering: card != nil,
+                answerPrompt: card?.boxPrompt ?? "",
+                label: model.map { ModelLabelText.session($0.view) } ?? ModelLabelText(model: "Model", effort: "", mode: ""),
+                showsLabel: card == nil,
+                dictating: dictation.listening,
+                talking: speaker.speaking == "last",
+                attachments: pictures.count,
+                // (A swipe across the box, to open the drawer, presses none of them: SwipeGuard.)
+                onSend: { if SwipeGuard.allowsTap() { submit(steer: false) } },
+                onSteer: { if SwipeGuard.allowsTap() { submit(steer: true) } },
+                onQueue: { if SwipeGuard.allowsTap() { submit(steer: false) } },
+                onStop: { if SwipeGuard.allowsTap() { Task { await model?.stop() } } },
+                onDictate: { Task { await dictation.toggle() } },
+                onTalk: {
+                    if let last = model?.entries.last(where: { $0.role == .assistant }) { speaker.toggle(last.text, id: "last") }
+                },
+                onSettings: { if SwipeGuard.allowsTap() { choosingSettings = true } },
+                onPictures: { items in Task { pictures += await Self.load(items) } }
+            )
+            .padding(.horizontal, 4)
+        }
+        .padding(.bottom, -4)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: card?.id)
+    }
+
+    /// The session's background jobs, on their line above the input bar.
+    @ViewBuilder private func jobsBar(room: CGFloat) -> some View {
+        if let model, !model.view.background.isEmpty {
+            BackgroundJobsBar(session: id, mac: store.current.map(MacStore.key) ?? "", jobs: model.view.background,
+                              stopping: model.stoppingJobs,
+                              listMost: room / 4) { job in Task { await model.stopBackground(job) } }
+                .equatable()
+                .padding(.horizontal, 12)
+                .transition(.opacity)
+        }
+    }
+
+    /// What was said a moment ago (where a message went), dictation's problem, the pictures.
+    @ViewBuilder private var notes: some View {
+        if let said = model?.said {
+            Text(said).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+        }
+        if let problem = dictation.problem {
+            Text(problem).font(.eden(size: 12)).foregroundStyle(EdenTheme.failInk)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+        }
+        if !pictures.isEmpty {
+            HStack(spacing: 6) {
+                Label("\(pictures.count) picture\(pictures.count == 1 ? "" : "s")", systemImage: "photo")
+                // (A 44 pt target on a capsule drawn 30 pt tall.)
+                Button { pictures = [] } label: {
+                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .padding(.vertical, -7)
+                .accessibilityLabel("Remove pictures")
+            }
+            .font(.eden(size: 12, weight: .medium)).foregroundStyle(EdenTheme.ink2)
+            .padding(.leading, 10)
+            .gGlass(Capsule())
+        }
+    }
+
     private func composer(room: CGFloat) -> some View {
         let view = model?.view
         return VStack(spacing: 6) {
-            if let model, !model.view.background.isEmpty {
-                BackgroundJobsBar(session: id, mac: store.current.map(MacStore.key) ?? "", jobs: model.view.background,
-                                  stopping: model.stoppingJobs,
-                                  listMost: room / 4) { job in Task { await model.stopBackground(job) } }
-                    .equatable()
-                    .padding(.horizontal, 12)
-                    .transition(.opacity)
-            }
+            jobsBar(room: room)
             if let card = replyCard {
                 Button { replyingTo = nil } label: {
                     HStack(spacing: 6) {
@@ -575,19 +677,22 @@ struct SessionScreen: View {
         let attached = pictures
         dictation.stop()
         draft.text = ""
-        pictures = []
-        if let card = replyCard {
-            // "Reply instead": the card's no, with the owner's words for what to do instead.
+        // A card waits: the words are its answer (the iPhone's box, under its card; the iPad's
+        // after "Reply instead"): its no with what to do instead, a question's own words, a
+        // plan's Keep planning with what to change. Pictures stay for the next message.
+        if let card = chat ? pendingCard : replyCard, !message.trimmed.isEmpty {
             Task {
-                if await store.answer(card, card.noChoice, feedback: message.trimmed) {
+                if await store.answer(card, card.wordsChoice, feedback: message.trimmed) {
                     answered.insert(card.id)
                     replyingTo = nil
                 } else {
                     draft.text = message
+                    model?.said = "Your Mac didn’t take that answer. Your words are back in the box."
                 }
             }
             return
         }
+        pictures = []
         following = true
         Task {
             let sent = await model?.send(message, steer: steer, pictures: attached) ?? false

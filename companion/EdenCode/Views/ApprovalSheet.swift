@@ -9,6 +9,9 @@ struct AskCard: View {
     let card: PhoneCard
     /// "Reply instead"; nil where there's no input bar to reply in.
     var onReply: (() -> Void)?
+    /// The most it may take at the largest text sizes; past that its words scroll inside it
+    /// (the iPhone's, over the input box: the two didn't fit a screen, and their words overlapped).
+    var most: CGFloat = .infinity
     var onAnswered: () -> Void = {}
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
@@ -19,6 +22,14 @@ struct AskCard: View {
     private var yes: ApprovalChoice? { card.yesChoices.first { !card.isStanding($0) } }
 
     var body: some View {
+        LargeTextScroll(most: most) { content.padding(16) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .gGlass(RoundedRectangle(cornerRadius: 30, style: .continuous), white: 0.55, shadowRadius: 20, shadowY: 16, shadowOpacity: 0.2)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Eden Code asks")
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(card.approval.question)
                 .font(.eden(size: 17, weight: .semibold))
@@ -42,18 +53,13 @@ struct AskCard: View {
             if let problem {
                 Text(problem).font(.eden(size: 13)).foregroundStyle(EdenTheme.failInk)
             }
-            if card.approval.isQuestion && !card.macOnly {
+            if (card.approval.isQuestion || card.isPlan) && !card.macOnly {
                 options
             } else {
                 buttons
             }
             links
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .gGlass(RoundedRectangle(cornerRadius: 30, style: .continuous), white: 0.55, shadowRadius: 20, shadowY: 16, shadowOpacity: 0.2)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Eden Code asks")
     }
 
     private var command: some View {
@@ -69,6 +75,7 @@ struct AskCard: View {
     static func why(_ card: PhoneCard) -> String {
         if card.macOnly { return "This one needs Touch ID on your Mac. You can say no here; to allow it, answer on your Mac." }
         if card.approval.isQuestion { return "Pick one, or reply in your own words." }
+        if card.isPlan { return "Pick how it goes on, or say what to change." }
         if card.faceID { return "It runs this on your Mac. Face ID makes sure it’s you first." }
         return "The session waits for your answer."
     }
@@ -77,7 +84,7 @@ struct AskCard: View {
     /// question's "Skip").
     static func noLabel(_ card: PhoneCard) -> String {
         let no = card.noChoice
-        if card.approval.isQuestion { return no.label }
+        if card.approval.isQuestion || card.isPlan { return no.label }
         return ["deny", "no", "reject"].contains(no.id.lowercased()) || ["deny", "no"].contains(no.label.lowercased()) ? "Not now" : no.label
     }
 
@@ -132,7 +139,7 @@ struct AskCard: View {
 
     /// "Reply instead"; a question's skip; the always-allow answers.
     @ViewBuilder private var links: some View {
-        let skip = card.approval.isQuestion && !card.macOnly
+        let skip = (card.approval.isQuestion || card.isPlan) && !card.macOnly
         if onReply != nil || skip || (!standing.isEmpty && !card.macOnly) {
             HStack(spacing: 22) {
                 if skip {
@@ -185,20 +192,241 @@ struct AskCard: View {
     }
 }
 
+/// The iPhone's small card above the input box (the redesign's 4 A, the owner's pick,
+/// 2026-11-11; approval.css .ask-mini): what the step wants in one line with its icon ("Run a
+/// database migration", the step's own words when the Mac sends them), the command in small
+/// mono under it (a tap shows all of it), Deny and Allow (Face ID first) as big buttons, and
+/// the Mac's other yes as a small link ("Always for this command", after Face ID, which says
+/// its scope). The input box stays under it: what's typed there goes back as the no, with the
+/// words (SessionScreen.submit). 153 pt at the default text size; it grows with the text.
+struct CompactAskCard: View {
+    let card: PhoneCard
+    /// The most its line and command may take at the largest text sizes; past that they scroll
+    /// and Deny, Allow and the link stay in sight (with the input box under it, all of it at
+    /// once didn't fit a screen: the link's words ran over the buttons and the box).
+    var topMost: CGFloat = .infinity
+    var onAnswered: () -> Void = {}
+    @Environment(EdenCodeStore.self) private var store
+    @State private var working = false
+    @State private var problem: String?
+    /// The whole command (a tap on the card's top), not its first line.
+    @State private var whole = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The icon's column and the command's indent under the line (17 and 25 pt), grown with the text.
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 25
+
+    var body: some View {
+        let _ = BodyCount.tick("CompactAskCard")
+        VStack(alignment: .leading, spacing: 0) {
+            LargeTextScroll(most: topMost) { top }
+            if let problem {
+                Text(problem)
+                    .font(.eden(size: 13))
+                    .foregroundStyle(EdenTheme.failInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
+            buttons.padding(.top, 12)
+            if let other = card.linkChoice {
+                link(other)
+            } else {
+                Color.clear.frame(height: 14)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .gGlass(RoundedRectangle(cornerRadius: 24, style: .continuous), white: 0.55, shadowRadius: 14, shadowY: 10, shadowOpacity: 0.16)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Eden Code asks")
+        .accessibilityIdentifier("approval-card")
+    }
+
+    /// The icon, the one line and the command; a tap shows the whole command, or its first line again.
+    private var top: some View {
+        Button { whole.toggle() } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: Self.symbol(card))
+                        .font(.eden(size: 15, weight: .semibold))
+                        .foregroundStyle(GStatus.ink(.needsYou))
+                        .frame(width: iconWidth)
+                    Text(card.line)
+                        .font(.eden(size: 16, weight: .semibold))
+                        .foregroundStyle(EdenTheme.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !card.command.isEmpty {
+                    Text(card.command)
+                        .font(.eden(size: 12, design: .monospaced))
+                        // (SF Mono sets a touch wider than the mockup's: a usual command stays on one line.)
+                        .tracking(-0.25)
+                        .foregroundStyle(EdenTheme.muted)
+                        // (All of it at the largest text sizes, where one line holds a few words.)
+                        .lineLimit(whole || typeSize.isAccessibilitySize ? 14 : 1)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, indent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // (A 44 pt target at least, without moving the card's lines.)
+            .padding(.vertical, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, -4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.command.isEmpty ? card.line : "\(card.line). Command: \(card.command)")
+        .accessibilityHint(card.command.isEmpty ? "" : whole ? "Shows the command's first line" : "Shows the whole command")
+        .contextMenu {
+            if !card.command.isEmpty {
+                Button { UIPasteboard.general.string = card.command } label: { Label("Copy the command", systemImage: "doc.on.doc") }
+            }
+        }
+    }
+
+    private var buttons: some View {
+        TwoButtons(ratio: 1.3, spacing: 8, least: 46) {
+            Button { answer(card.noChoice) } label: {
+                Text("Deny")
+                    .font(.eden(size: 16, weight: .semibold)).foregroundStyle(EdenTheme.ink)
+                    // (As tall as the row: Allow's Face ID glyph can make it the taller.)
+                    .frame(maxWidth: .infinity, minHeight: 46, maxHeight: .infinity)
+                    .background(EdenTheme.fill, in: .capsule)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .accessibilityLabel("Deny")
+        } second: {
+            if let allow = card.allowChoice {
+                let faceID = card.needsFaceID(allow)
+                Button { answer(allow) } label: {
+                    HStack(spacing: 7) {
+                        if faceID { Image(systemName: "faceid").font(.eden(size: 17, weight: .medium)) }
+                        Text("Allow").lineLimit(1)
+                    }
+                    .font(.eden(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 46, maxHeight: .infinity)
+                    .background(EdenTheme.accent, in: .capsule)
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(PressScale(scale: 0.97))
+                .accessibilityLabel(faceID ? "Allow, with Face ID" : "Allow")
+            }
+        }
+        .disabled(working)
+    }
+
+    /// The small link (44 pt tall: 14 above and below its line, as approval.css has it).
+    private func link(_ choice: ApprovalChoice) -> some View {
+        let standing = card.isStanding(choice)
+        return Button { answer(choice, reason: standing ? card.standingReason(choice) : nil) } label: {
+            Text(card.linkWords(choice))
+                .font(.eden(size: 13))
+                .foregroundStyle(working ? EdenTheme.muted : EdenTheme.accent)
+                .multilineTextAlignment(.center)
+                // (Two lines at the largest text sizes, not "Always for this com…".)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .disabled(working)
+        .accessibilityLabel(card.linkWords(choice))
+        .accessibilityHint(standing ? "\(card.standingReason(choice)). Face ID first" : "")
+    }
+
+    /// The step's icon: a command, an edit, a page, a read outside the project, the copy.
+    static func symbol(_ card: PhoneCard) -> String {
+        if card.copy != nil { return "arrow.triangle.branch" }
+        switch card.tool {
+        case "Bash": return "apple.terminal"
+        case "Edit", "MultiEdit", "Write", "NotebookEdit": return "pencil"
+        case "WebFetch", "WebSearch": return "globe"
+        case "Read", "Glob", "Grep": return "doc.text.magnifyingglass"
+        default:
+            let tool = card.tool.lowercased()
+            if tool.contains("browser") { return "safari" }
+            if tool.contains("simulator") { return "iphone" }
+            return "hand.raised"
+        }
+    }
+
+    private func answer(_ choice: ApprovalChoice, reason: String? = nil) {
+        // A swipe that started on Allow (to open the drawer) is no answer.
+        guard SwipeGuard.allowsTap() else { return }
+        working = true
+        problem = nil
+        Task {
+            let ok = await store.answer(card, choice, reason: reason)
+            working = false
+            if ok {
+                onAnswered()
+                if store.sheetCard?.id == card.id { store.sheetCard = nil }
+            } else if !card.needsFaceID(choice) {
+                problem = "Your Mac didn’t take that answer. The card may have gone."
+            }
+        }
+    }
+}
+
 /// Two buttons side by side, the second `ratio` times as wide (the mockups' 1 : 1.4), as tall
 /// as the taller needs: at least 50 pt, more at the largest text sizes (a fixed 50 pt cut
 /// their words short: "Not n…", "Open pull…").
 struct TwoButtons<First: View, Second: View>: View {
     var ratio: CGFloat
     var spacing: CGFloat = 10
+    var least: CGFloat = 50
     @ViewBuilder var first: First
     @ViewBuilder var second: Second
 
     var body: some View {
-        RatioRow(ratio: ratio, spacing: spacing, least: 50) {
+        RatioRow(ratio: ratio, spacing: spacing, least: least) {
             first
             second
         }
+    }
+}
+
+/// Its content as it is, but at the largest text sizes (AX1 to AX3) no taller than `most`: past
+/// that it scrolls, at its own height below it (FitOrScroll).
+struct LargeTextScroll<Content: View>: View {
+    var most: CGFloat
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize && most.isFinite {
+            FitOrScroll(most: most) { content }
+        } else {
+            content
+        }
+    }
+}
+
+/// Its content at its own height up to `most`; past that, a scroll view `most` tall (its
+/// indicator flashes, so it shows there's more). Measured once laid out: until then it takes
+/// up to `most`.
+struct FitOrScroll<Content: View>: View {
+    var most: CGFloat
+    @ViewBuilder var content: Content
+    @State private var height: CGFloat?
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+        .frame(height: height.map { min($0, most) })
+        .frame(maxHeight: height == nil ? most : nil)
     }
 }
 
