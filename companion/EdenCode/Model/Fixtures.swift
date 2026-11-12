@@ -26,6 +26,9 @@ enum EdenDebug {
     /// -EDENCODEDark YES: the app drawn dark whatever the phone's setting (the accessibility
     /// audit's dark pass: XCUIDevice's appearance doesn't reach the app on the iOS 27 simulator).
     static var dark: Bool { defaults.bool(forKey: "EDENCODEDark") }
+    /// -EDENCODEStoreShots YES: the App Store's pictures (AppStoreShotsUITests): the demo's
+    /// sample sessions as a paired Mac shows them, without the demo's strip.
+    static var storeShots: Bool { defaults.bool(forKey: "EDENCODEStoreShots") }
     /// -EDENCODEModels YES: the model list open over the input bar (for screenshots).
     static var models: Bool { defaults.bool(forKey: "EDENCODEModels") }
     /// -EDENCODESearch <words>: typed into the drawer's search (with -EDENCODEOpen drawer).

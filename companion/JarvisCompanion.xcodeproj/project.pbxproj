@@ -26,6 +26,7 @@
 		082F61641AC12251FAE29754 /* Speakable.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABF24A207AB5FD6167B89493 /* Speakable.swift */; };
 		09B4B677C5712A36588186F1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A06774F347CB2BC376C7207 /* Theme.swift */; };
 		09D9F117B68DA65C97B6E6AA /* PendingRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27BB1E1883C96F5B4EE2ED75 /* PendingRequest.swift */; };
+		0AAC916DFBBA3B479813C76D /* AppStoreShotsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDB029034E3265B6EE358CC1 /* AppStoreShotsUITests.swift */; };
 		0B6F76EE8B90CE58FA78C82F /* HuntTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9B01A56013186916E8D9611 /* HuntTests.swift */; };
 		0CF44CB87E18FEE1EC1A20EA /* SpeakableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 933746150CE7AC3ABE4E4374 /* SpeakableTests.swift */; };
 		0D4746AB730FC68DF0C940D8 /* SearchUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FBD86278B3267002A906222 /* SearchUITests.swift */; };
@@ -1015,6 +1016,7 @@
 		ECB06E6EA4D7C4FD29609F1C /* PairingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingStore.swift; sourceTree = "<group>"; };
 		ECEF4F65734E2BCC044FF2EE /* calendar.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = calendar.json; sourceTree = "<group>"; };
 		ED47237DF7DB544D7DCA35AB /* JarvisShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = JarvisShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EDB029034E3265B6EE358CC1 /* AppStoreShotsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreShotsUITests.swift; sourceTree = "<group>"; };
 		EE8AEF1FC31757089F2ED102 /* JarvisShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = JarvisShare.entitlements; sourceTree = "<group>"; };
 		EEA527707365ED4E54908F87 /* CodeFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeFilesView.swift; sourceTree = "<group>"; };
 		EFFB2A35B16E163D5281E042 /* LiveReplyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveReplyTests.swift; sourceTree = "<group>"; };
@@ -1441,6 +1443,7 @@
 			isa = PBXGroup;
 			children = (
 				ABE216910C8D6CA8E15F3DE9 /* AccessibilityUITests.swift */,
+				EDB029034E3265B6EE358CC1 /* AppStoreShotsUITests.swift */,
 				0BCB9E3216A14F0D09F83284 /* BackgroundJobsUITests.swift */,
 				58BA5800ED6CB5D3E1686163 /* ChangesUITests.swift */,
 				4DF56E7CF3863B1FEEEDF0C2 /* ComposerTypingTests.swift */,
@@ -2335,6 +2338,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4421898BA8B4F4D3ED56B945 /* AccessibilityUITests.swift in Sources */,
+				0AAC916DFBBA3B479813C76D /* AppStoreShotsUITests.swift in Sources */,
 				B81D665FCEC4B76592D8F50E /* BackgroundJobsUITests.swift in Sources */,
 				D913E7F72F40A3FCD9FF45DB /* ChangesUITests.swift in Sources */,
 				A49CF3013A46A810935E5A24 /* ComposerTypingTests.swift in Sources */,

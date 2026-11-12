@@ -14,7 +14,7 @@ struct RootView: View {
             if store.paired {
                 VStack(spacing: 0) {
                     // Above the screen, not over it: the session's glass header ignores insets.
-                    if store.demo { DemoBar() }
+                    if store.demo && !Self.storeShots { DemoBar() }
                     // An iPad at full width gets the Mac window's layout; an iPhone (or an iPad
                     // app in a narrow Split View) keeps the G design.
                     if width == .regular {
@@ -37,6 +37,15 @@ struct RootView: View {
         // AX3 the glass bars and the drawer can't hold the words, so it stops there.
         .id(typeSize)
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    }
+
+    /// The App Store's pictures (Debug builds only, -EDENCODEStoreShots): no demo strip.
+    private static var storeShots: Bool {
+        #if DEBUG
+        EdenDebug.storeShots
+        #else
+        false
+        #endif
     }
 }
 
