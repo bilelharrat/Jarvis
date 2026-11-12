@@ -24,8 +24,29 @@ class EdenUITestCase: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-EDENCODEFixtures", "YES"] + (open.map { ["-EDENCODEOpen", $0] } ?? []) + extra
         app.launch()
+        if cameUpWithoutTheDemo(app) {
+            // (Once more: on a fresh install the app can start without its launch arguments.)
+            print("EDENUITEST the app came up on its pairing screen, not the demo: launched again")
+            app.terminate()
+            app.launch()
+        }
         self.app = app
         return app
+    }
+
+    /// The app opened on its first pairing screen ("Try a demo"), not the demo it was launched
+    /// into: on a fresh install it can start without its launch arguments (the dark run of
+    /// 2026-11-12: the icon still said "Installing…" as HomeUITests began, and the app came up
+    /// on pairing, failing testANewTaskStartsFromTheList). False once the demo's strip shows.
+    private func cameUpWithoutTheDemo(_ app: XCUIApplication) -> Bool {
+        let demo = app.buttons["Exit demo"], pairing = app.buttons["Try a demo"]
+        let end = Date().addingTimeInterval(8)
+        while Date() < end {
+            if demo.exists { return false }
+            if pairing.exists { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return false
     }
 
     /// A screenshot, attached and (with EDEN_SHOTS) saved as <folder>/<name>.png.
@@ -40,6 +61,12 @@ class EdenUITestCase: XCTestCase {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? picture.pngRepresentation.write(to: url)
         }
+    }
+
+    /// The element is there now, or comes within `timeout`. (waitForExistence alone first looks
+    /// a second later, even for what's already on screen: eleven of them made a test 11 s longer.)
+    func shows(_ element: XCUIElement, within timeout: TimeInterval = 5) -> Bool {
+        element.exists || element.waitForExistence(timeout: timeout)
     }
 
     /// The first element of any kind whose label contains the words.
