@@ -3,9 +3,17 @@ import XCTest
 /// The Lock Screen and the Dynamic Island on the demo (the iPhone redesign's 4 A and 7 B,
 /// 2026-11-11): the demo's Live Activities as the mockup has them (-EDENCODELiveDemo: Passkey
 /// sign-in asks, two sessions run their tests, Chat list redesign is done), Deny answered
-/// right on the Lock Screen, Stop on a working one, the island compact and opened, and the
-/// ask's notification held down with Allow, Deny and Reply instead…. Screenshots at the
-/// mockups' moments (EDEN_SHOTS). Each test leaves the phone unlocked.
+/// right on the Lock Screen, Stop on a working one, the receipt, the island compact and
+/// opened, and the ask's notification held down with Allow, Deny and Reply instead….
+/// Screenshots at the mockups' moments (EDEN_SHOTS). Each test leaves the phone unlocked.
+///
+/// iOS asks about Live Activities on the Lock Screen, under the first card: "Allow Live
+/// Activities from Eden Code?" (Allow) or "Do you want to continue to allow Live Activities
+/// from Eden Code?" (Always Allow). The tests answer yes there, never with the card's own
+/// buttons. iOS draws the cards in its own widget service, slowly on a busy Mac: the tests
+/// wait for the words they need, looking every few seconds (each look is a snapshot of the
+/// whole Lock Screen), and check each kind of card on its own (several from one app can
+/// sit in a stack, where only the top one is read).
 final class LockScreenUITests: EdenUITestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
@@ -14,19 +22,14 @@ final class LockScreenUITests: EdenUITestCase {
         super.tearDown()
     }
 
-    private func lock() {
+    /// Locks the phone, then wakes it on the Lock Screen (no passcode in the simulator: one
+    /// press wakes it, a second would unlock it).
+    private func lockAndWake() {
         let press = NSSelectorFromString("pressLockButton")
         if XCUIDevice.shared.responds(to: press) { XCUIDevice.shared.perform(press) }
         pause(1.5)
-    }
-
-    /// Shows the Lock Screen with `words` on it: woken once if they aren't in sight yet (no
-    /// passcode in the simulator, so a second press would unlock it).
-    @discardableResult
-    private func lockScreen(showing words: String, timeout: TimeInterval = 15) -> Bool {
-        if onLockScreen(words).waitForExistence(timeout: 4) { return true }
         XCUIDevice.shared.press(.home)
-        return onLockScreen(words).waitForExistence(timeout: timeout)
+        pause(2)
     }
 
     private func unlock() {
@@ -36,87 +39,137 @@ final class LockScreenUITests: EdenUITestCase {
         }
     }
 
+    /// Waits for `words` on the Lock Screen, saying yes to iOS's own question meanwhile.
+    @discardableResult
+    private func lockScreen(showing words: String, timeout: TimeInterval = 60) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while true {
+            if onLockScreen(words).exists { return true }
+            answerIOS()
+            if Date() > end { return false }
+            pause(3)
+        }
+    }
+
+    /// iOS's question about Live Activities, answered yes (its buttons, not a card's).
+    private func answerIOS() {
+        let always = springboard.buttons["Always Allow"].firstMatch
+        if always.exists && always.isHittable {
+            always.tap()
+            pause(2)
+            return
+        }
+        let allow = springboard.buttons.matching(identifier: "swipe-action-button-identifier")
+            .matching(NSPredicate(format: "label == 'Allow'")).firstMatch
+        if allow.exists && allow.isHittable {
+            allow.tap()
+            pause(2)
+        }
+    }
+
     private func onLockScreen(_ words: String) -> XCUIElement {
         springboard.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
-    func testTheLockScreenAsksWorksAndSaysWhatsDone() {
-        launch("session:5", ["-EDENCODELiveDemo", "all"])
-        pause(5)  // (the four activities start one after another)
-        lock()
-        XCTAssertTrue(lockScreen(showing: "Passkey sign-in"), "the ask's Live Activity is on the Lock Screen")
-        XCTAssertTrue(onLockScreen("wrangler d1 migrations apply eden --remote").exists, "with its command in view")
-        XCTAssertTrue(onLockScreen("Fix share-sheet crash").exists)
-        XCTAssertTrue(onLockScreen("Running tests · 31 of 41").exists)
-        XCTAssertTrue(onLockScreen("Chat list redesign is done").exists)
-        shot("lockscreen-07b1-light")
-
-        // Deny right on the Lock Screen (no unlock needed): the ask goes, the session carries on.
-        let deny = springboard.buttons["Deny"].firstMatch
-        XCTAssertTrue(deny.waitForExistence(timeout: 5))
-        XCTAssertTrue(springboard.buttons["Allow"].firstMatch.exists)
-        deny.tap()
-        wait("the ask answered from the Lock Screen", timeout: 20) { !self.onLockScreen("Needs your OK").exists }
-        XCTAssertTrue(onLockScreen("Passkey sign-in").exists, "its activity carries on, working")
-        shot("lockscreen-after-deny")
+    /// A button on a Live Activity (never iOS's own question's).
+    private func cardButton(_ label: String) -> XCUIElement {
+        springboard.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'swipe-action-button-identifier'", label)).firstMatch
     }
 
-    func testStopOnTheLockScreenStopsTheSession() {
-        launch("session:5", ["-EDENCODELiveDemo", "working"])
-        pause(3)
-        lock()
-        XCTAssertTrue(lockScreen(showing: "Fix share-sheet crash"))
-        let stop = springboard.buttons["Stop Fix share-sheet crash"].firstMatch
-        XCTAssertTrue(stop.waitForExistence(timeout: 5), "Stop has its own VoiceOver words")
-        stop.tap()
-        wait("the stopped session's receipt", timeout: 20) { self.onLockScreen("Fix share-sheet crash stopped").exists }
-        shot("lockscreen-after-stop")
+    /// Starts the demo with `mode`'s Live Activities and shows them on the Lock Screen, its
+    /// card saying `words` (iOS's question answered on the way).
+    private func onTheLockScreen(_ mode: String, open: String = "session:5", showing words: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        launch(open, ["-EDENCODELiveDemo", mode])
+        pause(4)  // (the activities start one after another, 0.3 s apart)
+        lockAndWake()
+        XCTAssertTrue(lockScreen(showing: words), "no card saying “\(words)” on the Lock Screen", file: file, line: line)
     }
 
-    func testTheDynamicIslandShowsTheTimeAndOpensToTheStepOrTheAsk() {
-        launch("session:5", ["-EDENCODELiveDemo", "working"])
-        pause(3)
-        XCUIDevice.shared.press(.home)  // another app: the island takes it
-        pause(2.5)
+    // (The island's test first by name: on a fresh simulator, iOS's question comes up there.)
+    func testIslandShowsTheTimeAndOpensToTheStepOrTheAsk() {
+        // The card on the Lock Screen first: iOS shows a new app's activities once it's said yes.
+        onTheLockScreen("working", showing: "Opus 5.5 · $1.42 so far")
+        unlock()  // (to the Home Screen, the app behind it: the island takes its activity)
+        pause(4)
         shot("island-07b2-compact")
         // Touch and hold: the step, the cost so far, Stop.
-        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 30)).press(forDuration: 1.2)
-        pause(1.5)
+        let island = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 30))
+        island.press(forDuration: 1.2)
+        pause(2)
         shot("island-07b2-expanded-working")
-        XCTAssertTrue(onLockScreen("Running tests · 31 of 41").exists || onLockScreen("Fix share-sheet crash").exists)
+        XCTAssertTrue(onLockScreen("Running tests · 31 of 41").exists || onLockScreen("Fix share-sheet crash").exists,
+                      "the opened island says the session and its step")
         XCUIDevice.shared.press(.home)
         pause(1)
 
         app.terminate()
         launch("session:6", ["-EDENCODELiveDemo", "asking"])
-        pause(3)
+        pause(4)
         XCUIDevice.shared.press(.home)
-        pause(2.5)
+        pause(4)
         shot("island-07b2-compact-asking")
-        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 30)).press(forDuration: 1.2)
-        pause(1.5)
+        island.press(forDuration: 1.2)
+        pause(2)
         shot("island-07b2-expanded-asking")
         XCTAssertTrue(onLockScreen("Can I add the passkeys table?").exists, "the opened island asks, with Deny and Allow")
         XCUIDevice.shared.press(.home)
     }
 
+    func testStopOnTheLockScreenStopsTheSession() {
+        // (words only the Lock Screen's card says, not the island's)
+        onTheLockScreen("working", showing: "Opus 5.5 · $1.42 so far")
+        let stop = cardButton("Stop Fix share-sheet crash")
+        XCTAssertTrue(stop.exists, "Stop has its own VoiceOver words")
+        shot("lockscreen-working")
+        stop.tap()
+        XCTAssertTrue(lockScreen(showing: "Fix share-sheet crash stopped", timeout: 30), "the stopped session's receipt")
+        pause(1.5)  // (iOS draws the new card a moment after its words change)
+        shot("lockscreen-after-stop")
+    }
+
     func testTheAskNotificationHeldDownHasAllowDenyAndReplyInstead() {
-        launch("session:5", ["-EDENCODENotifyDemo", "YES"])
-        // Notifications, once (the demo asks for them only here).
-        let allow = springboard.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
-        lock()
-        pause(4)  // (it comes four seconds after launch)
+        // (No Live Activities: the notification is the fallback, 7 A. It comes 12 s after
+        // notifications are allowed, so the phone is locked by then: one that comes while the
+        // app is in front goes to Notification Center, not the Lock Screen.)
+        launch("session:5", ["-EDENCODENotifyDemo", "12", "-EDENCODELiveDemo", "none"])
+        // Notifications, once (the demo asks for them only here): the alert's own Allow.
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 25) { allow.tap() }
+        lockAndWake()
         XCTAssertTrue(lockScreen(showing: "Passkey sign-in needs your OK"), "the ask's notification is on the Lock Screen")
-        let note = onLockScreen("Passkey sign-in needs your OK")
         shot("notification-04a2-arrived")
-        note.press(forDuration: 1.3)
-        pause(1.5)
+        onLockScreen("Passkey sign-in needs your OK").press(forDuration: 1.3)
+        pause(2)
         XCTAssertTrue(springboard.buttons["Allow"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(springboard.buttons["Deny"].firstMatch.exists)
         XCTAssertTrue(springboard.buttons["Reply instead…"].firstMatch.exists)
         shot("notification-04a2-held")
         springboard.buttons["Deny"].firstMatch.tap()
         pause(2)
+    }
+
+    func testTheLockScreenAsksAndDenyAnswersItThere() {
+        onTheLockScreen("all", showing: "Passkey sign-in")
+        XCTAssertTrue(lockScreen(showing: "wrangler d1 migrations apply eden --remote"), "the ask's command in view")
+        pause(1.5)
+        shot("lockscreen-07b1")
+
+        // Deny right on the Lock Screen (no unlock needed): the ask goes, the session carries on.
+        let deny = cardButton("Deny")
+        XCTAssertTrue(deny.exists)
+        XCTAssertTrue(cardButton("Allow").exists)
+        deny.tap()
+        XCTAssertTrue(lockScreen(showing: "Opus 5.5 · $0.61 so far", timeout: 30), "the ask answered: Passkey sign-in works on")
+        XCTAssertFalse(onLockScreen("Needs your OK").exists)
+        pause(1.5)
+        shot("lockscreen-after-deny")
+    }
+
+    func testTheReceiptSaysWhatsDone() {
+        onTheLockScreen("done", open: "session:4", showing: "Chat list redesign is done")
+        XCTAssertTrue(onLockScreen("Took 9 min · $0.38").exists, "the receipt's time and cost")
+        pause(1.5)
+        shot("lockscreen-receipt")
     }
 }

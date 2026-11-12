@@ -254,7 +254,9 @@ enum LockScreenDemo {
     private static var shown = false
 
     static func show(backend: (any CodeBackend)?) async {
-        guard !shown, let backend, let mode = EdenDebug.liveDemo, UIApplication.shared.applicationState == .active else { return }
+        // (In front, starting up included: the first home answer can come while the app is still
+        // inactive, and the next only 5 s later.)
+        guard !shown, let backend, let mode = EdenDebug.liveDemo, UIApplication.shared.applicationState != .background else { return }
         shown = true
         for activity in Activity<JarvisActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
         let order: [Int] = switch mode {
@@ -278,7 +280,8 @@ enum LockScreenDemo {
     }
 
     /// The demo's ask as the Mac's push would show it, with its actions (Allow, Deny, Reply
-    /// instead…): a local notification a few seconds after launch.
+    /// instead…): a local notification a few seconds after notifications are allowed
+    /// (-EDENCODENotifyDemo YES: 4 s; a number: that many).
     static func notify() async {
         guard EdenDebug.notifyDemo else { return }
         let center = UNUserNotificationCenter.current()
@@ -293,7 +296,7 @@ enum LockScreenDemo {
         content.userInfo = ["eden_code": ["kind": "code_approval", "id": card.id, "task_id": 6,
                                           "choices": card.approval.choices.map { ["id": $0.id, "label": $0.label] }]]
         let request = UNNotificationRequest(identifier: "demo-ask", content: content,
-                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 4, repeats: false))
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: EdenDebug.notifyDelay, repeats: false))
         try? await center.add(request)
     }
 }

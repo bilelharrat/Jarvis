@@ -45,6 +45,11 @@ enum EdenDebug {
     /// -EDENCODENotifyDemo YES: the demo's ask as a notification (its Lock Screen actions), a
     /// few seconds after launch.
     static var notifyDemo: Bool { defaults.bool(forKey: "EDENCODENotifyDemo") }
+    /// How long after notifications are allowed it comes: -EDENCODENotifyDemo <seconds>, else 4.
+    static var notifyDelay: TimeInterval {
+        let seconds = defaults.double(forKey: "EDENCODENotifyDemo")
+        return seconds > 1 ? seconds : 4
+    }
     /// -EDENCODEMacLink direct | relay | asleep: the demo's Mac reached straight (its default is
     /// through the relay, as 01-home-a has it), through the relay, or asleep (the foot line's
     /// states and the wake card, mockup 08-usage-connection-a-2).
