@@ -116,15 +116,32 @@ extension SessionModel {
     /// The entries as the iPhone's chat draws them (ChatRow). Worked out once when the entries,
     /// the receipts or working change, as `rows` is.
     nonisolated static func chat(_ entries: [PhoneEntry], receipts: [PhoneReceipt], working: Bool) -> [ChatRow] {
-        // The turns: each from an owner's message to the next. What comes before the first is
-        // a turn whose message is on an older page, not held yet.
-        var turns: [[PhoneEntry]] = []
-        for entry in entries {
-            if entry.role == .user || turns.isEmpty { turns.append([entry]) } else { turns[turns.count - 1].append(entry) }
-        }
-        // The receipts (code_receipts' entries, which come as notes): each goes with the turn
-        // whose entry ended it (its "after"), else with the turn it's in.
+        // The receipts (code_receipts' entries, which come as notes), by their entry.
         let known = Dictionary(receipts.map { ($0.i, $0) }, uniquingKeysWith: { _, last in last })
+        // Where the Mac says a turn ended (each receipt's "after"). Work can go on after it
+        // with no message from the owner (a background job's note wakes the session): that
+        // starts a turn of its own, so the answer that ended the one before stays out of the
+        // fold. (Folded, it showed while it streamed in, then went: 2026-11-12.)
+        var ends = Set(receipts.compactMap(\.after))
+        for entry in entries where entry.role == .note {
+            if let after = (known[entry.i] ?? PhoneReceipt(note: entry))?.after { ends.insert(after) }
+        }
+        // The turns: each from an owner's message, or from the first step after a turn that
+        // ended, to the next. What comes before the first is a turn whose message is on an
+        // older page, not held yet. A turn's notes (its receipt) stay with it.
+        var turns: [[PhoneEntry]] = []
+        var ended = false
+        for entry in entries {
+            if entry.role == .user || turns.isEmpty || (ended && entry.role != .note) {
+                turns.append([entry])
+                ended = false
+            } else {
+                turns[turns.count - 1].append(entry)
+            }
+            if ends.contains(entry.i) { ended = true }
+        }
+        // The receipts: each goes with the turn whose entry ended it (its "after"), else with
+        // the turn it's in.
         let firstHeld = entries.first?.i ?? 0
         var receiptsOf: [Int: [PhoneReceipt]] = [:]
         var receiptEntries: Set<Int> = []
@@ -160,8 +177,12 @@ extension SessionModel {
             let folds = !steps.isEmpty
             let start = user?.at ?? said.first?.at
             let end = said.last(where: { $0.at != nil })?.at ?? user?.at
+            // What folds: the steps and the words between them, never an answer to the owner.
+            func folded(_ entry: PhoneEntry) -> Bool {
+                entry.role == .tool || (entry.role == .assistant && entry.i != reply?.i && !answers(entry))
+            }
             if folds || live {
-                let items = folds ? said.filter { $0.role == .tool || ($0.role == .assistant && $0.i != reply?.i) } : []
+                let items = folds ? said.filter(folded) : []
                 let work = TurnWork(items: items, steps: steps.count, failed: live ? 0 : unfixedFailures(steps),
                                     start: start, end: end, live: live)
                 add(.work(work), user.map { "w\($0.i)" } ?? "w-\(said.first?.i ?? body.first?.i ?? 0)")
@@ -170,7 +191,7 @@ extension SessionModel {
                 switch entry.role {
                 case .tool: continue
                 case .assistant:
-                    if folds, entry.i != reply?.i { continue }
+                    if folds, folded(entry) { continue }
                     add(.reply(entry), "r\(entry.i)")
                 case .note: add(.note(entry), "n\(entry.i)")
                 case .artifact: add(.artifact(entry), "a\(entry.i)")
@@ -186,6 +207,15 @@ extension SessionModel {
             add(.work(TurnWork(items: [], steps: 0, failed: 0, start: nil, end: nil, live: true)), "w-live")
         }
         return rows
+    }
+
+    /// Words of Eden's that answer the owner, and so never fold with the steps even when
+    /// work goes on after them (a Mac with no receipts can't say where a turn ended): long
+    /// words, a question, or a reply's options. A step's narration ("Reading a.swift…") is short.
+    nonisolated static func answers(_ entry: PhoneEntry) -> Bool {
+        guard entry.role == .assistant else { return false }
+        let words = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.count >= 300 || words.hasSuffix("?") || words.contains("Reply options:")
     }
 
     /// The space above a row, after the one before it (session.css's turn, by its gaps).
