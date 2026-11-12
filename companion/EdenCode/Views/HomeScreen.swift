@@ -479,6 +479,21 @@ struct HomeSearchField: View {
 
 /// The iPhone's back button in a session (01-home A-2): ‹ on a glass capsule and, when other
 /// sessions wait on the owner, how many.
+/// A session's back button: how many others wait on the owner, read here (from the list) so
+/// only the button draws again when that changes.
+struct SessionBackButton: View {
+    var id: Int
+    @Environment(EdenCodeStore.self) private var store
+
+    var body: some View {
+        let _ = BodyCount.tick("SessionBackButton")
+        BackToSessions(others: store.home.needsYouCount(besides: id)) { [weak store] in
+            Keyboard.dismiss()
+            store?.goHome()
+        }
+    }
+}
+
 struct BackToSessions: View {
     var others: Int
     var action: () -> Void

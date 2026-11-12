@@ -303,8 +303,12 @@ final class UsageTests: XCTestCase {
     func testTheDemoSaysItsConnectionAndWhatASleepingMacPauses() {
         let store = EdenCodeStore()
         store.startDemo()
-        XCTAssertEqual(store.link, .direct)
+        // (The demo's sample Mac answers through the relay, as the home's mockup 01-home-a has it;
+        // -EDENCODEMacLink direct shows the same network.)
+        XCTAssertEqual(store.link, .relay)
         XCTAssertEqual(store.pausedByAsleep, [])
+        store.demoLink = .direct
+        XCTAssertEqual(store.link, .direct)
         store.demoLink = .asleep
         XCTAssertEqual(store.pausedByAsleep.map(\.title), ["Fix share-sheet crash", "VoiceOver labels"])
         store.askToBeToldWhenBack()

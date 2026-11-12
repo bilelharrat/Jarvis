@@ -307,15 +307,19 @@ final class EdenCodeStore {
                     found.sessions[index].archived = true
                 }
             }
-            home = found
-            loaded = true
+            // (Each only when it changes: a poll every 5 s mostly brings the same, and setting
+            // an @Observable property tells every view that reads it even when it's the same:
+            // the list, the session's back button, the Mac line and the bar drew each time.)
+            if home != found { home = found }
+            if !loaded { loaded = true }
             land()
-            problem = nil
-            issue = nil
-            switchedOff = false
+            if problem != nil { problem = nil }
+            if issue != nil { issue = nil }
+            if switchedOff { switchedOff = false }
             openPinIfNew(found.pinned)
             if demo {
-                relayed = true  // (the demo's Mac is a sample one "through the relay", as the mockups show it)
+                // (The demo's Mac is a sample one "through the relay", as the mockups show it.)
+                if !relayed { relayed = true }
                 #if DEBUG
                 if EdenDebug.liveDemo != nil { await LockScreenDemo.show(backend: backend) }
                 #endif

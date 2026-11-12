@@ -121,7 +121,9 @@ struct SessionScreen: View {
     private var header: some View {
         HStack(spacing: 10) {
             if !store.split {
-                BackToSessions(others: store.home.needsYouCount(besides: id)) { Keyboard.dismiss(); store.goHome() }
+                // (It reads the list itself: the screen's body never does, so the home poll and a
+                // streamed word don't draw the whole session again.)
+                SessionBackButton(id: id)
             }
             titlePill
                 .frame(minWidth: store.split ? 180 : nil)
