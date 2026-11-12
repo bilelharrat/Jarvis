@@ -19,6 +19,9 @@ final class ComposerSpeedTests: XCTestCase {
 
     override func tearDown() async throws {
         BodyCount.on = false
+        // (The view goes with its window: a hidden window keeps its views, their tasks and their
+        // stores' polls, which then drew during the next test and were counted there.)
+        window?.rootViewController = nil
         window?.resignKey()
         window?.isHidden = true
         window = nil
