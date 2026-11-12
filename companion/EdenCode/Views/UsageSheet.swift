@@ -23,7 +23,7 @@ struct UsageSheet: View {
                         .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
                         .padding(EdgeInsets(top: 8, leading: 6, bottom: 0, trailing: 6))
                     UsagePlanSection(windows: usage.windows, heard: usage.planHeard).equatable()
-                    UsageSessionsSection(sessions: usage.sessions, fetched: usage.fetched, today: usage.today) { id in
+                    UsageSessionsSection(sessions: usage.sessions, fetched: usage.fetched, empty: UsageText.noSessions(usage)) { id in
                         store.open(session: id)
                     }
                     .equatable()
@@ -155,19 +155,25 @@ struct UsageTodayCard: View, Equatable {
 struct UsagePlanSection: View, Equatable {
     var windows: [PhoneUsage.Window]
     var heard: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    static func == (a: Self, b: Self) -> Bool { a.windows == b.windows && a.heard == b.heard }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            // (at the largest text sizes "Updated…" goes under the heading)
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 Text("Claude plan").font(.eden(size: 15, weight: .semibold)).foregroundStyle(EdenTheme.muted)
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 if heard != nil {
                     // (the only words here that age: they alone redraw, once a minute)
                     TimelineView(.everyMinute) { context in
                         Text(UsageText.updated(heard, now: context.date) ?? "")
                             .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
-                            .multilineTextAlignment(.trailing)
+                            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
                     }
                 }
             }
@@ -196,15 +202,30 @@ struct UsagePlanSection: View, Equatable {
 struct UsageLimitRow: View {
     var window: PhoneUsage.Window
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        if window.resetsAt != nil {
+            // (it counts down: this row alone redraws, once a minute, and VoiceOver hears the
+            // countdown as it is now)
+            TimelineView(.everyMinute) { context in row(now: context.date) }
+        } else {
+            row(now: Date())
+        }
+    }
+
+    private func row(now: Date) -> some View {
         let warn = UsageText.warns(window)
         let name = UsageText.name(window.kind)
         let used = UsageText.used(window)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+        let resets = UsageText.resets(window, now: now)
+        return VStack(alignment: .leading, spacing: 0) {
+            // (at the largest text sizes how much is used goes under the limit's name)
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 Text(name).font(.eden(size: 15, weight: .medium))
-                Spacer(minLength: 8)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 if let used { Text(used).font(.eden(size: 15)).monospacedDigit() }
             }
             .foregroundStyle(EdenTheme.ink)
@@ -222,19 +243,15 @@ struct UsageLimitRow: View {
                     .padding(.top, 7).padding(.bottom, 6)
                     .accessibilityHidden(true)
             }
-            if window.resetsAt != nil {
-                // (counts down: redrawn alone, once a minute)
-                TimelineView(.everyMinute) { context in
-                    Text(UsageText.resets(window, now: context.date) ?? "")
-                        .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if let resets {
+                Text(resets)
+                    .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([[name, used].compactMap { $0 }.joined(separator: ", "), UsageText.resets(window)]
-            .compactMap { $0 }.joined(separator: ". "))
+        .accessibilityLabel([[name, used].compactMap { $0 }.joined(separator: ", "), resets].compactMap { $0 }.joined(separator: ". "))
     }
 }
 
@@ -242,11 +259,12 @@ struct UsageLimitRow: View {
 struct UsageSessionsSection: View, Equatable {
     var sessions: [PhoneUsage.SessionCost]
     var fetched: Date
-    var today: Double
+    /// What it says with no session to list (UsageText.noSessions).
+    var empty: String
     var open: (Int) -> Void
 
     static func == (a: Self, b: Self) -> Bool {
-        a.sessions == b.sessions && a.fetched == b.fetched && a.today == b.today
+        a.sessions == b.sessions && a.fetched == b.fetched && a.empty == b.empty
     }
 
     var body: some View {
@@ -255,8 +273,7 @@ struct UsageSessionsSection: View, Equatable {
                 .accessibilityAddTraits(.isHeader)
                 .padding(EdgeInsets(top: 18, leading: 6, bottom: 8, trailing: 6))
             if sessions.isEmpty {
-                Text(today > 0 ? "Each session’s cost shows here once Eden Code on your Mac is updated."
-                     : "No sessions have run today.")
+                Text(empty)
                     .font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
@@ -282,25 +299,31 @@ struct UsageSessionRow: View, Equatable {
     var fetched: Date
     var divided: Bool
     var action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: Self, b: Self) -> Bool {
         a.session == b.session && a.fetched == b.fetched && a.divided == b.divided
     }
 
+    /// The largest text sizes: the name and its line wrap, the cost goes under them.
+    private var large: Bool { typeSize.isAccessibilitySize }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(session.title).font(.eden(size: 15, weight: .medium)).foregroundStyle(EdenTheme.ink).lineLimit(1)
+                    Text(session.title).font(.eden(size: 15, weight: .medium)).foregroundStyle(EdenTheme.ink)
+                        .lineLimit(large ? 4 : 1)
                     if session.working {
                         // (its time goes on: this line alone redraws, once a minute)
                         TimelineView(.everyMinute) { context in line(at: context.date) }
                     } else {
                         line(at: fetched)
                     }
+                    if large { cost }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text(Money.text(session.cost)).font(.eden(size: 15)).monospacedDigit().foregroundStyle(EdenTheme.ink)
+                if !large { cost }
                 Image(systemName: "chevron.right").font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.chevron)
                     .padding(.leading, -4)
                     .accessibilityHidden(true)
@@ -319,6 +342,10 @@ struct UsageSessionRow: View, Equatable {
         .accessibilityAddTraits(.isButton)
     }
 
+    private var cost: some View {
+        Text(Money.text(session.cost)).font(.eden(size: 15)).monospacedDigit().foregroundStyle(EdenTheme.ink)
+    }
+
     private func line(at now: Date) -> some View {
         let seconds = UsageText.secondsNow(session, fetched: fetched, now: now)
         var words = AttributedString(UsageText.sessionLine(session, seconds: seconds))
@@ -328,7 +355,7 @@ struct UsageSessionRow: View, Equatable {
             waiting.foregroundColor = GStatus.ink(.needsYou)
             words += waiting
         }
-        return Text(words).font(.eden(size: 13)).lineLimit(1)
+        return Text(words).font(.eden(size: 13)).lineLimit(large ? 4 : 1)
     }
 }
 
@@ -338,13 +365,17 @@ struct UsageSessionRow: View, Equatable {
 /// 80 %, the limit in orange ("86% used"). It opens Usage.
 struct UsageButton: View {
     @Environment(EdenCodeStore.self) private var store
+    /// The gauge's box, 18 pt as the mockup draws it, growing with the words.
+    @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = 18
 
     var body: some View {
         let said = UsageText.button(store.usage)
         Button { if SwipeGuard.allowsTap() { store.show(.usage) } } label: {
             HStack(spacing: 7) {
-                Image(systemName: "gauge.with.needle")
-                    .font(.eden(size: 16, weight: .medium))
+                GaugeGlyph()
+                    .stroke(said.warn ? EdenTheme.needsInk : EdenTheme.ink,
+                            style: StrokeStyle(lineWidth: glyph / 12, lineCap: .round, lineJoin: .round))
+                    .frame(width: glyph, height: glyph)
                     .accessibilityHidden(true)
                 Text(said.text).font(.eden(size: 15, weight: .semibold)).monospacedDigit().lineLimit(1)
             }
@@ -361,6 +392,27 @@ struct UsageButton: View {
         .accessibilityLabel(said.label)
         .accessibilityHint("Opens Usage")
         .accessibilityIdentifier("usage.button")
+    }
+}
+
+/// The Usage button's gauge, the mockup's own (usage.css --ic-gauge, a 24 pt box): an open
+/// dial (M5.2 18.6 A9 9 0 1 1 18.8 18.6), its needle (M12 14.2 L8.4 9.6) and the needle's hub.
+struct GaugeGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        // The dial: radius 9 through (5.2, 18.6) and (18.8, 18.6), the long way over the top.
+        let lift = (81 - 6.8 * 6.8).squareRoot()  // (the centre sits this far above the ends)
+        let start = atan2(lift, -6.8)  // (y grows downward: the lower left end, at 139°)
+        // (on through the left, the top and the right to the lower right end, at 41°: all but
+        // the gap of 2 × 139° − 180° at the bottom)
+        path.addRelativeArc(center: p(12, 18.6 - lift), radius: 9 * s, startAngle: .radians(start),
+                            delta: .radians(3 * .pi - 2 * start))
+        path.move(to: p(12, 14.2))
+        path.addLine(to: p(8.4, 9.6))
+        path.addEllipse(in: CGRect(x: p(12, 14.2).x - 1.3 * s, y: p(12, 14.2).y - 1.3 * s, width: 2.6 * s, height: 2.6 * s))
+        return path
     }
 }
 

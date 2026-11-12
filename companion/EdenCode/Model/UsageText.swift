@@ -139,6 +139,15 @@ enum UsageText {
         usage.dayCap > 0 ? "of your \(Money.text(usage.dayCap)) daily cap" : nil
     }
 
+    /// Sessions today, with none to list: a Mac from before 2026-11-11 can't say each one's
+    /// cost; a newer one ran none today, or has since let today's go from its list (it keeps
+    /// the last ended ones only).
+    static func noSessions(_ usage: PhoneUsage) -> String {
+        guard usage.today > 0 else { return "No sessions have run today." }
+        return usage.sessionsKnown ? "Today’s sessions are no longer listed on your Mac."
+            : "Each session’s cost shows here once Eden Code on your Mac is updated."
+    }
+
     // MARK: - Dates
 
     /// The calendar's own locale and zone (the iPhone's: Calendar.current), so a test can fix them.

@@ -73,6 +73,14 @@ final class UsageTests: XCTestCase {
         XCTAssertNil(UsageText.cap(usage))
         // (the same numbers again redraw nothing: a fresh answer isn't "new")
         XCTAssertEqual(try decode(#"{"today": 3.25, "windows": [{"kind": "five_hour", "utilization": 0.42}]}"#), usage)
+        // It can't say each session's cost: the page says why the list is empty.
+        XCTAssertFalse(usage.sessionsKnown)
+        XCTAssertEqual(UsageText.noSessions(usage), "Each session’s cost shows here once Eden Code on your Mac is updated.")
+        let newer = try decode(#"{"today": 3.25, "sessions": []}"#)
+        XCTAssertTrue(newer.sessionsKnown)
+        XCTAssertEqual(UsageText.noSessions(newer), "Today’s sessions are no longer listed on your Mac.")
+        XCTAssertEqual(UsageText.noSessions(try decode(#"{"today": 0, "sessions": []}"#)), "No sessions have run today.")
+        XCTAssertEqual(UsageText.noSessions(try decode(#"{"today": 0}"#)), "No sessions have run today.")
     }
 
     // MARK: - The words (mockups a-1 and a-3)
@@ -156,6 +164,19 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(UsageText.button(usage).label, "Usage: the 5-hour limit is used up")
         usage.windows = [window(95, reset: true)]
         XCTAssertEqual(UsageText.button(usage).text, "$4.51")  // (it started over)
+    }
+
+    /// The button's gauge is the mockup's own: a dial of radius 9 open at the bottom, over the
+    /// top from (5.2, 18.6) to (18.8, 18.6), with its needle and hub inside.
+    func testTheGaugeIsTheMockupsOpenDial() {
+        let box = GaugeGlyph().path(in: CGRect(x: 0, y: 0, width: 24, height: 24)).cgPath.boundingBoxOfPath
+        XCTAssertEqual(box.minX, 3, accuracy: 0.05)
+        XCTAssertEqual(box.maxX, 21, accuracy: 0.05)
+        XCTAssertEqual(box.minY, 12.704 - 9, accuracy: 0.05)  // (over the top)
+        XCTAssertEqual(box.maxY, 18.6, accuracy: 0.05)  // (its ends: open at the bottom)
+        let big = GaugeGlyph().path(in: CGRect(x: 10, y: 20, width: 48, height: 48)).cgPath.boundingBoxOfPath
+        XCTAssertEqual(big.minX, 10 + 6, accuracy: 0.1)
+        XCTAssertEqual(big.maxY, 20 + 37.2, accuracy: 0.1)
     }
 
     // MARK: - The Mac's line (mockup a-2)

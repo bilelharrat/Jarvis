@@ -1159,19 +1159,23 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
     var byModel: [ModelCost] = []
     /// The sessions that worked today, the costliest first.
     var sessions: [SessionCost] = []
+    /// The Mac says each session's cost (one before 2026-11-11 doesn't: its list is empty
+    /// because it can't say, not because none ran).
+    var sessionsKnown = true
     /// When Claude Code last reported the plan's windows ("Updated a minute ago").
     var planHeard: Date?
     /// When this answer came (a working session's time goes on from here).
     var fetched = Date()
 
     init(today: Double = 0, dayCap: Double = 0, recent: [Day] = [], windows: [Window] = [], byModel: [ModelCost] = [],
-         sessions: [SessionCost] = [], planHeard: Date? = nil, fetched: Date = Date()) {
+         sessions: [SessionCost] = [], sessionsKnown: Bool = true, planHeard: Date? = nil, fetched: Date = Date()) {
         self.today = today
         self.dayCap = dayCap
         self.recent = recent
         self.windows = windows
         self.byModel = byModel
         self.sessions = sessions
+        self.sessionsKnown = sessionsKnown
         self.planHeard = planHeard
         self.fetched = fetched
     }
@@ -1190,6 +1194,7 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
         windows = c.list(Window.self, .windows)
         byModel = c.list(ModelCost.self, .byModel).filter { $0.cost > 0 && !$0.name.isEmpty }
         sessions = c.list(SessionCost.self, .sessions)
+        sessionsKnown = c.contains(.sessions)
         planHeard = c.number(.planHeard).flatMap { $0 > 0 ? LooseDate.epoch($0) : nil }
             ?? windows.compactMap(\.heard).max()
         fetched = Date()
@@ -1198,7 +1203,8 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
     /// Equal when what it says is: a fresh answer with the same numbers redraws nothing.
     static func == (a: PhoneUsage, b: PhoneUsage) -> Bool {
         a.today == b.today && a.dayCap == b.dayCap && a.recent == b.recent && a.windows == b.windows
-            && a.byModel == b.byModel && a.sessions == b.sessions && a.planHeard == b.planHeard
+            && a.byModel == b.byModel && a.sessions == b.sessions && a.sessionsKnown == b.sessionsKnown
+            && a.planHeard == b.planHeard
     }
 
     var fiveHour: Window? { windows.first { $0.kind == "five_hour" } ?? windows.first }
