@@ -423,6 +423,20 @@ final class SearchTests: XCTestCase {
         XCTAssertFalse(search.active)
     }
 
+    /// A card shown on its own (a push for one with no session) puts the search away: the
+    /// search is modal for VoiceOver, so a card drawn over it couldn't be reached. Its words
+    /// stay for the next time it opens; Close is what clears them.
+    func testACardOnItsOwnPutsTheSearchAway() {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.openSearch()
+        store.search.text = "share"
+        store.show(card: PhoneCard(approval: Approval(id: "lone", question: "Run the migration?")))
+        XCTAssertFalse(store.searching)
+        XCTAssertEqual(store.sheetCard?.id, "lone")
+        XCTAssertEqual(store.search.text, "share")
+    }
+
     func testAChatSaysWhoWroteIt() throws {
         let json = """
         {"q": "passkey", "cut": ["code", "nonsense"], "complete": false,
