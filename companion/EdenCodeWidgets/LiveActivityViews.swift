@@ -439,9 +439,11 @@ struct IslandBottom: View {
     var body: some View {
         switch card.phase {
         case .asking:
+            // (Tight: iOS caps the opened island's height, and with 44 pt targets the buttons'
+            // lower half was cut off at the island's bottom.)
             VStack(alignment: .leading, spacing: 0) {
                 Text(card.title)
-                    .font(type(13))
+                    .font(type(12))
                     .foregroundStyle(LiveInk.islandSoft.opacity(0.6))
                     .lineLimit(1)
                 Text(card.question)
@@ -453,7 +455,7 @@ struct IslandBottom: View {
                         .font(type(12.5, mono: true))
                         .foregroundStyle(LiveInk.islandSoft.opacity(0.72))
                         .lineLimit(1)
-                        .padding(.top, 3)
+                        .padding(.top, 1)
                         .accessibilityLabel("Command: \(card.command)")
                 }
                 WeightedPair {
@@ -461,11 +463,11 @@ struct IslandBottom: View {
                         Button(intent: DenyAskIntent(card: id, choice: deny, session: session)) {
                             Text("Deny").frame(maxWidth: .infinity, minHeight: 40)
                         }
-                        .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15, hit: 40))
+                        .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15))
                         .accessibilityLabel("Deny")
                     } else {
                         Link(destination: card.url) { Text("Open").frame(maxWidth: .infinity, minHeight: 40) }
-                            .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15, hit: 40))
+                            .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15))
                             .accessibilityLabel("Open the session")
                     }
                     if let id = card.askID, let allow = card.allow, let session = card.session {
@@ -473,7 +475,7 @@ struct IslandBottom: View {
                             Label("Allow", systemImage: faceID).labelStyle(LiveIconLabel(gap: 7, iconSize: 17))
                                 .frame(maxWidth: .infinity, minHeight: 40)
                         }
-                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15, hit: 40))
+                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15))
                         .accessibilityLabel("Allow")
                         .accessibilityHint("Asks for Face ID or your passcode first.")
                     } else {
@@ -481,11 +483,12 @@ struct IslandBottom: View {
                             Label("Answer", systemImage: "arrow.up.forward.app").labelStyle(LiveIconLabel(gap: 7, iconSize: 15))
                                 .frame(maxWidth: .infinity, minHeight: 40)
                         }
-                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15, hit: 40))
+                        .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15))
                         .accessibilityLabel("Answer in Eden Code")
                     }
                 }
-                .padding(.top, 10)
+                // (2, not 10: the buttons' 44 pt targets take the other 4)
+                .padding(.top, 2)
             }
             .padding(.horizontal, 8)
         case .working:
