@@ -478,6 +478,23 @@ final class FailureStatesTests: XCTestCase {
         XCTAssertTrue(store.showPairing, "a 401's button doesn't pair again")
     }
 
+    /// The Inbox says "Nothing waits on you" only when the Mac said so, not while it can't be
+    /// reached (the store's banner says that, in the Inbox and the Queue too).
+    func testTheInboxDoesntSayNothingWaitsWhileTheMacCantBeReached() async {
+        let store = EdenCodeStore()
+        store.syncLive = { _, _ in }
+        let mac = Recorder()
+        store.use(testBackend: mac)
+        await store.refreshHome()
+        XCTAssertTrue(InboxView.saysNothingWaits(store))
+        await mac.fail("home", with: JarvisError.unreachable("x"))
+        await store.refreshHome()
+        XCTAssertFalse(InboxView.saysNothingWaits(store), "it said nothing waits while the Mac can't be reached")
+        await mac.fail("home", with: nil)
+        await store.refreshHome()
+        XCTAssertTrue(InboxView.saysNothingWaits(store))
+    }
+
     /// The Mac asleep (its push said so): the line says it's asleep rather than broken, the
     /// working sessions are said to wait for it, the list stays, and its first answer ends it.
     func testTheMacAsleepIsSaidAsSuchAndItsFirstAnswerEndsIt() async throws {
