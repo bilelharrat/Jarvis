@@ -3,19 +3,33 @@ import SwiftUI
 /// Eden Code's look on the iPhone (the owner's approved mockups, 2026-10-16): Apple's system
 /// colours and SF type over a soft blue, violet and teal light, every surface Liquid Glass;
 /// light and dark follow the iPhone. The composer is Eden chat's own (EdenComposer).
+///
+/// Every colour that writes words keeps WCAG's 4.5:1 (chevrons and marks 3:1), light and dark,
+/// wherever the words sit: on the wallpaper itself at its worst place (the centre of its darkest
+/// light, or in dark mode its brightest), so on the glass over it too (ContrastTests). Apple's
+/// system blue, orange, green and red don't, so words take the deeper inks below; the plain
+/// colours are for dots and fills.
 enum EdenTheme {
-    static let accent = Color(light: 0x007AFF, dark: 0x0A84FF)
+    /// Blue words and icons: links, "Working", checkmarks.
+    static let accent = Color(light: 0x004A9B, dark: 0x91C8FF)
+    /// Blue under white words or icons (Allow, Keep, your own bubbles), and blue tints, bars and
+    /// shadows: the system blue a little deeper, so white on it reads.
+    static let accentFill = Color(light: 0x0062CC, dark: 0x0A6CE0)
+    /// For dots and fills, not words.
     static let orange = Color(light: 0xFF9500, dark: 0xFF9F0A)
+    /// Orange under white words (the count badges, an ask's icon).
+    static let orangeFill = Color(light: 0xBF5000, dark: 0xBF5000)
     static let green = Color(light: 0x34C759, dark: 0x30D158)
     static let red = Color(light: 0xFF3B30, dark: 0xFF453A)
     static let ink = Color(light: 0x1D1D1F, dark: 0xF5F5F7)
     static let ink2 = Color(light: 0x3A3A3C, dark: 0xD1D1D6)
     static let onInk = Color(light: 0xFFFFFF, dark: 0x1D1D1F)
-    static let muted = Color(light: 0x6E6E73, dark: 0xAEAEB2)
-    static let chevron = Color(light: 0x8E8E93, dark: 0x8E8E93)
-    static let checkGreen = Color(light: 0x248A3D, dark: 0x30D158)
-    static let needsInk = Color(light: 0xA35200, dark: 0xFFB340)
-    static let failInk = Color(light: 0xC4271C, dark: 0xFF6961)
+    static let muted = Color(light: 0x4C4C50, dark: 0xC3C3C6)
+    /// Chevrons and the dots between words.
+    static let chevron = Color(light: 0x65656A, dark: 0xA0A0A4)
+    static let checkGreen = Color(light: 0x175727, dark: 0x5BDB7B)
+    static let needsInk = Color(light: 0x783C00, dark: 0xFFB441)
+    static let failInk = Color(light: 0x941E15, dark: 0xFFAEA9)
     static let fill = Color(light: 0x787880, dark: 0x787880, lightAlpha: 0.14, darkAlpha: 0.24)
     static let card = Color(light: 0xFFFFFF, dark: 0x2C2C30, lightAlpha: 0.78, darkAlpha: 0.62)
     static let cardRim = Color(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.85, darkAlpha: 0.16)
@@ -329,7 +343,7 @@ enum GStatus {
     static func ink(_ status: CodeStatus) -> Color {
         switch status {
         case .working: EdenTheme.accent
-        case .needsYou: Color(light: 0xC93400, dark: 0xFFB340)
+        case .needsYou: Color(light: 0x902500, dark: 0xFFB441)
         case .done: EdenTheme.checkGreen
         case .failed: EdenTheme.failInk
         default: EdenTheme.muted

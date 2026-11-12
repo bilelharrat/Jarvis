@@ -111,7 +111,7 @@ struct PaneButtons: View {
                         .font(.eden(size: 15, weight: .semibold))
                         .foregroundStyle(store.pane == pane ? .white : EdenTheme.ink)
                         .frame(width: 40, height: 40)
-                        .background(store.pane == pane ? EdenTheme.accent : .clear, in: .circle)
+                        .background(store.pane == pane ? EdenTheme.accentFill : .clear, in: .circle)
                         .contentShape(.circle)
                 }
                 .buttonStyle(PressScale(scale: 0.94))

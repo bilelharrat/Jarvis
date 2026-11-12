@@ -80,7 +80,7 @@ struct PairScanner: View {
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
                 .padding(.top, 4)
             }
         }
@@ -120,7 +120,7 @@ private struct ScanCorners: View {
                 }
             }
             .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-            .shadow(color: EdenTheme.accent.opacity(0.6), radius: 6)
+            .shadow(color: EdenTheme.accentFill.opacity(0.6), radius: 6)
         }
     }
 }

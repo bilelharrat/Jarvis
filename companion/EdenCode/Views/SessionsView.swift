@@ -154,7 +154,7 @@ struct SessionDrawer: View {
 
     private var shortcuts: some View {
         VStack(spacing: 0) {
-            shortcut("Inbox", symbol: "tray", count: store.home.attention.count, tint: EdenTheme.orange) { store.show(.inbox) }
+            shortcut("Inbox", symbol: "tray", count: store.home.attention.count, tint: EdenTheme.orangeFill) { store.show(.inbox) }
             shortcut("Queue", symbol: "list.bullet", count: store.todos.cards.filter(\.waiting).count, tint: EdenTheme.chevron) { store.show(.queue) }
         }
         .padding(.horizontal, 10)

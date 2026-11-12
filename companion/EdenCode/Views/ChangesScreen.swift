@@ -230,7 +230,7 @@ struct ReceiptCard: View {
                 ForEach(receipt.rows, id: \.self) { row in
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(row.mark == .good ? "✓" : row.mark == .bad ? "✗" : "•")
-                            .foregroundStyle(row.mark == .good ? EdenTheme.checkGreen : row.mark == .bad ? EdenTheme.red : EdenTheme.needsInk)
+                            .foregroundStyle(row.mark == .good ? EdenTheme.checkGreen : row.mark == .bad ? EdenTheme.failInk : EdenTheme.needsInk)
                         Text(row.text).foregroundStyle(EdenTheme.ink).lineLimit(2)
                     }
                     .font(.eden(size: 13))
@@ -253,8 +253,8 @@ struct ReceiptCard: View {
 
     private var riskInk: Color {
         switch receipt.risk {
-        case "high": EdenTheme.red
-        case "medium": EdenTheme.orange
+        case "high": EdenTheme.failInk
+        case "medium": EdenTheme.needsInk
         default: Color(light: 0x1B5E2C, dark: 0x30D158)
         }
     }
@@ -321,7 +321,7 @@ struct FileCard: View, Equatable {
                         HStack(spacing: 8) {
                             Button { onKeep(hunk) } label: {
                                 Text("Keep").font(.eden(size: 15, weight: .semibold)).foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, minHeight: 40).background(EdenTheme.accent, in: .capsule)
+                                    .frame(maxWidth: .infinity, minHeight: 40).background(EdenTheme.accentFill, in: .capsule)
                             }
                             Button { onUndo(hunk) } label: {
                                 Text("Undo").font(.eden(size: 15)).foregroundStyle(EdenTheme.ink)
@@ -440,7 +440,7 @@ struct CommentSheet: View {
         } label: {
             Text("Send to session").frame(maxWidth: stacked ? .infinity : nil)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
         .disabled(draft.empty)
         VStack(alignment: .leading, spacing: 12) {
             Text("\((path as NSString).lastPathComponent):\(String(line.number))").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)

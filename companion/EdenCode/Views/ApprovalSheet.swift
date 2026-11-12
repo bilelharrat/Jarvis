@@ -111,7 +111,7 @@ struct AskCard: View {
                     }
                     .font(.eden(size: 16, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(EdenTheme.accent, in: .capsule)
+                    .background(EdenTheme.accentFill, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(PressScale(scale: 0.97))
@@ -311,7 +311,7 @@ struct CompactAskCard: View {
                     }
                     .font(.eden(size: 16, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 46, maxHeight: .infinity)
-                    .background(EdenTheme.accent, in: .capsule)
+                    .background(EdenTheme.accentFill, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(PressScale(scale: 0.97))

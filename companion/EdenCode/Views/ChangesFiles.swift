@@ -516,7 +516,7 @@ struct CommitSheet: View {
                 } label: {
                     Text(model.busy ? "Committing…" : "Commit").frame(maxWidth: stacked ? .infinity : nil)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
                 .controlSize(.large)
                 .accessibilityIdentifier("commit-now")
                 .disabled(draft.empty || model.busy)

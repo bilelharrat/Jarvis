@@ -321,7 +321,7 @@ struct WorkList: View {
                 } else {
                     Text(failed ? "✗" : "✓")
                         .font(.eden(size: 13))
-                        .foregroundStyle(failed ? EdenTheme.red : EdenTheme.green)
+                        .foregroundStyle(failed ? EdenTheme.failInk : EdenTheme.checkGreen)
                 }
             }
             .frame(width: 14)

@@ -143,7 +143,7 @@ struct BackgroundJobRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(EdenTheme.accent).frame(width: 6, height: 6).accessibilityHidden(true)
+            Circle().fill(EdenTheme.accentFill).frame(width: 6, height: 6).accessibilityHidden(true)
             Text(job.name)
                 .font(.eden(size: 13, weight: .medium))
                 .foregroundStyle(EdenTheme.ink2)

@@ -541,7 +541,7 @@ struct DiffActionsRow: View {
                     Text("Keep").font(.eden(size: 15, weight: .semibold)).foregroundStyle(EdenTheme.accent)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 34)
-                        .background(EdenTheme.accent.opacity(0.14), in: .capsule)
+                        .background(EdenTheme.accentFill.opacity(0.14), in: .capsule)
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
@@ -661,7 +661,7 @@ struct NumberedLine: View {
         .padding(.trailing, 10)
         .background(background)
         .overlay(alignment: .leading) {
-            if commented { Rectangle().fill(EdenTheme.accent).frame(width: 3) }
+            if commented { Rectangle().fill(EdenTheme.accentFill).frame(width: 3) }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
@@ -696,11 +696,15 @@ struct NumberedLine: View {
         }
     }
 
+    /// A changed line's number: its code's ink, a little lighter, still 4.5:1 on the line's
+    /// ground (ContrastTests; at 0.55 it was 2.6:1).
+    static let numberOpacity = 0.85
+
     private var numberInk: Color {
         switch line.kind {
-        case .added: EdenTheme.addedInk.opacity(0.55)
-        case .removed: EdenTheme.removedInk.opacity(0.55)
-        case .context: EdenTheme.chevron
+        case .added: EdenTheme.addedInk.opacity(Self.numberOpacity)
+        case .removed: EdenTheme.removedInk.opacity(Self.numberOpacity)
+        case .context: EdenTheme.muted
         }
     }
 
@@ -727,7 +731,7 @@ struct CommentBubble: View {
                 .padding(.vertical, 8)
                 .background {
                     RoundedRectangle(cornerRadius: 17, style: .continuous)
-                        .fill(EdenTheme.accent.opacity(0.88))
+                        .fill(EdenTheme.accentFill.opacity(0.88))
                         .overlay {
                             RoundedRectangle(cornerRadius: 17, style: .continuous)
                                 .fill(LinearGradient(stops: [.init(color: .white.opacity(0.25), location: 0), .init(color: .white.opacity(0), location: 0.55)],
@@ -738,7 +742,7 @@ struct CommentBubble: View {
                                 .strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.45), location: 0), .init(color: .clear, location: 0.14)],
                                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
                         }
-                        .shadow(color: EdenTheme.accent.opacity(0.22), radius: 6, y: 4)
+                        .shadow(color: EdenTheme.accentFill.opacity(0.22), radius: 6, y: 4)
                 }
                 .frame(maxWidth: 290, alignment: .trailing)
             HStack(spacing: 4) {
@@ -792,7 +796,7 @@ struct MarkReviewedRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(EdenTheme.accent.opacity(0.07))
+            .background(EdenTheme.accentFill.opacity(0.07))
             .overlay(alignment: .top) { Hairline() }
             .contentShape(.rect)
         }

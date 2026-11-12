@@ -52,7 +52,7 @@ struct TerminalPane: View {
             } label: {
                 Label("Unlock with Face ID", systemImage: "faceid").padding(.horizontal, 6)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -356,7 +356,7 @@ struct ArtifactCard: View {
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(EdenTheme.accent)
                     .frame(width: 40, height: 40)
-                    .background(EdenTheme.accent.opacity(0.13), in: .rect(cornerRadius: 11))
+                    .background(EdenTheme.accentFill.opacity(0.13), in: .rect(cornerRadius: 11))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(artifact.title.isEmpty ? "Artifact" : artifact.title)
                         .font(.eden(size: 15, weight: .semibold)).foregroundStyle(EdenTheme.ink).lineLimit(1)
@@ -365,7 +365,7 @@ struct ArtifactCard: View {
                 Spacer(minLength: 6)
                 Text("Open").font(.eden(size: 12, weight: .semibold)).foregroundStyle(EdenTheme.accent)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(EdenTheme.accent.opacity(0.1), in: .capsule)
+                    .background(EdenTheme.accentFill.opacity(0.1), in: .capsule)
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
             .edenCard(radius: 14)

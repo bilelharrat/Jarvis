@@ -70,7 +70,7 @@ struct QueueView: View {
                     } label: {
                         if starting == card.id { ProgressView() } else { Text("Start") }
                     }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
                     .font(.eden(size: 13, weight: .semibold))
                     .disabled(starting != nil)
                 }
