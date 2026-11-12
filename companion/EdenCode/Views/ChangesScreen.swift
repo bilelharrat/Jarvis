@@ -383,7 +383,7 @@ struct DiffLine: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 2)
             .background(background)
-            .accessibilityLabel("\(line.kind == .added ? "Added" : line.kind == .removed ? "Removed" : "Line") \(line.number): \(line.text)")
+            .accessibilityLabel("\(line.kind == .added ? "Added" : line.kind == .removed ? "Removed" : "Line") \(String(line.number)): \(line.text)")
     }
 
     private var prefix: String {
@@ -425,28 +425,36 @@ struct CommentSheet: View {
     var body: some View {
         let _ = BodyCount.tick("CommentSheet")
         // On the iPhone at the accessibility sizes the two buttons stand one above the other,
-        // each the sheet's width: side by side they broke their words ("Can-cel"). (The iPad's
-        // sheet is as it was.)
+        // each the sheet's width: side by side they broke their words ("Can-cel"). Send comes
+        // first there: under the field, it stays above the keyboard (Cancel, or a swipe down,
+        // under it). (The iPad's sheet is as it was.)
         let stacked = typeSize.isAccessibilitySize && width == .compact
         let buttons = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout())
+        let cancel = Button { dismiss() } label: {
+            Text("Cancel").frame(maxWidth: stacked ? .infinity : nil)
+        }
+        .buttonStyle(.glass)
+        let sendIt = Button {
+            send(draft.text.trimmed)
+            dismiss()
+        } label: {
+            Text("Send to session").frame(maxWidth: stacked ? .infinity : nil)
+        }
+        .buttonStyle(.glassProminent)
+        .disabled(draft.empty)
         VStack(alignment: .leading, spacing: 12) {
-            Text("\((path as NSString).lastPathComponent):\(line.number)").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
+            Text("\((path as NSString).lastPathComponent):\(String(line.number))").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
             DiffLine(line: line).clipShape(.rect(cornerRadius: 8))
             CommentField(draft: draft)
             buttons {
-                Button { dismiss() } label: {
-                    Text("Cancel").frame(maxWidth: stacked ? .infinity : nil)
+                if stacked {
+                    sendIt
+                    cancel
+                } else {
+                    cancel
+                    Spacer()
+                    sendIt
                 }
-                .buttonStyle(.glass)
-                if !stacked { Spacer() }
-                Button {
-                    send(draft.text.trimmed)
-                    dismiss()
-                } label: {
-                    Text("Send to session").frame(maxWidth: stacked ? .infinity : nil)
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(draft.empty)
             }
         }
         .padding(20)

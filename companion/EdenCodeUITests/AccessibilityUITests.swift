@@ -72,12 +72,13 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         pause(1)
         shot("big-comment-sheet")
-        XCTAssertTrue(send.isHittable, "Send to session is off the sheet")
+        // (With the keyboard up: Send comes first, above it.)
+        XCTAssertTrue(send.isHittable, "Send to session is off the sheet, or under the keyboard")
         // One above the other, each the sheet's width: side by side they broke "Can-cel".
         let cancel = app.buttons["Cancel"]
         XCTAssertGreaterThan(cancel.frame.width, app.frame.width * 0.75, "Cancel's words broke beside Send")
         XCTAssertGreaterThan(send.frame.width, app.frame.width * 0.75, "Send to session's words broke beside Cancel")
-        XCTAssertLessThan(cancel.frame.maxY, send.frame.minY + 1, "the two buttons stand one above the other")
+        XCTAssertLessThan(send.frame.maxY, cancel.frame.minY + 1, "the two buttons stand one above the other, Send first")
         cancel.tap()
         XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
         pause(1)

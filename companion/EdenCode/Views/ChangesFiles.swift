@@ -91,7 +91,7 @@ struct ChangesFilesScreen: View {
             // Lazy: a session can change hundreds of files.
             LazyVStack(spacing: 0) {
                 ForEach(Array(changes.files.enumerated()), id: \.element.path) { index, file in
-                    FileRow(file: file, comments: comments.filter { $0.path == file.path }.count, divider: index > 0,
+                    FileRow(file: model.shown(file), comments: comments.filter { $0.path == file.path }.count, divider: index > 0,
                             open: { opened = file.path },
                             review: { Task { await model.markReviewed(file.path) } })
                     .equatable()
@@ -421,13 +421,14 @@ struct SaidToast: View {
 }
 
 /// Back with a swipe from the left edge, as every pushed iPhone screen goes: with the
-/// navigation bar hidden, the system's own edge swipe is off.
+/// navigation bar hidden, the system's own edge swipe is off. (12 pt: narrower than the
+/// screens' 14 pt margin, so it never takes a tap meant for the back button, a row or a card.)
 struct EdgeSwipeBack: View {
     var back: () -> Void
 
     var body: some View {
         Color.clear
-            .frame(width: 20)
+            .frame(width: 12)
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .highPriorityGesture(

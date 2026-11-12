@@ -456,7 +456,9 @@ struct DiffHeaderRow: View {
                 .foregroundStyle(EdenTheme.muted)
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Line \(line)").font(.eden(size: 12).monospacedDigit()).foregroundStyle(EdenTheme.muted)
+            // (A line number as code has it, "Line 2851": an Int in a localized string is
+            // grouped, "2,851".)
+            Text("Line \(String(line))").font(.eden(size: 12).monospacedDigit()).foregroundStyle(EdenTheme.muted)
         }
         .padding(.vertical, 7)
         .padding(.leading, 14)
@@ -465,7 +467,7 @@ struct DiffHeaderRow: View {
         .overlay(alignment: .top) { Hairline() }
         .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(title.isEmpty ? "A change at line \(line)" : "\(title), line \(line)")
+        .accessibilityLabel(title.isEmpty ? "A change at line \(String(line))" : "\(title), line \(String(line))")
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -664,7 +666,7 @@ struct NumberedLine: View {
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
         // (its words without the indent: VoiceOver reads code, not the spaces before it)
-        .accessibilityLabel("\(line.kind == .added ? "Added" : line.kind == .removed ? "Removed" : "Line") \(line.number): \(text)")
+        .accessibilityLabel("\(line.kind == .added ? "Added" : line.kind == .removed ? "Removed" : "Line") \(String(line.number)): \(text)")
     }
 
     /// A line's leading spaces (a tab counts 4) and the rest.
