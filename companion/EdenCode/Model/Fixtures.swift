@@ -33,8 +33,9 @@ enum EdenDebug {
     static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
     /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
     static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
-    /// -EDENCODELiveDemo all|asking|working|done: the demo's Live Activities, as the Lock
-    /// Screen mockup has them (07-live-activity-b-1), started while the app is in front.
+    /// -EDENCODELiveDemo all|asking|working|done|none: the demo's Live Activities, as the Lock
+    /// Screen mockup has them (07-live-activity-b-1), started while the app is in front (none:
+    /// the last ones cleared).
     static var liveDemo: String? { defaults.string(forKey: "EDENCODELiveDemo") }
     /// -EDENCODENotifyDemo YES: the demo's ask as a notification (its Lock Screen actions), a
     /// few seconds after launch.

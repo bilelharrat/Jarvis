@@ -76,6 +76,23 @@ final class LockScreenTests: XCTestCase {
         XCTAssertEqual(LiveCard.doneTitle("Fix it", outcome: "failed"), "Fix it failed")
     }
 
+    func testTheReceiptSaysWhenTheTurnEnded() throws {
+        // The Mac's time (receipt.at) is what "25 min ago" counts from.
+        let done = try state("""
+        {"title": "Eden Code · eden messenger", "status": "Done", "detail": "", "needsYou": false, "updatedAt": 1800001500,
+         "receipt": {"outcome": "done", "at": 1800000000, "files": 3}}
+        """)
+        XCTAssertEqual(done.receipt?.at, 1_800_000_000)
+        XCTAssertEqual(LiveCard(done, session: 4, words: nil).finishedAt, Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(try JSONDecoder().decode(State.self, from: JSONEncoder().encode(done)), done)
+        // An older Mac's receipt has no time: the last update's.
+        var older = done
+        older.receipt?.at = nil
+        XCTAssertEqual(LiveCard(older, session: 4, words: nil).finishedAt, Date(timeIntervalSince1970: 1_800_001_500))
+        // Still working: no time.
+        XCTAssertNil(LiveCard(State(title: "t", status: "Working", updatedAt: 1), session: 4, words: nil).finishedAt)
+    }
+
     // MARK: - Sealed words
 
     func testSealedWordsOpenWithTheKeyFromThisPhonesToken() throws {
@@ -160,6 +177,11 @@ final class LockScreenTests: XCTestCase {
         XCTAssertTrue(ask.actions[2].options.contains(.authenticationRequired))  // a reply steers it
         XCTAssertEqual(ask.hiddenPreviewsBodyPlaceholder, "Eden Code needs your OK")
         XCTAssertTrue(categories.contains { $0.identifier == "EDEN_CODE_HEADSUP" })
+        // An ask only the Mac may allow (Touch ID there): Deny and Reply instead… only.
+        let macOnly = try XCTUnwrap(categories.first { $0.identifier == "EDEN_CODE_CODE_MAC_ONLY" })
+        XCTAssertEqual(macOnly.actions.map(\.identifier), ["DENY", "DENY_REASON"])
+        XCTAssertFalse(macOnly.actions[0].options.contains(.authenticationRequired))
+        XCTAssertTrue(macOnly.actions[1].options.contains(.authenticationRequired))
     }
 
     private let edenCodePush: [AnyHashable: Any] = [
@@ -292,9 +314,11 @@ final class LockScreenTests: XCTestCase {
         _ = try await mac.answer(card: "c-migrate", choice: "deny", feedback: nil)
         await live.sync([working, PhoneSummary(id: 6, title: "Passkey sign-in", project: "askeden", status: .working)],
                         enabled: true, api: nil, backend: mac)
-        let carriedOn = try XCTUnwrap(Activity<JarvisActivityAttributes>.activities.first { $0.attributes.itemID == "6" })
-        XCTAssertNil(carriedOn.content.state.ask)
-        XCTAssertFalse(carriedOn.content.state.needsYou)
+        // (an update's content lands a moment after it's sent)
+        await eventually("the ask gone from its card") {
+            guard let state = Activity<JarvisActivityAttributes>.activities.first(where: { $0.attributes.itemID == "6" })?.content.state else { return false }
+            return state.ask == nil && !state.needsYou
+        }
     }
 
     func testTheDemoHasTheMockupsLockScreen() async throws {
@@ -310,4 +334,86 @@ final class LockScreenTests: XCTestCase {
         XCTAssertNil(after["code:6"]?.state.ask)
         XCTAssertFalse(after["code:6"]?.state.needsYou ?? true)
     }
+
+    func testAMacThatRefusesTheAnswerIsSaidSoAndAGoneCardIsNotTriedAgain() async throws {
+        // The Mac has it but won't take a yes from the phone (only the Mac may allow it): its words.
+        let mac = Recorder()
+        await mac.failAnswers(.rejected("Answer this one on your Mac: it needs Touch ID there."))
+        LockScreen.backendsForTests = [mac]
+        do {
+            try await LockScreen.answer(card: "c1", choice: "allow", feedback: nil, session: nil)
+            XCTFail("the Mac refused it")
+        } catch {
+            XCTAssertEqual(error as? LockScreenActions.Problem, .refused("Answer this one on your Mac: it needs Touch ID there."))
+        }
+        // Answered at the Mac already (404): gone, not "your Mac didn't get it".
+        await mac.failAnswers(.gone("That card isn’t up any more."))
+        do {
+            try await LockScreen.answer(card: "c1", choice: "deny", feedback: nil, session: nil)
+            XCTFail("the card is gone")
+        } catch {
+            XCTAssertEqual(error as? LockScreenActions.Problem, .gone)
+        }
+        // A second Mac that has it still takes it.
+        let other = Recorder()
+        LockScreen.backendsForTests = [mac, other]
+        try await LockScreen.answer(card: "c1", choice: "deny", feedback: nil, session: nil)
+        let calls = await other.calls
+        XCTAssertEqual(calls, ["answer c1 deny"])
+    }
+
+    /// Until the condition holds (an activity's content lands a moment after its update).
+    private func eventually(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Timed out waiting for \(what)")
+    }
+
+    func testAnActivityOverHereIsToldToTheMacAndANewTurnClearsItsReceipt() async throws {
+        try XCTSkipUnless(ActivityAuthorizationInfo().areActivitiesEnabled, "Live Activities are off here")
+        for activity in Activity<JarvisActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        defer { Task { for activity in Activity<JarvisActivityAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) } } }
+        let mac = DemoBackend()
+        let live = EdenLiveActivities()
+        let told = Told()
+        live.unregister = { _, key in await told.add(key) }
+        // (a Mac nothing listens at: the tokens it would get go nowhere)
+        let api = JarvisAPI(baseURL: URL(string: "https://127.0.0.1:9")!, token: "t", fingerprint: String(repeating: "ab", count: 32))
+        let working = PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .working)
+        func cards() -> [Activity<JarvisActivityAttributes>] {
+            Activity<JarvisActivityAttributes>.activities.filter { $0.attributes.itemID == "5" }
+        }
+        await live.sync([working], enabled: true, api: api, backend: mac)
+        XCTAssertEqual(cards().filter(EdenLiveActivities.isLive).count, 1)
+        // Stopped: its card ends here with the receipt (for a while), and the Mac is told it's
+        // over, so the Mac notifies about this session again.
+        _ = try await mac.stop(id: 5)
+        let stopped = PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .idle)
+        await live.sync([stopped], enabled: true, api: api, backend: mac)
+        await eventually("the Mac told it's over") { told.keys == ["code:5"] }
+        XCTAssertEqual(cards().first?.activityState, .ended)
+        await eventually("its receipt") { cards().first?.content.state.receipt?.outcome == "stopped" }
+        // Looked at again: the receipt isn't ended again (its 15 minutes would start over).
+        await live.sync([stopped], enabled: true, api: api, backend: mac)
+        XCTAssertEqual(cards().count, 1)
+        // A new turn: its card takes the receipt's place.
+        await live.sync([working], enabled: true, api: api, backend: mac)
+        XCTAssertEqual(cards().filter(EdenLiveActivities.isLive).count, 1)
+        await eventually("the last turn's receipt cleared") { cards().count == 1 }
+        // Live Activities turned off in the app: gone at once, and the Mac told (and no more
+        // starts by push), so it notifies.
+        await live.sync([working], enabled: false, api: api, backend: mac)
+        await eventually("the Mac told they're off") { told.keys.sorted() == ["code:5", "code:5", "start"] }
+        await eventually("gone at once") { cards().isEmpty }
+    }
+}
+
+/// What the Mac was told (the activities over here).
+@MainActor
+private final class Told {
+    var keys: [String] = []
+    func add(_ key: String) { keys.append(key) }
 }

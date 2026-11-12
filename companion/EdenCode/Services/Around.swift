@@ -95,17 +95,35 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
 /// updated by the Mac's pushes through each activity's token (/api/live/register); ended when
 /// the session's turn is over, with its receipt. The app's push-to-start token goes to the
 /// Mac too, so it can start one for a session that asks while the app isn't open; one the
-/// owner swipes away, or Live Activities turned off, is told to the Mac, which notifies then.
+/// owner swipes away, one the app ends (Live Activities turned off in the app) or Live
+/// Activities turned off is told to the Mac, which notifies then.
 @MainActor
 final class EdenLiveActivities {
     typealias Attributes = JarvisActivityAttributes
     typealias Content = Attributes.ContentState
+    /// The app's one (the store's, and at launch the activities the Mac starts by push).
+    static let shared = EdenLiveActivities()
     private var watched: Set<String> = []
     /// The push-to-start token's watch, for the Mac it was sent to.
     private var starting: (mac: URL, task: Task<Void, Never>)?
     /// What the Mac was last told about starts: on, or off (nil: nothing yet).
     private var startsOn: Bool?
     private var observing: Task<Void, Never>?
+    /// Tells the Mac one is over here ("<kind>:<id>"), or "start": no more starts by push
+    /// (the tests listen instead).
+    var unregister: @Sendable (JarvisAPI, String) async -> Void = { api, key in try? await api.unregisterLiveActivity(key) }
+
+    /// At launch, even when iOS wakes the app in the background just after the Mac started
+    /// an activity by push: its token goes to the Mac in use, so the Mac can keep it current
+    /// and end it with its receipt.
+    func listen(api: JarvisAPI?) {
+        observeStarted(api: api)
+    }
+
+    /// Showing and current (not over, its last words on the Lock Screen for a while).
+    static func isLive(_ activity: Activity<Attributes>) -> Bool {
+        activity.activityState == .active || activity.activityState == .stale
+    }
 
     func sync(_ sessions: [PhoneSummary], enabled: Bool, api: JarvisAPI?, backend: (any CodeBackend)?) async {
         let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
@@ -115,7 +133,14 @@ final class EdenLiveActivities {
         let summaries = enabled ? sessions.map { CodeSessionSummary(id: $0.id, title: $0.title, project: $0.project, status: $0.status) } : []
         let now = Date()
         var existing: [String: Content] = [:]
+        // Over and still showing their receipt: not planned again (ending one again would keep
+        // its receipt up), only cleared when a new turn of the same session starts.
+        var over: [String: [Activity<Attributes>]] = [:]
         for activity in Activity<Attributes>.activities {
+            guard Self.isLive(activity) else {
+                over[activity.attributes.key, default: []].append(activity)
+                continue
+            }
             // (a push's sealed words, opened: the same as the app's plain ones, so an activity the
             // Mac keeps current isn't updated again for nothing)
             var state = activity.content.state
@@ -124,6 +149,8 @@ final class EdenLiveActivities {
                 state.sealed = nil
             }
             existing[activity.attributes.key] = state
+            // (one the Mac started by push while the app was closed: its token goes to the Mac)
+            watch(activity, api: api)
         }
         var wanted = LiveActivityPlan.wanted(sessions: summaries, delegations: [], now: now)
         // The Mac's own state for each one shown or to show (an older Mac has none: then the
@@ -139,15 +166,17 @@ final class EdenLiveActivities {
         let changes = LiveActivityPlan.changes(wanted: wanted, existing: existing, managing: [.code], sessions: summaries, now: now,
                                                canStart: UIApplication.shared.applicationState == .active)
         for (key, last) in changes.end {
-            // Over: its receipt when the Mac has one, for a while; else gone.
-            let final = mac[key].map(\.state) ?? last
-            for activity in Activity<Attributes>.activities where activity.attributes.key == key {
+            // Over: its receipt when the Mac has one, for a while; else gone (at once when Live
+            // Activities are turned off in the app, or the session isn't there any more).
+            let receipt = mac[key].flatMap { $0.ended ? $0.state : nil }
+            let final = enabled ? receipt ?? last : nil
+            for activity in Activity<Attributes>.activities where activity.attributes.key == key && Self.isLive(activity) {
                 await activity.end(final.map { ActivityContent(state: $0, staleDate: nil) },
                                    dismissalPolicy: final?.receipt != nil ? .after(now.addingTimeInterval(15 * 60)) : (final == nil ? .immediate : .default))
             }
         }
         for item in changes.update {
-            for activity in Activity<Attributes>.activities where activity.attributes.key == item.key {
+            for activity in Activity<Attributes>.activities where activity.attributes.key == item.key && Self.isLive(activity) {
                 let content = Self.content(item.content, now: now)
                 if item.content.needsYou && !activity.content.state.needsYou {
                     await activity.update(content, alertConfiguration: Self.askAlert(item.content))
@@ -157,6 +186,8 @@ final class EdenLiveActivities {
             }
         }
         for item in changes.start {
+            // The last turn's receipt goes: this turn's card takes its place.
+            for old in over[item.key] ?? [] { await old.end(nil, dismissalPolicy: .immediate) }
             let attributes = Attributes(kind: item.kind, itemID: item.itemID)
             if let activity = try? Activity.request(attributes: attributes, content: Self.content(item.content, now: now), pushType: .token) {
                 watch(activity, api: api)
@@ -198,7 +229,8 @@ final class EdenLiveActivities {
             starting?.task.cancel()
             starting = nil
             startsOn = false
-            Task { try? await api.unregisterLiveActivity("start") }
+            let unregister = unregister
+            Task { await unregister(api, "start") }
         }
     }
 
@@ -218,15 +250,17 @@ final class EdenLiveActivities {
         watched.insert(activity.id)
         let key = activity.attributes.key
         let (bundle, environment) = Self.app()
+        let unregister = unregister
         Task {
             for await data in activity.pushTokenUpdates {
                 try? await api.registerLiveActivity(key, token: PushToken.hex(data), environment: environment, bundleID: bundle)
             }
         }
         Task {
-            // Swiped away: the Mac notifies about this session again.
-            for await state in activity.activityStateUpdates where state == .dismissed {
-                try? await api.unregisterLiveActivity(key)
+            // Swiped away, or ended here (Live Activities turned off in the app, the turn over):
+            // the Mac stops pushing to it and notifies about this session again.
+            for await state in activity.activityStateUpdates where state == .dismissed || state == .ended {
+                await unregister(api, key)
                 break
             }
         }

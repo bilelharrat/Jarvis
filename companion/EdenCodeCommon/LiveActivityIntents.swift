@@ -28,12 +28,15 @@ enum LockScreenActions {
         case gone
         /// A Mac couldn't be reached: what happened, in words.
         case failed(String)
+        /// The Mac that has the card won't take this answer from the phone (only the Mac may
+        /// allow it): what it said.
+        case refused(String)
 
         var localizedStringResource: LocalizedStringResource {
             switch self {
             case .notInApp: "Open Eden Code to answer."
             case .gone: "That card isn’t up any more."
-            case .failed(let words): "\(words)"
+            case .failed(let words), .refused(let words): "\(words)"
             }
         }
     }

@@ -142,7 +142,7 @@ final class EdenCodeStore {
     @ObservationIgnored private var sessionModels: [Int: SessionModel] = [:]
     @ObservationIgnored private var sessionOrder: [Int] = []
     static let sessionsKept = 8
-    private let liveActivities = EdenLiveActivities()
+    private var liveActivities: EdenLiveActivities { .shared }
     private var lastPinOpened: Double {
         get { UserDefaults.standard.double(forKey: "edencode.lastPin") }
         set { UserDefaults.standard.set(newValue, forKey: "edencode.lastPin") }
