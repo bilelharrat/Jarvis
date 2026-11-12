@@ -380,7 +380,8 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             5: PhoneLiveState(state: working("Fix share-sheet crash", done: 31, of: 41, ago: 134, cost: 1.42)),
             7: PhoneLiveState(state: working("VoiceOver labels", done: 4, of: 13, ago: 70, cost: 0.78)),
             4: PhoneLiveState(state: State(title: "Eden Code · eden messenger", status: "Done", updatedAt: stamp, model: "Sonnet 5.5",
-                                           receipt: .init(outcome: "done", tests: "18 tests passed", files: 3, seconds: 540, cost: 0.38),
+                                           receipt: .init(outcome: "done", tests: "18 tests passed", files: 3, seconds: 540, cost: 0.38,
+                                                          at: stamp - 25 * 60),
                                            words: .init(title: "Chat list redesign")), ended: true),
         ]
         let card = Self.migrationCard
@@ -395,7 +396,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         }
         for id in halted where all[id] != nil && all[id]?.ended == false {
             all[id] = PhoneLiveState(state: State(title: "Eden Code · askeden", status: "Done", updatedAt: stamp,
-                                                  receipt: .init(outcome: "stopped", files: 0, seconds: 140, cost: all[id]?.state.cost ?? 0),
+                                                  receipt: .init(outcome: "stopped", files: 0, seconds: 140, cost: all[id]?.state.cost ?? 0, at: stamp),
                                                   words: all[id]?.state.words), ended: true)
         }
         return Dictionary(uniqueKeysWithValues: ids.compactMap { id in all[id].map { ("code:\(id)", $0) } })

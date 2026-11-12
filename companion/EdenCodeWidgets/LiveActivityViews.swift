@@ -302,15 +302,26 @@ struct LockScreenLiveView: View {
         .padding(.bottom, 10)
     }
 
-    // Done: the receipt, as the Done notification says it.
+    // Done: the receipt, as the Done notification says it, with how long ago it ended.
     private var done: some View {
         HStack(alignment: .center, spacing: 11) {
             EdenCodeTile(size: 38)
             VStack(alignment: .leading, spacing: 0) {
-                Text(card.doneTitle)
-                    .font(type(15, .semibold))
-                    .foregroundStyle(card.failed ? LiveInk.red(scheme) : LiveInk.ink(scheme))
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(card.doneTitle)
+                        .font(type(15, .semibold))
+                        .foregroundStyle(card.failed ? LiveInk.red(scheme) : LiveInk.ink(scheme))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let finished = card.finishedAt {
+                        // "25 min ago", kept current by the system.
+                        Text(.currentDate, format: .reference(to: finished, allowedFields: [.day, .hour, .minute], maxFieldCount: 1))
+                            .font(type(13))
+                            .foregroundStyle(LiveInk.muted(scheme))
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
                 ForEach(Array(card.doneLines.enumerated()), id: \.offset) { _, line in
                     Text(line)
                         .font(type(15))
@@ -455,6 +466,7 @@ struct IslandBottom: View {
                     } else {
                         Link(destination: card.url) { Text("Open").frame(maxWidth: .infinity, minHeight: 40) }
                             .buttonStyle(LiveFillButton(fill: LiveInk.islandButton, ink: .white, height: 40, size: 15, hit: 40))
+                            .accessibilityLabel("Open the session")
                     }
                     if let id = card.askID, let allow = card.allow, let session = card.session {
                         Button(intent: AllowAskIntent(card: id, choice: allow, session: session)) {
@@ -470,6 +482,7 @@ struct IslandBottom: View {
                                 .frame(maxWidth: .infinity, minHeight: 40)
                         }
                         .buttonStyle(LiveFillButton(fill: LiveInk.islandAllow, ink: .white, height: 40, size: 15, hit: 40))
+                        .accessibilityLabel("Answer in Eden Code")
                     }
                 }
                 .padding(.top, 10)

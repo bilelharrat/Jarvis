@@ -62,7 +62,8 @@ struct JarvisActivityAttributes: ActivityAttributes {
             }
         }
 
-        /// How the turn ended: its tests in words, files changed, how long it took, its cost.
+        /// How the turn ended: its tests in words, files changed, how long it took, its cost,
+        /// and when it ended (epoch seconds: the Lock Screen's "25 min ago").
         struct Receipt: Codable, Hashable {
             /// "done", "stopped" or "failed".
             var outcome: String
@@ -70,21 +71,24 @@ struct JarvisActivityAttributes: ActivityAttributes {
             var files: Int
             var seconds: Int
             var cost: Double
+            var at: Double?
 
-            init(outcome: String = "done", tests: String = "", files: Int = 0, seconds: Int = 0, cost: Double = 0) {
+            init(outcome: String = "done", tests: String = "", files: Int = 0, seconds: Int = 0, cost: Double = 0, at: Double? = nil) {
                 self.outcome = outcome
                 self.tests = tests
                 self.files = files
                 self.seconds = seconds
                 self.cost = cost
+                self.at = at
             }
 
-            private enum Key: String, CodingKey { case outcome, tests, files, seconds, cost }
+            private enum Key: String, CodingKey { case outcome, tests, files, seconds, cost, at }
 
             init(from decoder: Decoder) throws {
                 let c = try decoder.container(keyedBy: Key.self)
                 self.init(outcome: c.text(.outcome) ?? "done", tests: c.text(.tests) ?? "", files: max(0, c.integer(.files) ?? 0),
-                          seconds: max(0, c.integer(.seconds) ?? 0), cost: max(0, c.number(.cost) ?? 0))
+                          seconds: max(0, c.integer(.seconds) ?? 0), cost: max(0, c.number(.cost) ?? 0),
+                          at: c.number(.at).flatMap { $0 > 0 ? $0 : nil })
             }
 
             func encode(to encoder: Encoder) throws {
@@ -94,6 +98,7 @@ struct JarvisActivityAttributes: ActivityAttributes {
                 try c.encode(files, forKey: .files)
                 if seconds > 0 { try c.encode(seconds, forKey: .seconds) }
                 if cost > 0 { try c.encode(cost, forKey: .cost) }
+                try c.encodeIfPresent(at, forKey: .at)
             }
         }
 

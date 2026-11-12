@@ -35,6 +35,9 @@ struct LiveCard: Equatable {
     var doneTitle: String
     var doneLines: [String]
     var failed: Bool
+    /// When the turn ended (the receipt's "25 min ago"): the Mac's own time, else the last
+    /// update's.
+    var finishedAt: Date?
 
     /// edencode://session/<id>: where tapping it leads (the full ask, with Reply instead and
     /// Always, is there).
@@ -78,6 +81,7 @@ struct LiveCard: Equatable {
         failed = receipt.outcome == "failed"
         doneTitle = Self.doneTitle(own.title, outcome: receipt.outcome)
         doneLines = Self.receiptLines(receipt).filter { !$0.isEmpty }
+        finishedAt = state.receipt.map { Date(timeIntervalSince1970: $0.at ?? state.updatedAt) }
     }
 
     static func spent(model: String?, cost: Double?) -> String {
