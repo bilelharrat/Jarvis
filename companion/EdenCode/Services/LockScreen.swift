@@ -48,7 +48,7 @@ enum LockScreen {
     }
 
     static func show(session: Int) {
-        PushRegistrar.shared.store?.open(session: session)
+        PushRegistrar.shared.open(session: session)
     }
 
     /// The card's answer, to the Mac in use (then any other paired one: the card is only up

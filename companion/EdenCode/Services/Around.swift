@@ -16,6 +16,10 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
     static let shared = PushRegistrar()
     weak var store: EdenCodeStore?
     private(set) var token: String?
+    /// A notification tapped, or a Lock Screen card that opens the app, before the store was
+    /// there (they launched the app): opened as soon as it is.
+    private var pendingPush: [String: Any]?
+    private var pendingSession: Int?
 
     /// The notification center's delegate and Eden Code's categories (Allow, Deny and Reply
     /// instead… on an ask, held down on the Lock Screen), from launch.
@@ -24,9 +28,21 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
         EdenCodeNotifications.register()
     }
 
+    /// Opens a session now, or once the store is there.
+    func open(session: Int) {
+        if let store { store.open(session: session) } else { pendingSession = session }
+    }
+
     func start(store: EdenCodeStore) {
         self.store = store
         listen()
+        if let push = pendingPush {
+            pendingPush = nil
+            store.open(push: push)
+        } else if let session = pendingSession {
+            store.open(session: session)
+        }
+        pendingSession = nil
         // Already paired (an update, a relaunch): register again, asking only if never asked.
         if !store.macs.isEmpty && !store.demo {
             requestPermissionIfNeeded()
@@ -84,7 +100,13 @@ final class PushRegistrar: NSObject, UNUserNotificationCenterDelegate {
             await LockScreen.answer(action: action, text: typed, userInfo: payload)
             return
         }
-        await MainActor.run { self.store?.open(push: payload) }
+        await MainActor.run { self.open(push: payload) }
+    }
+
+    /// A notification tapped: its session now, or once the store is there (the tap launched
+    /// the app: the delegate is set before the store is).
+    func open(push: [String: Any]) {
+        if let store { store.open(push: push) } else { pendingPush = push }
     }
 }
 

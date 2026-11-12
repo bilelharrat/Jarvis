@@ -281,6 +281,24 @@ final class LockScreenTests: XCTestCase {
         }
     }
 
+    func testACardThatLaunchesTheAppOpensItsSessionOnceTheStoreIsThere() {
+        // Allow on a locked phone opens the app on the session: the app may only be starting,
+        // its store not there yet (the notification delegate is set first, at launch).
+        let registrar = PushRegistrar.shared
+        let kept = registrar.store
+        defer { registrar.store = kept }
+        registrar.store = nil
+        LockScreen.show(session: 6)
+        let store = EdenCodeStore()
+        XCTAssertNil(store.openSession)
+        registrar.start(store: store)
+        XCTAssertEqual(store.openSession, 6)
+        // Once only.
+        let later = EdenCodeStore()
+        registrar.start(store: later)
+        XCTAssertNil(later.openSession)
+    }
+
     func testTheIntentsAskForTheRightUnlock() {
         XCTAssertEqual(AllowAskIntent.authenticationPolicy, .requiresAuthentication)
         XCTAssertEqual(DenyAskIntent.authenticationPolicy, .alwaysAllowed)
