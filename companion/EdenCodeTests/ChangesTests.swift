@@ -181,7 +181,9 @@ final class ChangesTests: XCTestCase {
         let cut = PhoneChanges.File(path: "a.py", added: 1, removed: 0, hunks: [
             .init(id: "h9", n: 1, lines: PhoneChanges.Line.number([["+", "x"]], oldStart: 1, newStart: 1), cut: 1_200),
         ])
-        XCTAssertTrue(DiffRows.rows(cut).contains(.note(key: "h9", text: "1200 more lines on your Mac.")))
+        XCTAssertTrue(DiffRows.rows(cut).contains(.cut(hunk: "h9", count: 1_200)))
+        XCTAssertEqual(DiffRow.cutWords(1_200), "1200 more lines on your Mac.")
+        XCTAssertEqual(DiffRow.cutWords(1), "1 more line on your Mac.")
     }
 
     func testAWrappedLineKeepsItsIndent() {
@@ -257,6 +259,16 @@ final class ChangesTests: XCTestCase {
         XCTAssertEqual(sent.text, "Don’t fall back to the local file.")
         XCTAssertEqual(sent.state, .sent)
         XCTAssertEqual(FileState(model.files[0], comments: model.comments(on: "web/chat/share.js").count).line, "2 changes to review · 1 comment")
+        // The same array each time until the comments change: the page that holds it isn't
+        // drawn again for nothing.
+        func same(_ a: [SentComment], _ b: [SentComment]) -> Bool {
+            a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in x.baseAddress == y.baseAddress } }
+        }
+        let first = model.comments(on: "web/chat/share.js")
+        XCTAssertTrue(same(first, model.comments(on: "web/chat/share.js")))
+        await model.comment(path: "web/chat/share.js", line: line, text: "And log it.")
+        XCTAssertEqual(model.comments(on: "web/chat/share.js").map(\.text), ["Don’t fall back to the local file.", "And log it."])
+        XCTAssertFalse(same(first, model.comments(on: "web/chat/share.js")))
         // Another Mac's session 5 isn't this one.
         XCTAssertEqual(LineComments.shared.all(LineComments.scope(mac: "https://other.invalid", session: 5)), [])
         LineComments.shared.reset()
@@ -389,5 +401,54 @@ final class ChangesTests: XCTestCase {
         await model.open(path: "web/chat/share.js", start: 45, count: 16)
         XCTAssertEqual(model.said, "Eden Code on your Mac can’t show these lines yet: update it there.")
         XCTAssertNil(model.problem, "not an error: an older Mac")
+    }
+
+    /// A new answer (a Keep brings every file back, decoded anew) keeps what didn't change as it
+    /// was: the same values in the same storage, so the pages and rows that show it hold the
+    /// same bytes and aren't drawn again (iOS compares them so, not by ==).
+    func testANewAnswerKeepsWhatDidntChangeAsItWas() throws {
+        func answer(keptFirst: Bool) throws -> PhoneChanges {
+            try decode(PhoneChanges.self, """
+            {"id": 5, "view": "turn", "git": true, "files": [
+              {"path": "web/chat/share-sheet-helpers.js", "status": "M", "added": 2, "removed": 1, "hunks": [
+                {"id": "h1", "n": 1, "old_start": 4, "new_start": 4, "new_count": 3, "header": "export async function share(chat) {",
+                 "lines": [[" ", "const url = await upload(chat.file);"], ["-", "return localFile(chat);"], ["+", "return url ?? fallback(chat);"]],
+                 "cut": 0, "kept": \(keptFirst)},
+                {"id": "h2", "n": 2, "old_start": 40, "new_start": 40, "new_count": 2, "header": "function shareFailed(error) {",
+                 "lines": [["+", "console.warn('share failed', error.message);"], [" ", "return null;"]], "cut": 0, "kept": false}]},
+              {"path": "ios/ShareSheetController.swift", "status": "M", "added": 1, "removed": 0, "hunks": [
+                {"id": "h3", "n": 3, "old_start": 9, "new_start": 9, "new_count": 1, "header": "final class ShareSheetController {",
+                 "lines": [["+", "private let presenter = SharePresenter()"]], "cut": 0, "kept": false}]}]}
+            """)
+        }
+        func same<T>(_ a: [T], _ b: [T]) -> Bool {
+            a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in x.baseAddress == y.baseAddress } }
+        }
+        func at(_ text: String) -> UnsafeRawPointer? {
+            text.utf8.withContiguousStorageIfAvailable { UnsafeRawPointer($0.baseAddress) } ?? nil
+        }
+        let old = try answer(keptFirst: false)
+        let new = try answer(keptFirst: true)
+        XCTAssertFalse(same(new.files[1].hunks, old.files[1].hunks), "(two answers: their own storage)")
+        XCTAssertNotEqual(at(new.files[0].path), at(old.files[0].path), "(their own strings too)")
+        let shared = ChangesSharing.share(new, with: old)
+        XCTAssertEqual(shared, new, "the new answer, word for word")
+        XCTAssertTrue(same(shared.files[1].hunks, old.files[1].hunks), "an unchanged file is the old one")
+        XCTAssertEqual(at(shared.files[1].path), at(old.files[1].path))
+        XCTAssertEqual(at(shared.files[0].path), at(old.files[0].path), "a changed file keeps its path's storage (every row holds it)")
+        XCTAssertTrue(same(shared.files[0].hunks[1].lines, old.files[0].hunks[1].lines), "an unchanged change is the old one")
+        XCTAssertTrue(same(shared.files[0].hunks[0].lines, old.files[0].hunks[0].lines), "a change kept keeps its lines")
+        XCTAssertEqual(shared.files[0].hunks[0].title, "export async function share(chat)")
+        XCTAssertEqual(at(shared.files[0].hunks[0].title), at(old.files[0].hunks[0].title), "and its title (its header row holds it)")
+        XCTAssertNotEqual(shared.files[0].hunks[0].kept, old.files[0].hunks[0].kept)
+        // The same answer again: the old one, whole.
+        let again = ChangesSharing.share(try answer(keptFirst: false), with: old)
+        XCTAssertTrue(same(again.files, old.files))
+        // Each row the page makes from the old and the new file is the same row in the same
+        // storage, but for the ones the Keep changed: h1's Keep (now Kept) and the hint, on h2.
+        let before = DiffRows.rows(old.files[0])
+        let after = DiffRows.rows(shared.files[0])
+        let changed = after.filter { row in !before.contains { $0.id == row.id && $0 == row } }.map(\.id)
+        XCTAssertEqual(changed, ["k:h1", "a:h2"])
     }
 }

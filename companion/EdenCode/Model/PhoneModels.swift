@@ -823,7 +823,7 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
         var n: Int
         var newStart: Int
         var oldStart: Int
-        var header: String
+        let header: String
         var lines: [Line]
         var kept: Bool
         var cut: Int
@@ -831,7 +831,11 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
         /// where the unchanged lines after it begin.
         var newCount: Int
         /// The function or class git named for it ("share"), "" when none.
-        var place: String
+        let place: String
+        /// What its header says it's in: git's own context line ("async function share(chat)"),
+        /// without a trailing "{", else the name git found, else nothing. (Worked out once and
+        /// kept: a row that shows it then holds the same string each time, see ChangesSharing.)
+        private(set) var title: String
 
         init(id: String, n: Int, newStart: Int = 1, oldStart: Int = 1, header: String = "", lines: [Line], kept: Bool = false, cut: Int = 0,
              newCount: Int? = nil, place: String = "") {
@@ -845,6 +849,7 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
             self.cut = cut
             self.newCount = newCount ?? lines.filter { $0.kind != .removed }.count
             self.place = place
+            title = Self.title(header: header, place: place)
         }
 
         private enum Key: String, CodingKey {
@@ -871,17 +876,24 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
             let raw = ((try? c.decodeIfPresent([[String]].self, forKey: .lines)) ?? nil) ?? []
             lines = Line.number(raw, oldStart: oldStart, newStart: newStart)
             newCount = c.integer(.newCount) ?? lines.filter { $0.kind != .removed }.count
+            title = Self.title(header: header, place: place)
         }
 
         /// The new file's line just after it: where the unchanged lines that follow begin.
         var newEnd: Int { newStart + newCount }
 
-        /// What its header says it's in: git's own context line ("async function share(chat)"),
-        /// without a trailing "{", else the name git found, else nothing.
-        var title: String {
+        static func title(header: String, place: String) -> String {
             var text = header.trimmingCharacters(in: .whitespaces)
             if text.hasSuffix("{") { text = String(text.dropLast()).trimmingCharacters(in: .whitespaces) }
             return text.isEmpty ? place : text
+        }
+
+        /// Takes `was`'s storage for what it shows that's the same (its id, title and lines),
+        /// for ChangesSharing: a change kept or not is the same change.
+        mutating func share(with was: Hunk) {
+            if id == was.id { id = was.id }
+            if title == was.title { title = was.title }
+            if lines == was.lines { lines = was.lines }
         }
     }
 
@@ -922,14 +934,16 @@ struct PhoneChanges: Equatable, Sendable, Decodable {
     }
 
     struct File: Identifiable, Equatable, Sendable, Decodable {
+        // (Its flags last: a page holds a file, and iOS compares a view's values in memory,
+        // padding and all, so the gap after two flags made every page look new; see FilePage.)
         var path: String
         var status: String
-        var binary: Bool
-        var sensitive: Bool
         var added: Int
         var removed: Int
-        var omitted: Bool
         var hunks: [Hunk]
+        var binary: Bool
+        var sensitive: Bool
+        var omitted: Bool
         var id: String { path }
 
         init(path: String, status: String = "M", added: Int, removed: Int, hunks: [Hunk], binary: Bool = false, sensitive: Bool = false, omitted: Bool = false) {

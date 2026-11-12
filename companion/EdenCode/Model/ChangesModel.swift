@@ -8,16 +8,19 @@ import UIKit
 struct SentComment: Identifiable, Equatable, Hashable, Sendable, Codable {
     enum State: String, Equatable, Hashable, Sendable, Codable { case sending, sent, failed }
 
+    // (Its one-byte values last: a comment's row holds it, and iOS compares a view's values
+    // in memory, padding and all, so a gap between two such values made it look new; see
+    // FilePage.)
     let id: UUID
     var path: String
     /// Its line's number in the file (the old file's for a removed line).
     var line: Int
-    var removed: Bool
+    var at: Date
     /// The line's text, trimmed: it stays under that line only while the line says this.
     var excerpt: String
     var text: String
+    var removed: Bool
     var state: State
-    var at: Date
 
     init(id: UUID = UUID(), path: String, line: Int, removed: Bool, excerpt: String, text: String, state: State = .sending, at: Date = Date()) {
         self.id = id
@@ -147,6 +150,9 @@ struct FileState: Equatable {
 /// Kept), and between two changes the unchanged lines, folded until asked for.
 enum DiffRow: Identifiable, Equatable {
     case note(key: String, text: String)
+    /// "1200 more lines on your Mac." under a change the Mac cut short (the words are made by
+    /// the row: an interpolated string would be new storage each time, see ChangesSharing).
+    case cut(hunk: String, count: Int)
     case header(hunk: String, title: String, line: Int)
     case line(hunk: String, line: PhoneChanges.Line, commented: Bool)
     case comment(SentComment)
@@ -155,9 +161,12 @@ enum DiffRow: Identifiable, Equatable {
     /// count unchanged lines from the new file's line start on.
     case fold(start: Int, count: Int)
 
+    static func cutWords(_ count: Int) -> String { "\(count) more line\(count == 1 ? "" : "s") on your Mac." }
+
     var id: String {
         switch self {
         case .note(let key, _): "n:\(key)"
+        case .cut(let hunk, _): "n:\(hunk)"
         case .header(let hunk, _, _): "h:\(hunk)"
         case .line(let hunk, let line, _): hunk.isEmpty ? "u:\(line.number)" : "l:\(hunk):\(line.index)"
         case .comment(let comment): "c:\(comment.id.uuidString)"
@@ -190,7 +199,7 @@ enum DiffRows {
                 out.append(.line(hunk: hunk.id, line: line, commented: !mine.isEmpty))
                 out += mine.map { .comment($0) }
             }
-            if hunk.cut > 0 { out.append(.note(key: hunk.id, text: "\(hunk.cut) more lines on your Mac.")) }
+            if hunk.cut > 0 { out.append(.cut(hunk: hunk.id, count: hunk.cut)) }
             out.append(hunk.kept ? .kept(hunk: hunk.id, n: hunk.n) : .actions(hunk: hunk.id, n: hunk.n, hint: hunk.id == hinted))
             previous = hunk
         }
@@ -247,6 +256,9 @@ final class ChangesModel {
     /// The line whose comment sheet is open (a tap on a line in a file's screen). Kept here,
     /// not in the screen, so a row needs nothing but the model to open it.
     var commenting: LineTarget?
+    /// Rows made so far on each file's page, past the first FilePage.page: a long file's come a
+    /// page at a time as it's read down. (Here, not in the page's @State: see FilePage.)
+    private(set) var moreRows: [String: Int] = [:]
     /// The view the files fetched alone and the folds opened belong to.
     @ObservationIgnored private var loadedView = ""
 
@@ -269,7 +281,19 @@ final class ChangesModel {
     /// The comments sent on this session's files.
     var comments: [SentComment] { LineComments.shared.all(scope) }
 
-    func comments(on path: String) -> [SentComment] { comments.filter { $0.path == path } }
+    /// A file's comments: the same array until they change, so a page that shows them holds
+    /// the same storage each time and isn't drawn again for nothing (see ChangesSharing).
+    func comments(on path: String) -> [SentComment] {
+        let all = comments
+        if all != commentsSeen {
+            commentsSeen = all
+            commentsByPath = Dictionary(grouping: all, by: \.path)
+        }
+        return commentsByPath[path] ?? []
+    }
+
+    @ObservationIgnored private var commentsSeen: [SentComment] = []
+    @ObservationIgnored private var commentsByPath: [String: [SentComment]] = [:]
 
     var files: [PhoneChanges.File] { changes?.files ?? [] }
 
@@ -302,7 +326,11 @@ final class ChangesModel {
     }
 
     private func set(_ found: PhoneChanges) {
-        changes = found
+        // What didn't change keeps the values the screen already has (ChangesSharing): a Keep
+        // brings every file back new, and iOS compares a page or a row by the bytes it holds,
+        // so each one was drawn again (86 rows for one Keep). Written only when it's news.
+        let found = changes.map { ChangesSharing.share(found, with: $0) } ?? found
+        if found != changes { changes = found }
         // Only files the view still lists without their lines keep theirs. (Written only when
         // that changes anything: a write is news to every screen that reads it, even the same.)
         let left = whole.filter { path, _ in found.files.contains { $0.path == path && $0.omitted } }
@@ -313,7 +341,10 @@ final class ChangesModel {
     private func refreshWhole() async {
         guard let backend = backend else { return }
         for path in whole.keys {
-            if let found = try? await backend.changedFile(id: id, view: view, path: path) { whole[path] = found }
+            if let found = try? await backend.changedFile(id: id, view: view, path: path) {
+                let shared = whole[path].map { ChangesSharing.share(found, with: $0) } ?? found
+                if shared != whole[path] { whole[path] = shared }
+            }
         }
     }
 
@@ -402,6 +433,14 @@ final class ChangesModel {
     /// This fold's lines are being fetched now.
     func isOpening(path: String, start: Int) -> Bool { opening.contains("\(path):\(start)") }
 
+    /// How many of a file's rows its page makes.
+    func rowsMade(_ path: String) -> Int { moreRows[path] ?? FilePage.page }
+
+    /// The next page of a file's rows (its last one neared the screen with `shown` made).
+    func makeMoreRows(_ path: String, than shown: Int) {
+        if rowsMade(path) <= shown { moreRows[path] = shown + FilePage.page }
+    }
+
     /// A commit message written for the session's changes (nothing is staged or committed).
     func writeMessage() async -> String? {
         guard let backend = backend else { return nil }
@@ -452,5 +491,40 @@ final class ChangesModel {
             said = nil
             problem = EdenCodeProblem.describe(error)
         }
+    }
+}
+
+/// A new answer's files with what didn't change taken from the old one: a file that's the same
+/// is the old file; in one that changed, its path and each change that's the same are the old
+/// ones, and a change kept or not keeps its id, title and lines (Hunk.share).
+///
+/// Why: iOS draws a page or a row again unless what it holds is the same in memory, byte for
+/// byte; it doesn't ask their ==, and a string or an array decoded again is new storage even
+/// when it says the same (measured on iOS 27, 2026-11-11: a Keep drew 86 rows). The same
+/// storage: only the rows that show what changed (a Keep's Kept, the hint that moved on) are
+/// drawn again.
+enum ChangesSharing {
+    static func share(_ new: PhoneChanges, with old: PhoneChanges) -> PhoneChanges {
+        var out = new
+        let before = Dictionary(old.files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        out.files = new.files.map { file in before[file.path].map { share(file, with: $0) } ?? file }
+        if out.files == old.files { out.files = old.files }
+        return out
+    }
+
+    static func share(_ new: PhoneChanges.File, with old: PhoneChanges.File) -> PhoneChanges.File {
+        if new == old { return old }
+        var out = new
+        if out.path == old.path { out.path = old.path }
+        let before = Dictionary(old.hunks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        out.hunks = new.hunks.map { hunk in
+            guard let was = before[hunk.id] else { return hunk }
+            if was == hunk { return was }
+            var mixed = hunk
+            mixed.share(with: was)
+            return mixed
+        }
+        if out.hunks == old.hunks { out.hunks = old.hunks }
+        return out
     }
 }

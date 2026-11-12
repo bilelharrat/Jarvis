@@ -88,8 +88,8 @@ final class ChangesSpeedTests: XCTestCase {
         print("EDENWHY keep ends")
         FilePage.explain = false
         let rows = BodyCount.count("DiffRowView")
-        report(String(format: "keep rows=%d pages=%d (compared: pages %d, rows %d) in %.1f ms", rows, BodyCount.count("FilePage"),
-                      BodyCount.count("FilePage=="), BodyCount.count("DiffRowView=="), (CACurrentMediaTime() - start) * 1000))
+        report(String(format: "keep rows=%d pages=%d (pages asked ==: %d) in %.1f ms", rows, BodyCount.count("FilePage"),
+                      BodyCount.count("FilePage=="), (CACurrentMediaTime() - start) * 1000))
         XCTAssertTrue(model.files[0].hunks[0].kept)
         // Its Keep and Undo became "Kept", the next change took the hint, and the rows that
         // show Keep, Undo or Kept (busy for a moment, on both pages made) drew twice: a dozen

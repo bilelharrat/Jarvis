@@ -85,9 +85,6 @@ struct FileDiffScreen: View {
         }
         .discardDialog(model: model, isPresented: $confirmDiscard)
         .sheet(isPresented: $committing) { CommitSheet(model: model) }
-        // The pages and their rows act through the model they find here: they hold no closures,
-        // so a row that shows the same is the same, and isn't drawn again.
-        .environment(model)
     }
 
     // MARK: - The pages
@@ -100,11 +97,7 @@ struct FileDiffScreen: View {
         return ScrollView(.horizontal) {
             LazyHStack(spacing: 6) {
                 ForEach(files) { file in
-                    FilePage(file: model.shown(file),
-                             comments: model.comments(on: file.path),
-                             opened: model.opened[file.path] ?? [:],
-                             top: topBar + 6,
-                             bottom: bottomBar + 12)
+                    FilePage(model: model, file: model.shown(file), top: topBar + 6, bottom: bottomBar + 12)
                         .equatable()
                         .frame(width: page)
                         .id(file.path)
@@ -244,21 +237,36 @@ struct CircleIconButton: View {
     }
 }
 
-/// One file's page: its card of rows, scrolling on its own. Equatable on what it shows, so a
-/// Keep in one file leaves the other pages alone; its rows come lazily, a page at a time. It
-/// holds only what it shows (no closures: its actions go through the model in the
-/// environment), so a page that shows the same compares the same.
+/// One file's page: its card of rows, scrolling on its own; its rows come lazily, a page at a
+/// time. A Keep in one file leaves the other pages alone, and in its own file draws again only
+/// the rows it changed. iOS 27 draws a view again unless the values it holds are the same in
+/// memory, byte for byte: it doesn't ask ==, a string or an array decoded again is new storage
+/// even when it says the same, an enum with words in it never compares the same, and the
+/// padding between a one-byte value and the next is compared too (measured 2026-11-11). So:
+/// a page holds only its room and its file (its comments, opened lines and rows made so far it
+/// reads from the model, which tells it when they change: no @State, whose bytes iOS keeps as
+/// it likes), its rows are small views of plain values, one-byte values come last (here, in
+/// File, in SentComment), and the model keeps what didn't change in the same storage
+/// (ChangesSharing, comments(on:)).
 struct FilePage: View, Equatable {
-    var file: PhoneChanges.File
-    var comments: [SentComment]
-    var opened: [Int: [String]]
+    /// The model itself, not from the environment: a view that reads an object from the
+    /// environment is drawn again whenever the environment changes, and a scroll view's
+    /// changes as its content moves.
+    let model: ChangesModel
     /// Room left over the card and under it for the bars (they grow with the text size).
     var top: CGFloat
     var bottom: CGFloat
-    @Environment(ChangesModel.self) private var model
-    /// Rows made so far: a long file's come in pages as it's read down.
-    @State private var shown = FilePage.page
+    /// (Last: its flags end the page's values, with no gap after them.)
+    var file: PhoneChanges.File
 
+    init(model: ChangesModel, file: PhoneChanges.File, top: CGFloat, bottom: CGFloat) {
+        self.model = model
+        self.top = top
+        self.bottom = bottom
+        self.file = file
+    }
+
+    /// Rows made at first, and more each time the last one nears the screen.
     static let page = 1000
 
     #if DEBUG
@@ -266,11 +274,12 @@ struct FilePage: View, Equatable {
     static var explain = false
     #endif
 
+    /// (For an iOS that asks: iOS 27 compares what the page holds instead.)
     nonisolated static func == (a: FilePage, b: FilePage) -> Bool {
         #if DEBUG
         MainActor.assumeIsolated { BodyCount.tick("FilePage==") }
         #endif
-        return a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.top == b.top && a.bottom == b.bottom
+        return a.file == b.file && a.top == b.top && a.bottom == b.bottom
     }
 
     var body: some View {
@@ -279,7 +288,9 @@ struct FilePage: View, Equatable {
         let _ = FilePage.explain ? Self._printChanges() : ()
         let _ = FilePage.explain ? print("EDENWHY FilePage \(file.path) top=\(top) bottom=\(bottom)") : ()
         #endif
-        let rows = DiffRows.rows(file, comments: comments, opened: opened)
+        let opened = model.opened[file.path] ?? [:]
+        let rows = DiffRows.rows(file, comments: model.comments(on: file.path), opened: opened)
+        let shown = model.rowsMade(file.path)
         let numbers = DiffNumberColumn(file: file, opened: opened)
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -292,19 +303,18 @@ struct FilePage: View, Equatable {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 ForEach(rows.prefix(shown)) { row in
-                    DiffRowView(row: row, path: file.path, width: numbers.width)
-                        .equatable()
+                    rowView(row, width: numbers.width)
                 }
                 if rows.count > shown {
                     // The next page of rows, made as this nears the screen (nothing spins: the
                     // rows are here already, only not made yet).
                     Color.clear
                         .frame(height: 1)
-                        .onAppear { shown += Self.page }
+                        .onAppear { model.makeMoreRows(file.path, than: shown) }
                         .accessibilityHidden(true)
                 } else if file.toReview > 0 {
                     // At the file's end: every change left kept at once (its dot goes green).
-                    MarkReviewedRow(path: file.path, left: file.toReview)
+                    MarkReviewedRow(model: model, path: file.path, left: file.toReview)
                 }
             }
             .background(EdenTheme.card, in: .rect(cornerRadius: 20, style: .continuous))
@@ -317,6 +327,25 @@ struct FilePage: View, Equatable {
         .scrollIndicators(.hidden)
         .task(id: "\(file.path):\(file.omitted && file.hunks.isEmpty)") {
             if file.omitted && file.hunks.isEmpty { await model.fetchWhole(file) }
+        }
+    }
+
+    /// One row (DiffRow) as the small view of its kind, holding the row's plain values: a view
+    /// that held the DiffRow itself was drawn again whenever its page was (iOS can't tell two
+    /// such enums with words in them are the same: every line of a file for one Keep).
+    @ViewBuilder
+    private func rowView(_ row: DiffRow, width: CGFloat) -> some View {
+        switch row {
+        case .note(_, let text): DiffNoteRow(text: text)
+        case .cut(_, let count): DiffCutRow(count: count)
+        case .header(_, let title, let line): DiffHeaderRow(title: title, line: line)
+        case .line(_, let line, let commented):
+            DiffLineRow(model: model, path: file.path, width: width, text: line.text, index: line.index, number: line.number,
+                        kind: line.kind, commented: commented)
+        case .comment(let comment): CommentBubble(comment: comment)
+        case .actions(let hunk, let n, let hint): DiffActionsRow(model: model, hunk: hunk, n: n, hint: hint)
+        case .kept(let hunk, _): DiffKeptRow(model: model, hunk: hunk)
+        case .fold(let start, let count): DiffFoldRow(model: model, path: file.path, start: start, count: count)
         }
     }
 }
@@ -373,65 +402,117 @@ struct FileTop: View {
     }
 }
 
-/// One row of a file's diff (DiffRow). Equatable on what it shows, and holding nothing else
-/// (no closures): its taps go to the model in the environment.
-struct DiffRowView: View, Equatable {
-    var row: DiffRow
-    var path: String
-    var width: CGFloat
-    /// Read only by the rows that show it (Keep and Undo: busy; a fold: opening), so a Keep's
-    /// busy moment draws those again, never every line on the screen.
-    @Environment(ChangesModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
+// MARK: - The rows (one small view for each kind of DiffRow)
+//
+// Each holds plain values only (its words, its line, the model its taps go to; no closures), so
+// a row that shows the same holds the same bytes and isn't drawn again (see FilePage). The
+// model's busy is read only by the rows that show Keep, Undo or Kept, a fold's opening by the
+// fold: a Keep's busy moment draws those again, never every line on the screen. Each counts as a
+// "DiffRowView" for the speed tests.
 
-    nonisolated static func == (a: DiffRowView, b: DiffRowView) -> Bool {
-        #if DEBUG
-        MainActor.assumeIsolated { BodyCount.tick("DiffRowView==") }
-        #endif
-        return a.row == b.row && a.width == b.width && a.path == b.path
-    }
+/// A file's note ("Credentials: changed, lines withheld.").
+struct DiffNoteRow: View {
+    var text: String
 
     var body: some View {
         let _ = BodyCount.tick("DiffRowView")
         #if DEBUG
         let _ = FilePage.explain ? Self._printChanges() : ()
-        let _ = FilePage.explain ? print("EDENWHY DiffRowView \(row.id)") : ()
         #endif
-        switch row {
-        case .note(_, let text):
-            Text(text).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
-                .padding(.horizontal, 14).padding(.vertical, 8)
+        Text(text).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "1200 more lines on your Mac." under a change the Mac cut short.
+struct DiffCutRow: View {
+    var count: Int
+
+    var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
+        Text(DiffRow.cutWords(count)).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A change's header: what it's in ("async function share(chat)") and its line.
+struct DiffHeaderRow: View {
+    var title: String
+    var line: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        let _ = FilePage.explain ? print("EDENWHY DiffHeaderRow \(line)") : ()
+        #endif
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.eden(size: 11.5, design: .monospaced))
+                .tracking(0.2)
+                .foregroundStyle(EdenTheme.muted)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        case .header(_, let title, let line):
-            HStack(spacing: 8) {
-                Text(title)
-                    .font(.eden(size: 11.5, design: .monospaced))
-                    .tracking(0.2)
-                    .foregroundStyle(EdenTheme.muted)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Line \(line)").font(.eden(size: 12).monospacedDigit()).foregroundStyle(EdenTheme.muted)
-            }
-            .padding(.vertical, 7)
-            .padding(.leading, 14)
-            .padding(.trailing, 12)
-            .background(EdenTheme.ink.opacity(0.045))
-            .overlay(alignment: .top) { Hairline() }
-            .overlay(alignment: .bottom) { Hairline() }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(title.isEmpty ? "A change at line \(line)" : "\(title), line \(line)")
-            .accessibilityAddTraits(.isHeader)
-        case .line(_, let line, let commented):
-            Button { if SwipeGuard.allowsTap() { model.commenting = LineTarget(path: path, line: line) } } label: {
-                NumberedLine(line: line, commented: commented, width: width)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Comment on this line")
-        case .comment(let comment):
-            CommentBubble(comment: comment)
-        case .actions(let hunk, let n, let hint):
-            let big = typeSize.isAccessibilitySize
-            VStack(alignment: .leading, spacing: 4) {
+            Text("Line \(line)").font(.eden(size: 12).monospacedDigit()).foregroundStyle(EdenTheme.muted)
+        }
+        .padding(.vertical, 7)
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .background(EdenTheme.ink.opacity(0.045))
+        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .bottom) { Hairline() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title.isEmpty ? "A change at line \(line)" : "\(title), line \(line)")
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One numbered line; a tap comments on it. (The line's values one by one, its one-byte ones
+/// last: a PhoneChanges.Line held whole left a gap after its kind, see FilePage.)
+struct DiffLineRow: View {
+    let model: ChangesModel
+    var path: String
+    var width: CGFloat
+    var text: String
+    var index: Int
+    var number: Int
+    var kind: PhoneChanges.Line.Kind
+    var commented: Bool
+
+    var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        let _ = FilePage.explain ? print("EDENWHY DiffLineRow \(index) \(number)") : ()
+        #endif
+        let line = PhoneChanges.Line(index: index, kind: kind, text: text, number: number)
+        Button { if SwipeGuard.allowsTap() { model.commenting = LineTarget(path: path, line: line) } } label: {
+            NumberedLine(line: line, commented: commented, width: width)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Comment on this line")
+    }
+}
+
+/// Undo and Keep under a change not kept yet ("Tap a line to comment" beside them on the first).
+struct DiffActionsRow: View {
+    let model: ChangesModel
+    var hunk: String
+    var n: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var hint: Bool
+
+    var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        let _ = FilePage.explain ? print("EDENWHY DiffActionsRow \(hunk)") : ()
+        #endif
+        let big = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 4) {
             if hint && big {
                 Text("Tap a line to comment").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
                     .padding(.leading, 4)
@@ -465,49 +546,76 @@ struct DiffRowView: View, Equatable {
                 .accessibilityHint("Marks change \(n) reviewed")
                 .accessibilityIdentifier("keep-\(hunk)")
             }
-            }
-            .buttonStyle(PressScale(scale: 0.96))
-            .disabled(model.busy)
-            .padding(.top, 4)
-            .padding(.horizontal, 10)
-            .padding(.bottom, 5)
-        case .kept(let hunk, _):
-            Button { if SwipeGuard.allowsTap() { Task { await model.keep(hunk, kept: true) } } } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "checkmark").font(.eden(size: 12, weight: .semibold))
-                    Text("Kept").font(.eden(size: 13))
-                }
-                .foregroundStyle(EdenTheme.checkGreen)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .disabled(model.busy)
-            // (on the button itself: a wrapping element made two buttons of it, 2026-11-11)
-            .accessibilityLabel("Kept")
-            .accessibilityHint("Tap to un-keep")
-            .accessibilityIdentifier("kept-\(hunk)")
-        case .fold(let start, let count):
-            let opening = model.isOpening(path: path, start: start)
-            Button { if SwipeGuard.allowsTap() && !opening { Task { await model.open(path: path, start: start, count: count) } } } label: {
-                HStack(spacing: 7) {
-                    if opening {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "chevron.down").font(.eden(size: 11, weight: .semibold))
-                    }
-                    Text("\(count) line\(count == 1 ? "" : "s") that didn’t change").font(.eden(size: 12))
-                }
-                .foregroundStyle(EdenTheme.muted)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(EdenTheme.ink.opacity(0.03))
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(count) line\(count == 1 ? "" : "s") that didn’t change")
-            .accessibilityHint(opening ? "Opening" : "Shows them")
         }
+        .buttonStyle(PressScale(scale: 0.96))
+        .disabled(model.busy)
+        .padding(.top, 4)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 5)
+    }
+}
+
+/// "Kept" under a change kept (a tap un-keeps it).
+struct DiffKeptRow: View {
+    let model: ChangesModel
+    var hunk: String
+
+    var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        let _ = FilePage.explain ? print("EDENWHY DiffKeptRow \(hunk)") : ()
+        #endif
+        Button { if SwipeGuard.allowsTap() { Task { await model.keep(hunk, kept: true) } } } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark").font(.eden(size: 12, weight: .semibold))
+                Text("Kept").font(.eden(size: 13))
+            }
+            .foregroundStyle(EdenTheme.checkGreen)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.busy)
+        // (on the button itself: a wrapping element made two buttons of it, 2026-11-11)
+        .accessibilityLabel("Kept")
+        .accessibilityHint("Tap to un-keep")
+        .accessibilityIdentifier("kept-\(hunk)")
+    }
+}
+
+/// The unchanged lines between two changes, folded; a tap opens them.
+struct DiffFoldRow: View {
+    let model: ChangesModel
+    var path: String
+    var start: Int
+    var count: Int
+
+    var body: some View {
+        let _ = BodyCount.tick("DiffRowView")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        #endif
+        let opening = model.isOpening(path: path, start: start)
+        let words = "\(count) line\(count == 1 ? "" : "s") that didn’t change"
+        Button { if SwipeGuard.allowsTap() && !opening { Task { await model.open(path: path, start: start, count: count) } } } label: {
+            HStack(spacing: 7) {
+                if opening {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "chevron.down").font(.eden(size: 11, weight: .semibold))
+                }
+                Text(words).font(.eden(size: 12))
+            }
+            .foregroundStyle(EdenTheme.muted)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(EdenTheme.ink.opacity(0.03))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(words)
+        .accessibilityHint(opening ? "Opening" : "Shows them")
     }
 }
 
@@ -661,10 +769,10 @@ struct CommentBubble: View {
 /// The end of a file's diff while changes in it are left to review: Mark reviewed keeps them
 /// all at once (a big file's forty changes in one tap), as Keep does one at a time.
 struct MarkReviewedRow: View {
+    /// (Held, not read from the environment: see FilePage. Read for busy only, a Keep under way.)
+    let model: ChangesModel
     var path: String
     var left: Int
-    /// Read for busy only (a Keep under way).
-    @Environment(ChangesModel.self) private var model
 
     var body: some View {
         let _ = BodyCount.tick("MarkReviewedRow")
