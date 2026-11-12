@@ -86,8 +86,8 @@ final class AccessibilityUITests: EdenUITestCase {
     }
 
     /// At the largest text size the approval card shows its line and its whole command at once
-    /// when they fit (session 6's do): its words scrolled inside the card, the command one
-    /// scroll below the line.
+    /// when they fit (session 6's do on a 6.1-inch iPhone or bigger): its words scrolled inside
+    /// the card, the command one scroll below the line. On an SE they still scroll, under the line.
     func testTheCardShowsItsCommandWithoutAScrollAtTheLargestTextSize() throws {
         launch("session:6", biggest)
         let words = NSPredicate(format: "label BEGINSWITH %@", "Run a database migration. Command: ")
@@ -96,10 +96,15 @@ final class AccessibilityUITests: EdenUITestCase {
         pause(1.5)
         shot("big-card-command")
         let scroll = app.otherElements["approval-card"].scrollViews.firstMatch
-        if scroll.exists {
-            // (The line's button reaches 4 pt past its words above and below, for a 44 pt target.)
-            XCTAssertLessThanOrEqual(top.frame.maxY - 4, scroll.frame.maxY + 1, "the command sits below the card's scroll")
-            XCTAssertGreaterThanOrEqual(top.frame.minY + 4, scroll.frame.minY - 1, "the line sits above the card's scroll")
+        if app.frame.height >= 800 {
+            if scroll.exists {
+                // (The line's button reaches 4 pt past its words above and below, for a 44 pt target.)
+                XCTAssertLessThanOrEqual(top.frame.maxY - 4, scroll.frame.maxY + 1, "the command sits below the card's scroll")
+                XCTAssertGreaterThanOrEqual(top.frame.minY + 4, scroll.frame.minY - 1, "the line sits above the card's scroll")
+            }
+        } else {
+            // An SE hasn't the room: the command scrolls inside the card, under its line.
+            XCTAssertTrue(scroll.exists, "the card's words neither fit nor scroll")
         }
         // A tap on it shows the whole command or its first line: VoiceOver says it's a button.
         XCTAssertTrue(app.buttons.matching(words).firstMatch.exists, "the card's line and command aren't a button for VoiceOver")
