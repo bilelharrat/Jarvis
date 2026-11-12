@@ -156,6 +156,9 @@ extension CodeBackend {
         let result = try await action("lines", session: id, ["path": .string(path), "start": .int(start), "end": .int(end)], timeout: 20)
         return result["code_lines"]?["lines"]?.arrayValue?.compactMap(\.stringValue)
     }
+
+    /// A backend without Live Activity states (an older Mac answers 404): none.
+    func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState] { [:] }
 }
 
 /// Create PR from the phone: the Mac drafts the title and description (its pr_draft, the
@@ -172,10 +175,6 @@ enum PullRequestDraft {
         let note = event?["note"]?.stringValue ?? ""
         return (title, body, note.isEmpty ? result.said : note)
     }
-    }
-
-    /// A backend without Live Activity states (an older Mac answers 404): none.
-    func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState] { [:] }
 }
 
 /// The Mac's /api/code/phone/* calls on the pinned companion connection.
