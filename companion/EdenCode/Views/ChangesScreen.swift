@@ -411,35 +411,48 @@ struct DiffLine: View {
     }
 }
 
+/// A comment on one line. Only the field watches the words as they're typed (a key redraws
+/// the field alone, never the sheet: DraftText); the sheet hears only whether there are any.
 struct CommentSheet: View {
     var path: String
     var line: PhoneChanges.Line
     var send: (String) -> Void
-    @State private var text = ""
+    @State private var draft = DraftText()
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
 
     var body: some View {
+        let _ = BodyCount.tick("CommentSheet")
         VStack(alignment: .leading, spacing: 12) {
             Text("\((path as NSString).lastPathComponent):\(line.number)").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
             DiffLine(line: line).clipShape(.rect(cornerRadius: 8))
-            TextField("What should change here?", text: $text, axis: .vertical)
-                .lineLimit(2...4)
-                .focused($focused)
-                .padding(12)
-                .background(EdenTheme.fill, in: .rect(cornerRadius: 14))
+            CommentField(draft: draft)
             HStack {
                 Button("Cancel") { dismiss() }.buttonStyle(.glass)
                 Spacer()
                 Button("Send to session") {
-                    send(text.trimmed)
+                    send(draft.text.trimmed)
                     dismiss()
                 }
                 .buttonStyle(.glassProminent)
-                .disabled(text.trimmed.isEmpty)
+                .disabled(draft.empty)
             }
         }
         .padding(20)
-        .onAppear { focused = true }
+    }
+}
+
+/// The comment's field, focused as the sheet opens.
+struct CommentField: View {
+    @Bindable var draft: DraftText
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let _ = BodyCount.tick("CommentField")
+        TextField("What should change here?", text: $draft.text, axis: .vertical)
+            .lineLimit(2...4)
+            .focused($focused)
+            .padding(12)
+            .background(EdenTheme.fill, in: .rect(cornerRadius: 14))
+            .onAppear { focused = true }
     }
 }

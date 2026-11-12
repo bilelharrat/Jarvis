@@ -436,7 +436,7 @@ extension View {
 /// Commit: the session's changes with a message (yours, or one your Mac writes on a tap).
 struct CommitSheet: View {
     var model: ChangesModel
-    @State private var draft = CommitDraft()
+    @State private var draft = DraftText()
     @State private var writing = false
     @Environment(\.dismiss) private var dismiss
 
@@ -503,10 +503,10 @@ struct CommitSheet: View {
     }
 }
 
-/// The commit message as it's typed: only the field watches the words (a key redraws the
-/// field alone); the sheet hears only whether there are any.
+/// Words as they're typed (a commit message, a line comment): only the field watches them (a
+/// key redraws the field alone); the sheet hears only whether there are any.
 @Observable
-final class CommitDraft {
+final class DraftText {
     var text = "" {
         didSet {
             let none = text.trimmed.isEmpty
@@ -517,7 +517,7 @@ final class CommitDraft {
 }
 
 struct CommitMessageField: View {
-    @Bindable var draft: CommitDraft
+    @Bindable var draft: DraftText
     @FocusState private var focused: Bool
 
     var body: some View {

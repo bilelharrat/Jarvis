@@ -110,4 +110,74 @@ final class ChangesSpeedTests: XCTestCase {
         // Once: the first letter turns Commit on.
         XCTAssertLessThanOrEqual(BodyCount.count("CommitSheet"), 2, "the sheet redrew for keys")
     }
+
+    /// A line comment typed on a file's screen: each key redraws its field, not the sheet.
+    /// Build 11's sheet (BuildElevenCommentSheet, its code as it was) read the words in its
+    /// own body for Send's enabled state: it redrew at every key. Both are measured here.
+    func testTypingALineCommentRedrawsOnlyTheField() async throws {
+        let (store, _) = await model()
+        let line = PhoneChanges.Line(index: 4, kind: .added, text: "  const url = img?.remoteUrl ?? img?.localFile;", number: 42)
+        let before = try await typeForty(into: BuildElevenCommentSheet(path: "web/chat/share.js", line: line).environment(store))
+        let after = try await typeForty(into: CommentSheet(path: "web/chat/share.js", line: line) { _ in }.environment(store))
+        report("comment-typing build-11 sheet=\(before) now sheet=\(after) field=\(BodyCount.count("CommentField"))")
+        XCTAssertGreaterThan(before, 20, "build 11's sheet redrew at each key (the measure works)")
+        // Once: the first letter turns Send on.
+        XCTAssertLessThanOrEqual(after, 2, "the sheet redrew for keys")
+    }
+
+    /// Shows the sheet, types forty letters into its field, and says how many times the sheet
+    /// itself was drawn meanwhile ("CommentSheet").
+    private func typeForty(into sheet: some View) async throws -> Int {
+        window?.isHidden = true
+        window = nil
+        try await show(sheet)
+        let scene = try XCTUnwrap(window)
+        let field = try XCTUnwrap(ComposerSpeedTests.field(in: scene), "no field")
+        XCTAssertTrue(field.isFirstResponder || field.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(900))
+        guard let input = field as? UIKeyInput else { throw XCTSkip("not a text input") }
+        BodyCount.reset()
+        BodyCount.on = true
+        for character in ComposerSpeedTests.forty {
+            input.insertText(String(character))
+            window?.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        BodyCount.on = false
+        XCTAssertEqual(ComposerSpeedTests.text(of: field), ComposerSpeedTests.forty)
+        field.resignFirstResponder()
+        return BodyCount.count("CommentSheet")
+    }
+}
+
+/// Build 11's comment sheet, as it was (the words in the sheet's own state), counted under
+/// the same name: the "before" of testTypingALineCommentRedrawsOnlyTheField.
+private struct BuildElevenCommentSheet: View {
+    var path: String
+    var line: PhoneChanges.Line
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let _ = BodyCount.tick("CommentSheet")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("\((path as NSString).lastPathComponent):\(line.number)").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
+            DiffLine(line: line).clipShape(.rect(cornerRadius: 8))
+            TextField("What should change here?", text: $text, axis: .vertical)
+                .lineLimit(2...4)
+                .focused($focused)
+                .padding(12)
+                .background(EdenTheme.fill, in: .rect(cornerRadius: 14))
+            HStack {
+                Button("Cancel") {}.buttonStyle(.glass)
+                Spacer()
+                Button("Send to session") {}
+                    .buttonStyle(.glassProminent)
+                    .disabled(text.trimmed.isEmpty)
+            }
+        }
+        .padding(20)
+        .onAppear { focused = true }
+    }
 }
