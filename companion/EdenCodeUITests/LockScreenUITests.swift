@@ -41,7 +41,7 @@ final class LockScreenUITests: EdenUITestCase {
 
     /// Waits for `words` on the Lock Screen, saying yes to iOS's own question meanwhile.
     @discardableResult
-    private func lockScreen(showing words: String, timeout: TimeInterval = 60) -> Bool {
+    private func lockScreen(showing words: String, timeout: TimeInterval = 90) -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while true {
             if onLockScreen(words).exists { return true }
@@ -51,20 +51,32 @@ final class LockScreenUITests: EdenUITestCase {
         }
     }
 
-    /// iOS's question about Live Activities, answered yes (its buttons, not a card's).
-    private func answerIOS() {
+    /// iOS's question about Live Activities, answered yes (its buttons, not a card's). True
+    /// when it was up.
+    @discardableResult
+    private func answerIOS() -> Bool {
         let always = springboard.buttons["Always Allow"].firstMatch
         if always.exists && always.isHittable {
             always.tap()
             pause(2)
-            return
+            return true
         }
         let allow = springboard.buttons.matching(identifier: "swipe-action-button-identifier")
             .matching(NSPredicate(format: "label == 'Allow'")).firstMatch
         if allow.exists && allow.isHittable {
             allow.tap()
             pause(2)
+            return true
         }
+        return false
+    }
+
+    /// Opens the stack the app's cards make on the Lock Screen (a tap on it), unless it's open.
+    private func openTheStack() {
+        guard !springboard.buttons["Show less"].exists else { return }
+        onLockScreen("Passkey sign-in").tap()
+        pause(2)
+        answerIOS()
     }
 
     private func onLockScreen(_ words: String) -> XCUIElement {
@@ -84,6 +96,11 @@ final class LockScreenUITests: EdenUITestCase {
         pause(4)  // (the activities start one after another, 0.3 s apart)
         lockAndWake()
         XCTAssertTrue(lockScreen(showing: words), "no card saying “\(words)” on the Lock Screen", file: file, line: line)
+        // iOS's question can still be up under the first card once its words show, and the
+        // cards' buttons wait for it (a Deny tapped then did nothing): answered first.
+        if answerIOS() {
+            XCTAssertTrue(lockScreen(showing: words), "no card saying “\(words)” on the Lock Screen", file: file, line: line)
+        }
     }
 
     // (The island's test first by name: on a fresh simulator, iOS's question comes up there.)
@@ -129,15 +146,19 @@ final class LockScreenUITests: EdenUITestCase {
     }
 
     func testTheAskNotificationHeldDownHasAllowDenyAndReplyInstead() {
-        // (No Live Activities: the notification is the fallback, 7 A. It comes 12 s after
+        // (No Live Activities: the notification is the fallback, 7 A. It comes 20 s after
         // notifications are allowed, so the phone is locked by then: one that comes while the
         // app is in front goes to Notification Center, not the Lock Screen.)
-        launch("session:5", ["-EDENCODENotifyDemo", "12", "-EDENCODELiveDemo", "none"])
+        launch("session:5", ["-EDENCODENotifyDemo", "20", "-EDENCODELiveDemo", "none"])
         // Notifications, once (the demo asks for them only here): the alert's own Allow.
         let allow = springboard.alerts.buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 25) { allow.tap() }
         lockAndWake()
-        XCTAssertTrue(lockScreen(showing: "Passkey sign-in needs your OK"), "the ask's notification is on the Lock Screen")
+        let came = lockScreen(showing: "Passkey sign-in needs your OK")
+        if !came {
+            shot("notification-04a2-missing")
+        }
+        XCTAssertTrue(came, "the ask's notification is on the Lock Screen")
         shot("notification-04a2-arrived")
         onLockScreen("Passkey sign-in needs your OK").press(forDuration: 1.3)
         pause(2)
@@ -151,6 +172,10 @@ final class LockScreenUITests: EdenUITestCase {
 
     func testTheLockScreenAsksAndDenyAnswersItThere() {
         onTheLockScreen("all", showing: "Passkey sign-in")
+        // The app's four cards stack on the Lock Screen: a tap opens the stack (as the mockup
+        // shows them), and a card's buttons act only then (a Deny on the closed stack only
+        // opened it).
+        openTheStack()
         XCTAssertTrue(lockScreen(showing: "wrangler d1 migrations apply eden --remote"), "the ask's command in view")
         pause(1.5)
         shot("lockscreen-07b1")

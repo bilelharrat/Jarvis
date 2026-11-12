@@ -43,8 +43,9 @@ enum EdenDebug {
     /// the last ones cleared).
     static var liveDemo: String? { defaults.string(forKey: "EDENCODELiveDemo") }
     /// -EDENCODENotifyDemo YES: the demo's ask as a notification (its Lock Screen actions), a
-    /// few seconds after launch.
-    static var notifyDemo: Bool { defaults.bool(forKey: "EDENCODENotifyDemo") }
+    /// few seconds after launch. (A number too: bool(forKey:) reads "20" as NO, so the UI test
+    /// that passed its delay never got its notification.)
+    static var notifyDemo: Bool { defaults.bool(forKey: "EDENCODENotifyDemo") || defaults.double(forKey: "EDENCODENotifyDemo") > 0 }
     /// How long after notifications are allowed it comes: -EDENCODENotifyDemo <seconds>, else 4.
     static var notifyDelay: TimeInterval {
         let seconds = defaults.double(forKey: "EDENCODENotifyDemo")

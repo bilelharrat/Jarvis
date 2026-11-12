@@ -292,7 +292,9 @@ enum LockScreenDemo {
         content.body = "Run a database migration on your Mac.\n\(card.approval.detail)"
         content.categoryIdentifier = EdenCodeNotifications.codeApproval
         content.threadIdentifier = "code-6"
-        content.interruptionLevel = .timeSensitive
+        // (Active, not time-sensitive: Eden Code hasn't the Time Sensitive Notifications
+        // entitlement, so its pushes come as active too.)
+        content.interruptionLevel = .active
         content.userInfo = ["eden_code": ["kind": "code_approval", "id": card.id, "task_id": 6,
                                           "choices": card.approval.choices.map { ["id": $0.id, "label": $0.label] }]]
         let request = UNNotificationRequest(identifier: "demo-ask", content: content,

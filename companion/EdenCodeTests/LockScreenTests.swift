@@ -427,6 +427,22 @@ final class LockScreenTests: XCTestCase {
         await eventually("the Mac told they're off") { told.keys.sorted() == ["code:5", "code:5", "start"] }
         await eventually("gone at once") { cards().isEmpty }
     }
+
+    #if DEBUG
+    /// The demo's notification for the UI tests: -EDENCODENotifyDemo YES, or a number (its delay
+    /// in seconds). A number read as a flag was NO, and the notification never came.
+    func testTheNotificationDemoTakesYesOrItsDelay() {
+        defer { UserDefaults.standard.removeObject(forKey: "EDENCODENotifyDemo") }
+        UserDefaults.standard.set("20", forKey: "EDENCODENotifyDemo")
+        XCTAssertTrue(EdenDebug.notifyDemo)
+        XCTAssertEqual(EdenDebug.notifyDelay, 20)
+        UserDefaults.standard.set("YES", forKey: "EDENCODENotifyDemo")
+        XCTAssertTrue(EdenDebug.notifyDemo)
+        XCTAssertEqual(EdenDebug.notifyDelay, 4)
+        UserDefaults.standard.removeObject(forKey: "EDENCODENotifyDemo")
+        XCTAssertFalse(EdenDebug.notifyDemo)
+    }
+    #endif
 }
 
 /// What the Mac was told (the activities over here).
