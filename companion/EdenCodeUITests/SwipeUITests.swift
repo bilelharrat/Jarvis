@@ -77,6 +77,6 @@ final class SwipeUITests: EdenUITestCase {
         wait("the drawer to shut") { !self.drawer.exists }
         pause(0.8)
         shot("swipe-2-from-allow")
-        XCTAssertTrue(element("Can I add the passkeys table?").exists, "the card the swipe crossed was answered")
+        XCTAssertTrue(element("Run a database migration").exists, "the card the swipe crossed was answered")
     }
 }

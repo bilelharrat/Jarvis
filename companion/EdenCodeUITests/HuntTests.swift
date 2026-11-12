@@ -29,9 +29,9 @@ final class HuntTests: EdenUITestCase {
         field.typeText("Also add a test for the empty link")
         pause(0.5)
         shot("hunt-04-typing-while-working")
-        // (The input bar's Send, not the keyboard's return key, also called "send".)
+        // (The input box's Queue instead, 5 A: while it works, words typed go in after this step.)
         let keyboardTop = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : .greatestFiniteMagnitude
-        try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Send'")).allElementsBoundByIndex
+        try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == 'Queue instead'")).allElementsBoundByIndex
             .first { $0.frame.maxY <= keyboardTop + 1 }).tap()
         pause(1.5)
         shot("hunt-05-sent-while-working")
@@ -55,9 +55,9 @@ final class HuntTests: EdenUITestCase {
 
     func testApprovalAndQueue() throws {
         launch("session:6")
-        XCTAssertTrue(element("Can I add the passkeys table?").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("Run a database migration").waitForExistence(timeout: 10))
         shot("hunt-10-approval")
-        app.buttons["Not now"].tap()
+        app.buttons["Deny"].tap()
         pause(1.5)
         shot("hunt-11-after-not-now")
         app.terminate()
@@ -83,7 +83,7 @@ final class HuntTests: EdenUITestCase {
     func testBigText() throws {
         let big = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         launch("session:6", big)
-        XCTAssertTrue(element("Can I add the passkeys table?").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("Run a database migration").waitForExistence(timeout: 10))
         shot("hunt-30-big-approval")
         app.terminate()
         launch("session:5", big)

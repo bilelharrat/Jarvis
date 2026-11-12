@@ -41,8 +41,30 @@ final class ComposerSpeedTests: XCTestCase {
         // (The iPhone's chat, 2026-11-11: its rows the same.)
         XCTAssertEqual(counts["ChatRows", default: 0], 0, "the chat redrew for keys")
         XCTAssertEqual(counts["ChatRow", default: 0], 0, "the chat's rows redrew for keys")
-        // The input bar itself: once, when the first letter turns Talk into Send.
-        XCTAssertLessThanOrEqual(counts["EdenComposer", default: 0], 2, "the input bar redrew for keys")
+        // The input bar itself: once, when the first letter turns Talk into Send (the iPhone's
+        // input box, 5 A: PhoneComposer; the iPad's: EdenComposer). Its field takes the keys.
+        XCTAssertLessThanOrEqual(counts["EdenComposer", default: 0] + counts["PhoneComposer", default: 0], 2, "the input bar redrew for keys")
+        XCTAssertGreaterThan(counts["PhoneComposerField", default: 0] + counts["ComposerField", default: 0], 0, "the field never drew the keys")
+    }
+
+    /// Typing under a card that waits (the redesign's 4 A: the box stays under the card, its
+    /// words the card's answer): the field takes the keys; the card, the box, the screen and
+    /// the transcript stay as they are.
+    func testTypingUnderACardRedrawsOnlyTheField() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        defer { store.endDemo() }
+        store.open(session: 6)
+        let field = try await show(SessionScreen(id: 6).environment(store))
+        XCTAssertTrue(store.home.attention.contains { $0.taskID == 6 }, "no card waits on the session")
+        let (counts, times) = try await type(Self.forty, into: field)
+        report("card", counts, times)
+        XCTAssertEqual(Self.text(of: field), Self.forty)
+        XCTAssertEqual(counts["CompactAskCard", default: 0], 0, "the card redrew for keys")
+        XCTAssertEqual(counts["SessionScreen", default: 0], 0, "the session screen redrew for keys")
+        XCTAssertEqual(counts["ChatRows", default: 0], 0, "the chat redrew for keys")
+        XCTAssertLessThanOrEqual(counts["PhoneComposer", default: 0], 2, "the input box redrew for keys")
+        XCTAssertGreaterThan(counts["PhoneComposerField", default: 0], 0, "the field never drew the keys")
     }
 
     func testTypingInANewSessionRedrawsOnlyTheInputBar() async throws {
@@ -136,7 +158,7 @@ final class ComposerSpeedTests: XCTestCase {
         BodyCount.on = false
         report("poll", BodyCount.counts, times)
         XCTAssertEqual(BodyCount.count("SessionScreen"), 0, "the session screen redrew for a poll that brought nothing new")
-        XCTAssertEqual(BodyCount.count("EdenComposer"), 0, "the input bar redrew for a poll that brought nothing new")
+        XCTAssertEqual(BodyCount.count("EdenComposer") + BodyCount.count("PhoneComposer"), 0, "the input bar redrew for a poll that brought nothing new")
     }
 
     /// What a streamed reply costs the main thread while the owner types: each answer of the
@@ -200,8 +222,19 @@ final class ComposerSpeedTests: XCTestCase {
         self.window = window
         try await Task.sleep(for: .milliseconds(1200))  // the first answer, the transcript laid out
         let field = try XCTUnwrap(Self.field(in: window), "no text field on screen")
+        // The keyboard up and the list scrolled to the newest for it (SessionScreen does that
+        // on keyboardDidShow): on a busy Mac that came during the counting, as a scroll phase
+        // that redrew the screen (2026-11-11: "__scrollPhase changed" under a load of 600).
+        let keyboard = Task { @MainActor in
+            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardDidShowNotification) { return true }
+            return false
+        }
+        try await Task.sleep(for: .milliseconds(50))  // (listening before the field asks for it)
         XCTAssertTrue(field.becomeFirstResponder())
-        try await Task.sleep(for: .milliseconds(900))  // the keyboard up, the bar focused
+        let timeout = Task { try await Task.sleep(for: .seconds(6)); keyboard.cancel() }
+        _ = await keyboard.value
+        timeout.cancel()
+        try await Task.sleep(for: .milliseconds(900))  // the bar focused, the scroll to the newest done
         return field
     }
 
