@@ -101,7 +101,8 @@ struct NewTaskBar: View {
         .task { if store.options.projects.isEmpty { await store.refreshAll() } }
         .sheet(isPresented: $choosingSettings) {
             NewTaskSettingsSheet()
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.fraction(0.92), .large])
+                .presentationBackground(.regularMaterial)
         }
         .sheet(isPresented: $choosingProject) {
             AllProjectsSheet()
@@ -440,129 +441,45 @@ struct ProjectChip: View {
 }
 
 /// "Opus 5.5 · Medium ›": the model a new session starts on and its effort; a tap opens the
-/// three (model, effort, mode).
+/// three (model, effort, mode). The input box's own label (ModelLabel, 5 A), so the two read
+/// and look the same, and wrap the same at the largest text sizes (a new session starts in
+/// Manual or Accept edits: no mode on it).
 struct ModelLabelButton: View {
     var action: () -> Void
     @Environment(EdenCodeStore.self) private var store
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let dark = scheme == .dark
-        let label = store.newTask.label(store.options)
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(label.model).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                if !label.effort.isEmpty {
-                    Text("·").fontWeight(.regular).foregroundStyle(ComposerInk.subtle(dark)).padding(.horizontal, -1)
-                    Text(label.effort).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.eden(size: 9, weight: .bold))
-                    .foregroundStyle(EdenTheme.chevron)
-                    .padding(.leading, 1)
-            }
-            .font(.eden(size: 13, weight: .semibold))
-            .foregroundStyle(ComposerInk.ink2(dark))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .frame(minHeight: 30)
-            .background(Capsule().fill(dark ? Color.white.opacity(0.07) : EdenTheme.ink.opacity(0.05)))
-            .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.1) : EdenTheme.ink.opacity(0.09), lineWidth: 0.5))
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(PressScale(scale: 0.96))
-        .padding(.vertical, -7)
-        .accessibilityLabel("Model, effort and mode: \(label.model)\(label.effort.isEmpty ? "" : ", \(label.effort) effort")")
+        let task = store.newTask
+        let label = task.label(store.options)
+        ModelLabel(text: ModelLabelText(model: label.model, effort: label.effort,
+                                        mode: ModelLabelText.modeWord(task.mode(store.options))),
+                   action: action)
     }
 }
 
 // MARK: - The sheets
 
-/// The model, effort and mode a new session starts with (the model label's). The session's
-/// own sheet (the input box's, 05-composer) is the same three.
+/// The model, effort and mode a new session starts with (the model label's): the input box's
+/// own sheet (SessionSettingsSheet, 05-composer-a-2; 09-new-session-a-3 draws the same one).
 struct NewTaskSettingsSheet: View {
     @Environment(EdenCodeStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        @Bindable var task = store.newTask
+        let task = store.newTask
         let options = store.options
-        let ref = task.modelRef(options)
-        NavigationStack {
-            List {
-                Section("Model") {
-                    if options.models.isEmpty {
-                        Text("Your Mac hasn’t sent its models yet.").foregroundStyle(EdenTheme.muted)
-                    }
-                    ForEach(ModelMenu.sections(options.models)) { section in
-                        ForEach(section.models) { model in
-                            choice(model.name, note: model.needsKey ? (model.note.isEmpty ? "Needs a key on your Mac" : model.note) : model.note,
-                                   chosen: model.ref == ref) { task.modelRef = model.ref }
-                                .disabled(model.needsKey)
-                                .opacity(model.needsKey ? 0.45 : 1)
-                        }
-                    }
-                }
-                if !options.efforts.isEmpty {
-                    Section {
-                        Picker("Effort", selection: Binding(get: { task.effort(options) }, set: { task.effort = $0 })) {
-                            ForEach(options.efforts, id: \.self) { Text(CodeEfforts.name($0)).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                    } header: {
-                        Text("Effort")
-                    } footer: {
-                        Text("Higher thinks harder, and costs more.")
-                    }
-                }
-                Section("Mode") {
-                    ForEach(CodeModes.phone) { mode in
-                        choice(mode.name, note: Self.note(mode.id), symbol: CodeModes.symbol(mode.id), chosen: task.mode(options) == mode.id) {
-                            task.mode = mode.id
-                        }
-                    }
-                }
-            }
-            .navigationTitle("New session")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-        }
-    }
-
-    private func choice(_ title: String, note: String, symbol: String? = nil, chosen: Bool, pick: @escaping () -> Void) -> some View {
-        Button(action: pick) {
-            HStack(spacing: 12) {
-                if let symbol {
-                    Image(systemName: symbol).foregroundStyle(EdenTheme.accent).frame(width: 24)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(EdenTheme.ink)
-                    if !note.isEmpty { Text(note).font(.eden(size: 13)).foregroundStyle(EdenTheme.muted) }
-                }
-                Spacer(minLength: 8)
-                if chosen {
-                    Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(EdenTheme.accent)
-                }
-            }
-            .frame(minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(chosen ? [.isSelected] : [])
-    }
-
-    static func note(_ mode: String) -> String {
-        switch mode {
-        case "ask": "Asks before each edit and command"
-        case "edits": "Edits without asking. Commands still ask."
-        default: ""
-        }
+        SessionSettingsSheet(
+            title: "New session",
+            subtitle: task.project.isEmpty ? "For the next task" : "For the next task in \(task.project)",
+            models: options.models,
+            modelRef: task.modelRef(options),
+            efforts: options.efforts,
+            effort: task.effort(options),
+            modes: CodeModes.phone,
+            mode: task.mode(options),
+            onModel: { task.modelRef = $0.ref },
+            onEffort: { task.effort = $0 },
+            onMode: { task.mode = $0 }
+        )
     }
 }
 
