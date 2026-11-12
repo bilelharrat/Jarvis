@@ -117,6 +117,11 @@ struct GGlass<S: InsettableShape>: ViewModifier {
     /// more of it, and in a card with glass inside it tinted the inner glass, so those keep
     /// the view's shadow.
     var pathShadow = false
+    /// The two rims drawn by Core Animation from the outline (GlassRims), not by SwiftUI: for
+    /// glass that changes size as often as it's drawn (the reply streaming in on the iPhone).
+    /// SwiftUI draws them again with everything under them, at a cost that grows with the
+    /// shape: 11 ms a drawing at a few lines, 66 at a screen and a half (2026-11-11).
+    var layerRims = false
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -128,13 +133,17 @@ struct GGlass<S: InsettableShape>: ViewModifier {
                 shape.fill(dark ? Color(UIColor(hex: 0x2A2F45, alpha: white * 0.8)) : Color.white.opacity(white * 0.5))
             }
             .overlay {
-                ZStack {
-                    shape.strokeBorder(Color.white.opacity(dark ? 0.10 : 0.55), lineWidth: 1)
-                    shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(dark ? 0.22 : 0.95), location: 0),
-                                                              .init(color: .clear, location: 0.18)],
-                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                if layerRims {
+                    GlassRims(shape: shape, dark: dark)
+                } else {
+                    ZStack {
+                        shape.strokeBorder(Color.white.opacity(dark ? 0.10 : 0.55), lineWidth: 1)
+                        shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(dark ? 0.22 : 0.95), location: 0),
+                                                                  .init(color: .clear, location: 0.18)],
+                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    }
+                    .allowsHitTesting(false)
                 }
-                .allowsHitTesting(false)
             }
             .glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
             .modifier(GlassShadow(shape: shape, dark: dark, radius: shadowRadius, y: shadowY, opacity: shadowOpacity, path: pathShadow && !dark))
@@ -199,12 +208,78 @@ struct ShapeShadow<S: Shape>: UIViewRepresentable {
     }
 }
 
+/// GGlass's two rims (a white line just inside the outline, and a brighter one that fades out
+/// down the first 18 % of the shape) drawn by Core Animation from the outline: a shape that grows
+/// costs the main thread a new path, not a new drawing of the rims.
+struct GlassRims<S: InsettableShape>: UIViewRepresentable {
+    var shape: S
+    var dark: Bool
+
+    func makeUIView(context: Context) -> RimsView {
+        let view = RimsView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ view: RimsView, context: Context) {
+        BodyCount.tick("GlassRims")
+        view.line.strokeColor = UIColor(white: 1, alpha: dark ? 0.10 : 0.55).cgColor
+        view.top.colors = [UIColor(white: 1, alpha: dark ? 0.22 : 0.95).cgColor, UIColor(white: 1, alpha: 0).cgColor]
+        let shape = shape
+        // (strokeBorder: a 1 pt line just inside the outline.)
+        view.outline = { shape.inset(by: 0.5).path(in: $0).cgPath }
+    }
+
+    final class RimsView: UIView {
+        /// The white line, and the top's bright one: a gradient seen through the same line.
+        let line = CAShapeLayer()
+        let top = CAGradientLayer()
+        private let topLine = CAShapeLayer()
+        var outline: ((CGRect) -> CGPath)? {
+            didSet { setNeedsLayout() }
+        }
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            for stroke in [line, topLine] {
+                stroke.fillColor = nil
+                stroke.lineWidth = 1
+            }
+            topLine.strokeColor = UIColor.black.cgColor
+            top.mask = topLine
+            top.locations = [0, 0.18]
+            top.startPoint = CGPoint(x: 0.5, y: 0)
+            top.endPoint = CGPoint(x: 0.5, y: 1)
+            layer.addSublayer(line)
+            layer.addSublayer(top)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // (At once, as the shape it rims: a layer's own changes would animate.)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let path = outline?(bounds)
+            line.frame = bounds
+            line.path = path
+            top.frame = bounds
+            topLine.frame = bounds
+            topLine.path = path
+            CATransaction.commit()
+        }
+    }
+}
+
 extension View {
     /// The G design's glass in a shape (see GGlass).
     func gGlass<S: InsettableShape>(_ shape: S, white: Double = 0.42, shadowRadius: CGFloat = 9, shadowY: CGFloat = 6,
-                                    shadowOpacity: Double = 0.10, interactive: Bool = false, pathShadow: Bool = false) -> some View {
+                                    shadowOpacity: Double = 0.10, interactive: Bool = false, pathShadow: Bool = false,
+                                    layerRims: Bool = false) -> some View {
         modifier(GGlass(shape: shape, white: white, shadowRadius: shadowRadius, shadowY: shadowY,
-                        shadowOpacity: shadowOpacity, interactive: interactive, pathShadow: pathShadow))
+                        shadowOpacity: shadowOpacity, interactive: interactive, pathShadow: pathShadow, layerRims: layerRims))
     }
 }
 

@@ -207,6 +207,9 @@ struct SessionScreen: View {
                 VStack(alignment: .leading, spacing: spacing) {
                     if store.issue == nil, let problem = model.problem {
                         ProblemBanner(text: problem).padding(.bottom, chat ? 18 : 0)
+                    } else if chat {
+                        // (The chat spaces its rows itself: the banner keeps its own space.)
+                        if store.issue != nil || store.problem != nil { StoreProblemBanner().padding(.bottom, 18) }
                     } else {
                         StoreProblemBanner()
                     }
@@ -340,8 +343,9 @@ struct SessionScreen: View {
                 ChatRows(rows: rows, inner: inner, session: id, folds: folds, model: model)
             }
         }
-        // (Under a work line, its own space is there already.)
-        LiveReply(model: model, inner: inner, top: rows.isEmpty ? 0 : rows.last.map { if case .work = $0.kind { 0 } else { 14 } } ?? 14)
+        // (Spaced as a reply in the chat: none under a work line, which keeps its own. Its glass's
+        // rims grow for nothing: GlassRims.)
+        LiveReply(model: model, inner: inner, top: SessionModel.spaceBeforeLiveReply(after: rows.last?.kind), layerRims: true)
         if let copy = model.view.copy { copyBar(copy).padding(.top, 18) }
         if !model.view.todos.isEmpty { todoList(model.view.todos).padding(.top, 18) }
     }
@@ -682,12 +686,15 @@ struct LiveReply: View {
     let inner: CGFloat
     /// The space above it (the iPhone's chat: none under a work line, which keeps its own).
     var top: CGFloat = 0
+    /// Its glass's rims drawn by Core Animation (the iPhone's chat: GlassRims), so a bubble that
+    /// grows with every drawing doesn't draw them again each time. The iPad's, as it was.
+    var layerRims = false
     @State private var markdown = LiveMarkdown()
 
     var body: some View {
         let _ = BodyCount.tick("LiveReply")
         if !model.live.isEmpty {
-            LiveBubble(blocks: markdown.blocks(for: model.live))
+            LiveBubble(blocks: markdown.blocks(for: model.live), layerRims: layerRims)
                 .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
                 .padding(.top, top)
                 .id("live")
@@ -700,6 +707,8 @@ struct LiveReply: View {
 /// single Text puts there, so the reply doesn't move when its finished entry takes its place.
 struct LiveBubble: View {
     let blocks: [LiveMarkdown.Block]
+    /// GGlass's rims drawn by Core Animation (GlassRims): they cost nothing to grow.
+    var layerRims = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -715,7 +724,7 @@ struct LiveBubble: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), pathShadow: true)
+        .gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), pathShadow: true, layerRims: layerRims)
         .accessibilityElement(children: .combine)
     }
 }

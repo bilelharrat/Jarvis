@@ -329,6 +329,7 @@ struct WorkList: View {
         .frame(minHeight: rowHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((running ? "Running: " : failed ? "Failed: " : "Done: ") + words)
+        .accessibilityAddTraits(.isStaticText)
     }
 
     /// A reply between the steps, as it was said.
@@ -347,6 +348,7 @@ struct WorkList: View {
         .padding(.vertical, 5)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Eden: \(item.text)")
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
@@ -464,6 +466,9 @@ struct ReceiptLine: View {
         .padding(.leading, 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(parts.spoken)
+        // (Words to read, not a control: Apple's audit holds an element without a trait to a
+        // control's 44 pt.)
+        .accessibilityAddTraits(.isStaticText)
     }
 
     private func wrapped(_ parts: Parts) -> Text {
