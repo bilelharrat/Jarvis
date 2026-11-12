@@ -49,6 +49,8 @@ struct SessionScreen: View {
     /// one line (redesign item 3 A); the iPad's regular width keeps its rows as they are.
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var chat: Bool { sizeClass != .regular }
+    /// At the accessibility sizes the title pill's words wrap instead of ending in "…".
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let speaker = Speaker.shared
 
     var body: some View {
@@ -185,26 +187,33 @@ struct SessionScreen: View {
                 Button { Keyboard.dismiss(); store.goHome() } label: { Label("Your sessions", systemImage: "list.bullet") }
             }
         } label: {
+            // (At the accessibility sizes the words wrap, up to three lines each, rather than end
+            // in "…": "Passkey sig…", "Needs your OK · as…" at AX3.)
+            let big = typeSize.isAccessibilitySize
             VStack(spacing: 0) {
                 Text(title)
                     .font(.eden(size: 15, weight: .semibold))
                     .foregroundStyle(EdenTheme.ink)
-                    .lineLimit(1)
-                    .frame(maxWidth: 200)
+                    .lineLimit(big ? 3 : 1)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: big)
+                    .frame(maxWidth: big ? nil : 200)
                 HStack(spacing: 5) {
                     Circle().fill(EdenTheme.dot(status)).frame(width: 6, height: 6)
                     Text([GStatus.word(status), project].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.eden(size: 11))
-                        .lineLimit(1)
+                        .lineLimit(big ? 3 : 1)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: big)
                 }
                 .foregroundStyle(GStatus.ink(status))
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 3)
+            .padding(.vertical, big ? 6 : 3)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(.capsule)
+            .contentShape(.rect(cornerRadius: 22))
         }
-        .gGlass(Capsule(), interactive: true)
+        .modifier(TitlePillGlass(tall: typeSize.isAccessibilitySize))
         .accessibilityLabel("\(title). \(GStatus.word(status))\(project.isEmpty ? "" : ", \(project)")")
         .accessibilityHint("Session actions")
     }
@@ -1066,5 +1075,19 @@ struct StepsPanel: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .gGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), pathShadow: true)
+    }
+}
+
+/// The session's title pill's glass: a capsule, or a rounded rectangle when its words wrap to
+/// more lines (the accessibility sizes), where a capsule's ends would cut into them.
+private struct TitlePillGlass: ViewModifier {
+    let tall: Bool
+
+    func body(content: Content) -> some View {
+        if tall {
+            content.gGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+        } else {
+            content.gGlass(Capsule(), interactive: true)
+        }
     }
 }

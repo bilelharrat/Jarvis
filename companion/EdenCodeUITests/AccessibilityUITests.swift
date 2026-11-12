@@ -114,6 +114,10 @@ final class AccessibilityUITests: EdenUITestCase {
         shot("big-session-6")
         XCTAssertGreaterThanOrEqual(no.frame.height, 46, "Deny was cut to fit")
         XCTAssertEqual(no.frame.height, yes.frame.height, accuracy: 1, "Deny and Allow aren't one height")
+        // The title pill's words wrap ("Passkey / sign-in", "Needs your OK · / askeden"), not
+        // "Passkey sig…" on one line: four lines of text, well over one line's 44 pt.
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Passkey sign-in.")).firstMatch
+        XCTAssertGreaterThan(pill.frame.height, 110, "the title pill's words were cut to one line each")
         XCTAssertEqual(try findings(.textClipped), [])
         app.terminate()
 
