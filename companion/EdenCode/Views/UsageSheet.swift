@@ -170,7 +170,7 @@ struct UsagePlanSection: View, Equatable {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 if heard != nil {
                     // (the only words here that age: they alone redraw, once a minute)
-                    TimelineView(.everyMinute) { context in
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
                         Text(UsageText.updated(heard, now: context.date) ?? "")
                             .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
                             .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
@@ -207,8 +207,9 @@ struct UsageLimitRow: View {
     var body: some View {
         if window.resetsAt != nil {
             // (it counts down: this row alone redraws, once a minute, and VoiceOver hears the
-            // countdown as it is now)
-            TimelineView(.everyMinute) { context in row(now: context.date) }
+            // countdown as it is now. A minute from now, not from the clock's minute: .everyMinute
+            // dates its first draw at the minute that began, so a reset 24 min away said 25.)
+            TimelineView(.periodic(from: .now, by: 60)) { context in row(now: context.date) }
         } else {
             row(now: Date())
         }
@@ -316,7 +317,7 @@ struct UsageSessionRow: View, Equatable {
                         .lineLimit(large ? 4 : 1)
                     if session.working {
                         // (its time goes on: this line alone redraws, once a minute)
-                        TimelineView(.everyMinute) { context in line(at: context.date) }
+                        TimelineView(.periodic(from: .now, by: 60)) { context in line(at: context.date) }
                     } else {
                         line(at: fetched)
                     }
