@@ -244,21 +244,26 @@ final class EdenCodeStore {
         async let options = try? backend?.options()
         async let usage = try? backend?.usage()
         async let todos = try? backend?.todos()
-        if let found = await options { self.options = found }
+        // (Each only when it changes: setting an @Observable property tells every view that
+        // reads it, even to the same value; the iPad's input bar reads the options.)
+        if let found = await options, found != self.options { self.options = found }
         if let found = await usage { self.usage = found }
-        if let found = await todos { self.todos = found }
+        if let found = await todos, found != self.todos { self.todos = found }
     }
 
     func refreshHome() async {
         guard let backend else { return }
         do {
             let found = try await backend.home()
-            home = found
-            loaded = true
+            // (Each only when it changes: a poll every 5 s mostly brings the same, and setting
+            // an @Observable property tells every view that reads it even when it's the same:
+            // the session screen, which reads the cards waiting, drew each time.)
+            if home != found { home = found }
+            if !loaded { loaded = true }
             land()
-            problem = nil
-            issue = nil
-            switchedOff = false
+            if problem != nil { problem = nil }
+            if issue != nil { issue = nil }
+            if switchedOff { switchedOff = false }
             openPinIfNew(found.pinned)
             if demo { return }
             await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api)
