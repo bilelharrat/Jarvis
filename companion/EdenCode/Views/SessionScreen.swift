@@ -537,10 +537,11 @@ struct SessionScreen: View {
             jobsBar(room: room)
             if let card {
                 // (At the largest text sizes the card's words scroll inside it past a share of
-                // the screen, so the card, the box and some transcript all fit.)
+                // the screen, so the card, the box and some transcript all fit. 28 %: a usual
+                // command shows whole under its line; at 24 % it sat one scroll below it.)
                 Group {
                     if card.compact {
-                        CompactAskCard(card: card, topMost: max(110, room * 0.24), onAnswered: { answered.insert(card.id) })
+                        CompactAskCard(card: card, topMost: max(110, room * 0.28), onAnswered: { answered.insert(card.id) })
                     } else {
                         // (A question, a plan, one only the Mac may allow: the full card.)
                         AskCard(card: card, most: max(220, room * 0.5), onAnswered: { answered.insert(card.id) })

@@ -85,6 +85,31 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertEqual(try findings(.textClipped), [])
     }
 
+    /// At the largest text size the approval card shows its line and its whole command at once
+    /// when they fit (session 6's do): its words scrolled inside the card, the command one
+    /// scroll below the line.
+    func testTheCardShowsItsCommandWithoutAScrollAtTheLargestTextSize() throws {
+        launch("session:6", biggest)
+        let words = NSPredicate(format: "label BEGINSWITH %@", "Run a database migration. Command: ")
+        let top = app.descendants(matching: .any).matching(words).firstMatch
+        XCTAssertTrue(top.waitForExistence(timeout: 10))
+        pause(1.5)
+        shot("big-card-command")
+        let scroll = app.otherElements["approval-card"].scrollViews.firstMatch
+        if scroll.exists {
+            // (The line's button reaches 4 pt past its words above and below, for a 44 pt target.)
+            XCTAssertLessThanOrEqual(top.frame.maxY - 4, scroll.frame.maxY + 1, "the command sits below the card's scroll")
+            XCTAssertGreaterThanOrEqual(top.frame.minY + 4, scroll.frame.minY - 1, "the line sits above the card's scroll")
+        }
+        // A tap on it shows the whole command or its first line: VoiceOver says it's a button.
+        XCTAssertTrue(app.buttons.matching(words).firstMatch.exists, "the card's line and command aren't a button for VoiceOver")
+        // Deny, Allow and the input box stay on the screen under it.
+        for button in [app.buttons["Deny"], app.buttons["Allow, with Face ID"]] {
+            XCTAssertTrue(button.isHittable, "\(button.label) went off the screen")
+        }
+        XCTAssertTrue(app.textFields.firstMatch.isHittable, "the input box went off the screen")
+    }
+
     /// The commit sheet at the largest text size: Cancel and Commit stand one above the other,
     /// each the sheet's width, their words whole.
     func testTheCommitSheetKeepsItsWordsAtTheLargestTextSizes() throws {
