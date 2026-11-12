@@ -286,6 +286,13 @@ enum LockScreenDemo {
         guard EdenDebug.notifyDemo else { return }
         let center = UNUserNotificationCenter.current()
         _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        let request = UNNotificationRequest(identifier: "demo-ask", content: askContent(),
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: EdenDebug.notifyDelay, repeats: false))
+        try? await center.add(request)
+    }
+
+    /// The demo's ask, as the Mac's push says it (its category: Allow, Deny, Reply instead…).
+    static func askContent() -> UNMutableNotificationContent {
         let card = DemoBackend.migrationCard
         let content = UNMutableNotificationContent()
         content.title = "Passkey sign-in needs your OK"
@@ -297,9 +304,7 @@ enum LockScreenDemo {
         content.interruptionLevel = .active
         content.userInfo = ["eden_code": ["kind": "code_approval", "id": card.id, "task_id": 6,
                                           "choices": card.approval.choices.map { ["id": $0.id, "label": $0.label] }]]
-        let request = UNNotificationRequest(identifier: "demo-ask", content: content,
-                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: EdenDebug.notifyDelay, repeats: false))
-        try? await center.add(request)
+        return content
     }
 }
 #endif
