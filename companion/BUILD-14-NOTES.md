@@ -4,7 +4,11 @@ Branch `fix/ios-build14` (worktree `JARVIS V1/.claude/worktrees/ios-build14`), f
 on TestFlight). Build number 14 is set in `project.yml` for Eden Code, its widgets and its notification
 extension (`CURRENT_PROJECT_VERSION`). Version 1.0.
 
-**Not archived, not signed, not uploaded, not merged into main.** Archiving needs your Xcode sign-in (below).
+**Not archived, signed or uploaded from this branch, not merged into main.** But `TODO.md` says build 14 went
+to TestFlight at 12:59 from `fix/b14-replies` (`8392d178`: this branch's `e29258f5` plus a chat fix, "an
+answer no longer vanishes when work goes on after it"), uploaded by another session. The suite below ran on
+`e29258f5`, without that fix. Build number 14 is now taken: the next upload needs 15 (the commands below
+say 14, as asked).
 
 ## What's new since build 13
 
