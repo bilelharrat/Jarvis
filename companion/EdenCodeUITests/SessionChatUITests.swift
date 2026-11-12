@@ -23,9 +23,9 @@ final class SessionChatUITests: EdenUITestCase {
         let last = element("Receipt: Restart test passed")
         let field = app.textFields["Message Eden Code"]
         XCTAssertLessThan(last.frame.maxY, field.frame.minY, "the session doesn't fit above the input bar")
-        // The work line and the chip are 44 pt targets.
-        XCTAssertGreaterThanOrEqual(firstWork.frame.height, 44)
-        XCTAssertGreaterThanOrEqual(chip.frame.height, 44)
+        // The work line and the chip are 44 pt targets (to a pixel: frames come in 1/3 pt).
+        XCTAssertGreaterThanOrEqual(firstWork.frame.height, 44 - 0.34)
+        XCTAssertGreaterThanOrEqual(chip.frame.height, 44 - 0.34)
         shot("03-session-a")
     }
 
@@ -66,6 +66,16 @@ final class SessionChatUITests: EdenUITestCase {
         shot("03-session-a-3")
         live.tap()
         XCTAssertTrue(element("Running: Restarting Eden Code").waitForExistence(timeout: 3), "the step under way isn't in the steps")
+    }
+
+    /// A reply streaming in (its bubble wears StreamGlass while it grows) reads as the replies
+    /// done above it (Liquid Glass): the same white, rims and shadow, in the same place.
+    func testAReplyStreamingInLooksLikeTheRepliesDone() throws {
+        launch("session:99", ["-EDENCODEStream", "YES"])
+        XCTAssertTrue(element("word12").waitForExistence(timeout: 15), "no streamed words")
+        XCTAssertTrue(element("Reply 440").exists, "the reply done above it")
+        pause(1.5)
+        shot("03-session-streaming")
     }
 
     /// At the largest text size, the chat's lines wrap rather than cut a word: the newest turn

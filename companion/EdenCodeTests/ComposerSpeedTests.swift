@@ -177,8 +177,16 @@ final class ComposerSpeedTests: XCTestCase {
         XCTAssertEqual(BodyCount.count("TranscriptRow"), 0, "transcript rows redrew for streamed words")
         XCTAssertEqual(BodyCount.count("ChatRow"), 0, "the chat's rows redrew for streamed words")
         XCTAssertGreaterThanOrEqual(BodyCount.count("LiveReply"), times.count, "the reply wasn't drawn for each update")
-        let median = times.map(\.cpu).sorted()[times.count / 2]
-        XCTAssertLessThan(median, 4, "one drawing of the growing reply costs the main thread too much")
+        // A drawing costs about the same at 700 words as at 100: only the paragraph being
+        // written is read and laid out again. (Build 11 read and laid out all of it, so its
+        // cost grew with the reply. A ratio, so a busy Mac running the simulator doesn't decide.)
+        func median(_ part: ArraySlice<Timing>) -> Double { part.map(\.cpu).sorted()[part.count / 2] }
+        let early = median(times.prefix(10)), late = median(times.suffix(10))
+        let line = String(format: "EDENSPEED stream-growth early(20-200 words) median=%.2fms late(520-700 words) median=%.2fms ratio=%.2f",
+                          early, late, late / max(early, 0.01))
+        print(line)
+        add(XCTAttachment(string: line))
+        XCTAssertLessThan(late, early * 1.6 + 0.5, "a drawing costs more as the reply grows: \(line)")
     }
 
     // MARK: - Helpers

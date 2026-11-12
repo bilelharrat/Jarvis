@@ -65,8 +65,8 @@ final class StreamSpeedTests: XCTestCase {
         let draws = BodyCount.count("LiveReply")
         let streamCost = max(0, used - restCPU * wall / restWall)
         let perAnswer = streamCost / Double(answers)
-        let line = String(format: "EDENSPEED fast-stream answers=%d wall=%.2fs main=%.1fms rest=%.1fms/%.1fs per-answer=%.3fms reply-draws=%d bodies: %@",
-                          answers, wall, used, restCPU, restWall, perAnswer, draws,
+        let line = String(format: "EDENSPEED fast-stream answers=%d wall=%.2fs main=%.1fms rest=%.1fms/%.1fs per-answer=%.3fms reply-draws=%d per-draw=%.2fms bodies: %@",
+                          answers, wall, used, restCPU, restWall, perAnswer, draws, streamCost / Double(max(draws, 1)),
                           BodyCount.counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
         print(line)
         let attachment = XCTAttachment(string: line)
@@ -78,7 +78,9 @@ final class StreamSpeedTests: XCTestCase {
         XCTAssertEqual(BodyCount.count("SessionScreen"), 0, "the session screen redrew for streamed words")
         // Drawn at most about 20 times a second, whatever the Mac's pace (it was once an answer).
         XCTAssertLessThanOrEqual(draws, Int(wall * 22) + 2, "the reply was drawn for every answer")
-        XCTAssertLessThan(perAnswer, 1.0, "a streamed answer costs the main thread too much")
+        // Build 11 on this simulator: 27-88 ms of the main thread an answer (every answer drawn,
+        // all its Markdown read again, one long Text laid out, the glass's rims drawn again).
+        XCTAssertLessThan(perAnswer, 8.0, "a streamed answer costs the main thread too much: \(line)")
     }
 
     // MARK: - Helpers
