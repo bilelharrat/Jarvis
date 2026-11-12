@@ -24,10 +24,21 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     private var sent: [Int: [PhoneEntry]] = [:]
     /// Background jobs stopped in the demo (they leave the line above the input bar).
     private var stoppedJobs: Set<String> = []
+    /// Sessions stopped (their turn ends: done), archived (off the iPhone's list), and the ones
+    /// the new-session bar started, newest first.
+    private var stopped: Set<Int> = []
+    private var archived: Set<Int> = []
+    private var started: [PhoneSummary] = []
+    private var prompts: [Int: String] = [:]
+    /// When the last card was answered (the session it was for works on from then).
+    private var answeredAt = Date()
     /// When this demo began: its sessions' times count back from then, so the home view it
     /// answers stays the same from one poll to the next until something in it changes, as a
     /// Mac's does (counted from each poll, the demo redrew the session screen every 5 s).
     private var origin = Date()
+
+    /// The demo's projects (the one renamed from the owner's own: DESIGN.md never shows it).
+    static let thirdProject = "model router"
 
     /// Back to the sample state (each "Try a demo" starts fresh).
     func reset() {
@@ -36,12 +47,19 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             answered = []
             sent = [:]
             stoppedJobs = []
+            stopped = []
+            archived = []
+            started = []
+            prompts = [:]
+            answeredAt = Date()
             origin = Date()
         }
     }
 
     private var version: String {
-        lock.withLock { "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)-\(stoppedJobs.count)" }
+        lock.withLock {
+            "demo-\(answered.count)-\(sent.values.map(\.count).reduce(0, +))-\(kept.count)-\(stoppedJobs.count)-\(stopped.count)-\(archived.count)-\(started.count)"
+        }
     }
 
     /// The demo's background jobs, oldest first as a Mac sends them: GChat's session runs four
@@ -55,31 +73,47 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             PhoneView.Job(id: "b6", name: "xcodebuild test", kind: "local_bash", last: "Bash")],
     ]
 
-    /// The G mockups' sessions (GDrawer.dc.html): one waits on the owner, two work, the rest
-    /// are done today, yesterday and earlier.
+    /// The G mockups' sessions (GDrawer.dc.html, and the iPhone redesign's 01-home): one waits
+    /// on the owner, two work (each with its step and its time), the rest are done today,
+    /// yesterday and earlier. Sessions started from the new-session bar come first.
     var homeNow: PhoneHome {
-        let now = lock.withLock { origin }
+        let (now, done, stoppedNow, archivedNow, startedNow, answeredNow) = lock.withLock {
+            (origin, answered, stopped, archived, started, answeredAt)
+        }
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) ?? ago(1440)
-        let done = lock.withLock { answered }
         let waiting = [Self.migrationCard, Self.questionCard].filter { !done.contains($0.id) }
+        let third = Self.thirdProject
+        let sessions = startedNow + [
+            PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .working, mode: "ask",
+                         modeLabel: "Manual", model: "Opus 5.5", costUSD: 1.42, updatedAt: ago(2),
+                         step: "Running tests · 3 of 41", stepSince: now.addingTimeInterval(-102)),
+            PhoneSummary(id: 6, title: "Passkey sign-in", project: "askeden", status: waiting.isEmpty ? .working : .needsYou, mode: "edits",
+                         modeLabel: "Accept edits", model: "Sonnet 5.5", costUSD: 0.61, updatedAt: ago(9),
+                         step: waiting.isEmpty ? "Writing the passkeys table" : "", stepSince: waiting.isEmpty ? answeredNow : nil),
+            PhoneSummary(id: 4, title: "Chat list redesign", project: "eden messenger", status: .done, model: "Sonnet 5.5", costUSD: 0.38, updatedAt: ago(25)),
+            // A long one at rest (the owner's TestFlight 2 screenshots): it scrolls under the
+            // header and must end above the input bar; the drawer says "Resting", not "Waiting".
+            PhoneSummary(id: 11, title: "Resume after restart", project: third, status: .resting, model: "Model Router",
+                         costUSD: 0.84, updatedAt: ago(70)),
+            PhoneSummary(id: 7, title: "VoiceOver labels", project: "askeden", status: .working, model: "Opus 5.5", costUSD: 0.20, updatedAt: ago(40),
+                         step: "Editing SettingsView.swift", stepSince: now.addingTimeInterval(-38)),
+            PhoneSummary(id: 3, title: "No-zoom lock for iPad", project: "askeden", status: .done, model: "Sonnet 5.5", costUSD: 0.52, updatedAt: yesterday),
+            PhoneSummary(id: 8, title: "Router log cleanup", project: third, status: .done, model: "Haiku 5", costUSD: 0.09, updatedAt: yesterday.addingTimeInterval(-3600)),
+            PhoneSummary(id: 9, title: "README refresh", project: third, status: .done, model: "Haiku 5", costUSD: 0.05, updatedAt: ago(60 * 24 * 3)),
+            PhoneSummary(id: 10, title: "Windows installer check", project: third, status: .failed, model: "Opus 5.5", costUSD: 2.10, updatedAt: ago(60 * 24 * 6)),
+        ]
         return PhoneHome(
-            sessions: [
-                PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .working, mode: "ask",
-                             modeLabel: "Manual", model: "Opus 5.5", costUSD: 1.42, updatedAt: ago(2)),
-                PhoneSummary(id: 6, title: "Passkey sign-in", project: "askeden", status: waiting.isEmpty ? .working : .needsYou, mode: "edits",
-                             modeLabel: "Accept edits", model: "Sonnet 5.5", costUSD: 0.61, updatedAt: ago(9)),
-                PhoneSummary(id: 4, title: "Chat list redesign", project: "eden messenger", status: .done, model: "Sonnet 5.5", costUSD: 0.38, updatedAt: ago(25)),
-                // A long one at rest (the owner's TestFlight 2 screenshots): it scrolls under the
-                // header and must end above the input bar; the drawer says "Resting", not "Waiting".
-                PhoneSummary(id: 11, title: "Resume after restart", project: "jarvis", status: .resting, model: "Model Router",
-                             costUSD: 0.84, updatedAt: ago(70)),
-                PhoneSummary(id: 7, title: "VoiceOver labels", project: "askeden", status: .working, model: "Opus 5.5", costUSD: 0.20, updatedAt: ago(40)),
-                PhoneSummary(id: 3, title: "No-zoom lock for iPad", project: "askeden", status: .done, model: "Sonnet 5.5", costUSD: 0.52, updatedAt: yesterday),
-                PhoneSummary(id: 8, title: "Router log cleanup", project: "jarvis", status: .done, model: "Haiku 5", costUSD: 0.09, updatedAt: yesterday.addingTimeInterval(-3600)),
-                PhoneSummary(id: 9, title: "README refresh", project: "jarvis", status: .done, model: "Haiku 5", costUSD: 0.05, updatedAt: ago(60 * 24 * 3)),
-                PhoneSummary(id: 10, title: "Windows installer check", project: "jarvis", status: .failed, model: "Opus 5.5", costUSD: 2.10, updatedAt: ago(60 * 24 * 6)),
-            ],
+            sessions: sessions.map { session in
+                var session = session
+                if stoppedNow.contains(session.id) && session.status == .working {
+                    session.status = .done
+                    session.step = ""
+                    session.stepSince = nil
+                }
+                session.archived = archivedNow.contains(session.id)
+                return session
+            },
             attention: waiting,
             pinned: nil,
             exterminator: []
@@ -118,8 +152,10 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
                      PhoneOptions.Model(ref: "custom:qwen", name: "Qwen3", group: "On this Mac")],
             projects: [PhoneOptions.Project(name: "askeden", branch: "main", running: 2),
                        PhoneOptions.Project(name: "eden messenger", branch: "redesign", running: 0),
-                       PhoneOptions.Project(name: "jarvis", branch: "eden-code-hardening", running: 1)],
-            defaultModel: "claude:opus")
+                       PhoneOptions.Project(name: Self.thirdProject, branch: "log-cleanup", running: 0)],
+            defaultModel: "claude:opus",
+            efforts: CodeEfforts.all,
+            defaultEffort: "medium")
     }
 
     var usageNow: PhoneUsage {
@@ -146,7 +182,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         v.modeLabel = CodeModes.name(v.mode)
         v.model = "claude:opus"
         v.modelLabel = summary?.model ?? "Opus 5.5"
-        v.doing = v.status == .working ? "Running tests · 3 of 41" : ""
+        v.doing = v.status == .working ? (summary?.step.isEmpty == false ? summary?.step ?? "" : "Running tests · 3 of 41") : ""
         #if DEBUG
         if id == 99 {
             // Not in the demo's list: -EDENCODEOpen session:99 opens it, to read back through
@@ -168,6 +204,13 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             return v
         }
         #endif
+        if let asked = lock.withLock({ prompts[id] }) {
+            v.entries = [PhoneEntry(i: 1, role: .user, text: asked)]
+            v.entries += lock.withLock { sent[id] ?? [] }
+            v.next = v.entries.last?.i ?? 0
+            v.v = version
+            return v
+        }
         let now = lock.withLock { origin }
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         if id == 11 {
@@ -396,14 +439,44 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         }
         return PhoneOK(ok: true, steered: true)
     }
-    func stop(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+    func stop(id: Int) async throws -> PhoneOK {
+        lock.withLock { _ = stopped.insert(id) }
+        return PhoneOK(ok: true)
+    }
     func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK {
-        lock.withLock { _ = answered.insert(card) }
+        lock.withLock {
+            if answered.insert(card).inserted { answeredAt = Date() }
+        }
         return PhoneOK(ok: true)
     }
     func setMode(id: Int, mode: String) async throws -> PhoneOK { PhoneOK(ok: true) }
     func setModel(id: Int, ref: String) async throws -> PhoneOK { PhoneOK(ok: true) }
-    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK { PhoneOK(ok: true, id: 5) }
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
+        try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: nil)
+    }
+
+    /// A new session at the top of Working, as a Mac's list has it: titled by what was asked
+    /// (a Mac names it a moment later), on its first step. Nothing runs.
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?) async throws -> PhoneOK {
+        let now = Date()
+        let title = prompt.split(whereSeparator: \.isNewline).first.map { String($0.prefix(120)) } ?? prompt
+        let made = lock.withLock { () -> PhoneSummary in
+            let id = 12 + started.count
+            let session = PhoneSummary(id: id, title: title, project: directory, status: .working, mode: mode, modeLabel: CodeModes.name(mode),
+                                       model: "Opus 5.5", updatedAt: now, step: "Starting", stepSince: now)
+            started.insert(session, at: 0)
+            prompts[id] = prompt
+            return session
+        }
+        return PhoneOK(ok: true, id: made.id)
+    }
+
+    func archive(id: Int, archived: Bool) async throws -> PhoneOK {
+        lock.withLock {
+            if archived { self.archived.insert(id) } else { self.archived.remove(id) }
+        }
+        return PhoneOK(ok: true)
+    }
     func land(id: Int) async throws -> PhoneOK { PhoneOK(ok: true, said: "Confirm on its card.") }
     func discard(id: Int) async throws -> PhoneOK { PhoneOK(ok: true, said: "Confirm on its card.") }
     func unpin() async throws -> PhoneOK { PhoneOK(ok: true) }
