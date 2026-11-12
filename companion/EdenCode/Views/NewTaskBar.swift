@@ -57,14 +57,15 @@ struct NewTaskBar: View {
             if focused && draft.blank {
                 starters.padding(.top, 8)
             }
-            if focused {
+            if focused || typeSize.isAccessibilitySize {
+                // (At the largest text sizes the Mac's line ends the list instead: HomeList.)
                 Color.clear.frame(height: 8)
             } else {
                 // (In the band between the box and the home indicator, as 01-home draws it;
                 // its 44 pt target reaches under the box, which stays on top.)
                 HomeMacLine()
-                    .padding(.vertical, typeSize.isAccessibilitySize ? 0 : -10)
-                    .frame(height: typeSize.isAccessibilitySize ? nil : 24)
+                    .padding(.vertical, -10)
+                    .frame(height: 24)
                     .zIndex(-1)
             }
         }
@@ -298,19 +299,54 @@ private struct NewTaskField: View {
     var focus: FocusState<Bool>.Binding
     var dark: Bool
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         let _ = BodyCount.tick("NewTaskField")
         @Bindable var draft = draft
-        TextField("", text: $draft.text, prompt: Text("Describe a new task…").font(.eden(size: 14.5)).foregroundStyle(ComposerInk.subtle(dark)),
-                  axis: .vertical)
-            .font(.eden(size: 16))
-            .foregroundStyle(ComposerInk.ink(dark))
-            .tint(ComposerInk.accent(dark))
-            .lineLimit(1...6)
-            .padding(.vertical, 5)
-            .frame(minHeight: 34)
-            .focused(focus)
-            .accessibilityLabel("New task")
+        // At the largest text sizes the field's own prompt stays on one line, cut short
+        // ("Describe a ne…"): there it's drawn behind the field instead, wrapping. (Only there
+        // does this view read the text; elsewhere a key redraws the field alone.)
+        let wraps = typeSize.isAccessibilitySize
+        ZStack(alignment: .topLeading) {
+            if wraps && draft.text.isEmpty {
+                Self.prompt(dark)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+            }
+            TextField("", text: $draft.text, prompt: wraps ? nil : Self.prompt(dark), axis: .vertical)
+                .font(.eden(size: 16))
+                .foregroundStyle(ComposerInk.ink(dark))
+                .tint(ComposerInk.accent(dark))
+                .lineLimit(1...6)
+                .padding(.vertical, 5)
+                .frame(minHeight: 34)
+                .focused(focus)
+                .accessibilityLabel("New task")
+                // (What VoiceOver reads of the prompt, where it's drawn apart from the field.)
+                .accessibilityHint(wraps ? "Describe a new task" : "")
+        }
+        .modifier(TapFocuses(on: wraps, focus: focus))
+    }
+
+    /// (The wrapped prompt reaches below the empty field's one line: a tap there takes the
+    /// keyboard too. Elsewhere the field has all the taps to itself.)
+    private struct TapFocuses: ViewModifier {
+        var on: Bool
+        var focus: FocusState<Bool>.Binding
+
+        func body(content: Content) -> some View {
+            if on {
+                content.contentShape(.rect).onTapGesture { focus.wrappedValue = true }
+            } else {
+                content
+            }
+        }
+    }
+
+    static func prompt(_ dark: Bool) -> Text {
+        Text("Describe a new task…").font(.eden(size: 14.5)).foregroundStyle(ComposerInk.subtle(dark))
     }
 }
 

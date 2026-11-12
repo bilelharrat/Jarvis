@@ -98,27 +98,33 @@ struct HomeBadge: View {
 struct HomeList: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = BodyCount.tick("HomeList")
         let home = store.home
         let sections = home.homeSections()
         List {
+            // (Edge to edge of the list's 16 pt margins, as the groups' glass is: "Sessions" 4 pt
+            // in, the search field as wide as the groups, 01-home-a.)
             Section {
                 Text("Sessions")
                     .font(.eden(size: 34, weight: .bold))
                     .tracking(0.2)
                     .foregroundStyle(EdenTheme.ink)
+                    // (One word: at the largest text sizes it gets smaller, never broken in two.)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .padding(.horizontal, 4)
                     .accessibilityAddTraits(.isHeader)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowInsets(EdgeInsets())
                 HomeSearchField()
                     .padding(.top, 8)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowInsets(EdgeInsets())
                 if store.issue != nil || store.problem != nil {
                     StoreProblemBanner()
                         .padding(.top, 10)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(EdgeInsets())
                 }
             }
             .listRowBackground(Color.clear)
@@ -164,11 +170,25 @@ struct HomeList: View {
                     HomeSectionTitle(title: "Exterminator Mode")
                 }
             }
+
+            if typeSize.isAccessibilitySize {
+                // The largest text sizes: the Mac's line ends the list (the new-session bar
+                // would otherwise hold three lines of it over the sessions).
+                Section {
+                    HomeMacLine()
+                        .listRowInsets(EdgeInsets())
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .listSectionSpacing(0)
         .contentMargins(.horizontal, 16, for: .scrollContent)
+        // (Inset-grouped lists leave 35 pt over their first group: "Sessions" sits just under
+        // the header instead, as 01-home-a has it.)
+        .contentMargins(.top, 0, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 1)
         .scrollDismissesKeyboard(.immediately)
         .refreshable { await store.refreshAll() }
@@ -217,7 +237,9 @@ struct HomeSectionTitle: View {
             // and search groups use this grey, 2026-11-11.)
             .foregroundStyle(EdenTheme.muted)
             .textCase(nil)
-            .padding(.leading, -6)
+            // (14 pt in from the glass's edge, as the mockup's .sec-h: the list's own header
+            // inset is 16.5.)
+            .padding(.leading, -2.5)
             .padding(.top, 2)
             .accessibilityAddTraits(.isHeader)
     }
@@ -511,6 +533,9 @@ struct BackToSessions: View {
             .contentShape(.capsule)
         }
         .buttonStyle(PressScale(scale: 0.94))
+        // (Its own width, ‹ and the count side by side, 63 pt: the title pill beside it gives
+        // way, never this. Squeezed to 44 the count sat on the ‹.)
+        .fixedSize(horizontal: true, vertical: false)
         .gGlass(Capsule(), interactive: true)
         .accessibilityLabel(others > 0 ? "Sessions, \(others) need\(others == 1 ? "s" : "") you" : "Sessions")
     }

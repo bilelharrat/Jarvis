@@ -37,6 +37,16 @@ final class HomeUITests: EdenUITestCase {
         XCTAssertTrue(element("Project: askeden").exists, "the chip isn't on the project used last")
         XCTAssertTrue(element("Model, effort and mode: Opus 5.5, Medium effort").exists)
         XCTAssertFalse(titlePill("Passkey sign-in").exists, "a session opened by itself")
+        // Where 01-home-a puts them: "Sessions" just under the header, 4 pt in from the groups'
+        // edge, and the search field as wide as the groups.
+        let title = app.staticTexts["Sessions"]
+        let group = row("Passkey sign-in").frame
+        let search = app.buttons["Search sessions, chats and code"].frame
+        let mic = app.buttons["Search by voice"].frame
+        XCTAssertLessThan(title.frame.minY - app.buttons["Settings"].frame.maxY, 14, "a gap over \"Sessions\"")
+        XCTAssertEqual(title.frame.minX, group.minX + 4, accuracy: 2, "\"Sessions\" isn't in line with the groups")
+        XCTAssertEqual(search.minX, group.minX, accuracy: 1, "the search field is narrower than the groups")
+        XCTAssertEqual(mic.maxX, group.maxX, accuracy: 1, "the search field is narrower than the groups")
         pause(1)
         shot("home-01-list")
     }
@@ -48,6 +58,8 @@ final class HomeUITests: EdenUITestCase {
         XCTAssertTrue(titlePill("Fix share-sheet crash").waitForExistence(timeout: 5), "the row didn't push its session")
         let back = app.buttons["Sessions, 1 needs you"]
         XCTAssertTrue(back.exists, "no back button with the count of the others that need you")
+        // ‹ and the count side by side (01-home-a-2: 63 pt), not squeezed by the title pill.
+        XCTAssertGreaterThanOrEqual(back.frame.width, 58, "the back button is squeezed: its count sits on the ‹")
         XCTAssertTrue(element("Running tests").waitForExistence(timeout: 5))
         pause(1)
         shot("home-02-session")
@@ -182,18 +194,8 @@ final class HomeUITests: EdenUITestCase {
         XCTAssertFalse(app.textFields["Search sessions, chats and code"].exists)
     }
 
-    func testDarkList() throws {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        launch()
-        XCTAssertTrue(row("Passkey sign-in").waitForExistence(timeout: 10))
-        pause(1)
-        shot("home-09-dark")  // 01-home-a-dark
-        row("Fix share-sheet crash").tap()
-        XCTAssertTrue(titlePill("Fix share-sheet crash").waitForExistence(timeout: 5))
-        pause(1)
-        shot("home-10-session-dark")  // 01-home-a-2-dark
-    }
+    // (Dark: XCUIDevice's appearance didn't reach the app on the iOS 27 simulator, its pictures
+    // came out light; the run's script takes them with `simctl ui appearance dark` instead.)
 
     /// At the largest text size (the app stops at AX3) the rows wrap rather than cut words, and
     /// every control is a 44 pt target.
@@ -202,6 +204,9 @@ final class HomeUITests: EdenUITestCase {
         XCTAssertTrue(row("Passkey sign-in").waitForExistence(timeout: 10))
         pause(1.5)
         shot("home-11-big")
+        // "Sessions" stays one word on one line (it broke into "Sessio" and "ns").
+        let title = app.staticTexts["Sessions"].frame
+        XCTAssertLessThan(title.height, title.width * 0.5, "\"Sessions\" broke onto two lines")
         var clipped: [String] = []
         try app.performAccessibilityAudit(for: .textClipped) { issue in
             clipped.append("\(issue.compactDescription): \(issue.element?.label ?? "?")")

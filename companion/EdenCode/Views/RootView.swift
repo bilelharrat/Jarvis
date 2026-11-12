@@ -43,15 +43,24 @@ struct RootView: View {
 /// The demo's strip over every screen: it's sample data, nothing reaches a Mac, and the way out.
 struct DemoBar: View {
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    static let said = "Sample sessions. Nothing reaches a Mac."
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "play.rectangle.on.rectangle").accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Demo").font(.eden(size: 13, weight: .bold))
-                Text("Sample sessions. Nothing reaches a Mac.").font(.eden(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                // (At the largest text sizes the strip says "Demo" alone: its second line was
+                // cut there, "Sample se…", and wrapped it would take a third of the screen.
+                // VoiceOver still reads it.)
+                if !typeSize.isAccessibilitySize {
+                    Text(Self.said).font(.eden(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Demo. \(Self.said)")
             Spacer(minLength: 6)
             Button("Exit demo") { store.endDemo() }
                 .font(.eden(size: 13, weight: .semibold))
