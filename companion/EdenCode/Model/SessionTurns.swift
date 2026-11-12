@@ -163,6 +163,11 @@ extension SessionModel {
         return 12
     }
 
+    /// The space above the reply streaming in: where it will be once written, as a reply row.
+    nonisolated static func spaceBeforeLiveReply(after previous: ChatRow.Kind?) -> Double {
+        space(before: .reply(PhoneEntry(i: 0, role: .assistant, text: "")), after: previous)
+    }
+
     /// The failures the turn ended with: a check (tests, a build, a lint) that failed and that
     /// no later run of the same check passed ("Ran npm test" again), and the turn's last step
     /// when it failed. (A step that failed on the way, a grep that found nothing or a file that
@@ -249,7 +254,7 @@ enum StepWords {
         case "ran", "running", "bash", "built", "tested", "installed", "started", "stopped", "restarted", "launched", "booted",
              "committed", "pushed", "pulled", "merged": return "apple.terminal"
         case "edited", "editing", "wrote", "writing", "made", "created", "fixed", "added", "updated", "removed", "deleted",
-             "moved", "copied", "ticked", "set", "formatted", "edit", "write", "multiedit", "notebookedit": return "pencil"
+             "moved", "copied", "ticked", "set", "formatted", "edit", "write", "multiedit", "notebookedit": return "pencil.line"
         case "agent": return "person.2"
         case "checked", "verified", "reviewed", "measured", "compared": return "checkmark.seal"
         default: return "gearshape"

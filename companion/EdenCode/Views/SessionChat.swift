@@ -11,12 +11,16 @@ import SwiftUI
 /// Like TranscriptRows, the rows are lazy, their own views and compared by value, so the screen
 /// drawn again for anything else (a key, a status, the home poll) leaves them alone. What they
 /// share by reference (the open work lines, the session for the live line) compares by identity.
-struct ChatRows: View {
+struct ChatRows: View, Equatable {
     let rows: [ChatRow]
     let inner: CGFloat
     let session: Int
     let folds: TurnFolds
     let model: SessionModel
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.rows == b.rows && a.inner == b.inner && a.session == b.session && a.folds === b.folds && a.model === b.model
+    }
 
     var body: some View {
         let _ = BodyCount.tick("ChatRows")
@@ -55,13 +59,18 @@ final class TurnFolds {
     }
 }
 
-/// One row of the chat.
-struct ChatRowView: View {
+/// One row of the chat. Equatable on what it shows: the same row isn't drawn again (what it
+/// reads from the folds and the session, only a work line does, and it hears those itself).
+struct ChatRowView: View, Equatable {
     let row: ChatRow
     let inner: CGFloat
     let session: Int
     let folds: TurnFolds
     let model: SessionModel
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.row == b.row && a.inner == b.inner && a.session == b.session && a.folds === b.folds && a.model === b.model
+    }
 
     var body: some View {
         let _ = BodyCount.tick("ChatRow")
@@ -261,8 +270,7 @@ struct WorkList: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let last = work.live ? work.items.last(where: { $0.role == .tool }) : nil
-        let running = last.flatMap { $0.stepRunning || (!doing.isEmpty && $0.stepWords(running: true) == doing) ? $0.i : nil }
+        let running = Self.running(work, doing: doing)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(work.items) { item in
                 if item.role == .tool {
@@ -281,6 +289,16 @@ struct WorkList: View {
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .gGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), pathShadow: true)
+    }
+
+    /// The step under way (a spinner, not a check): the live turn's last step, while the session
+    /// says it's doing it (or its line still ends in "…"), unless it failed. Its line only: a
+    /// finished step's output can end in "…" too (companion_api._entry cuts it short so).
+    static func running(_ work: TurnWork, doing: String) -> Int? {
+        guard work.live, let last = work.items.last(where: { $0.role == .tool }), !last.failedStep else { return nil }
+        let line = last.stepLine
+        let saysSo = line.hasSuffix("…") || line.lowercased().contains("running…")
+        return saysSo || (!doing.isEmpty && last.stepWords(running: true) == doing) ? last.i : nil
     }
 
     private func step(_ item: PhoneEntry, running: Bool) -> some View {
@@ -363,23 +381,32 @@ struct FilesChip: View {
         let extra = max(0, (44 - chip) / 2)
         let files = receipt.fileCount
         Button { if SwipeGuard.allowsTap() { store.showChanges(session) } } label: {
-            HStack(spacing: 7) {
-                DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
-                Text("\(files) file\(files == 1 ? "" : "s")").foregroundStyle(EdenTheme.ink)
-                if let added = receipt.added, let removed = receipt.removed {
-                    HStack(spacing: 5) {
-                        Text("+\(added)").foregroundStyle(EdenTheme.checkGreen)
-                        Text("−\(removed)").foregroundStyle(EdenTheme.failInk)
+            // One line, as the mockup; at the largest text sizes, words that wrap instead of
+            // being cut ("123 files +4200 −310").
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
+                    Text("\(files) file\(files == 1 ? "" : "s")").foregroundStyle(EdenTheme.ink)
+                    if let added = receipt.added, let removed = receipt.removed {
+                        HStack(spacing: 5) {
+                            Text("+\(added)").foregroundStyle(EdenTheme.checkGreen)
+                            Text("−\(removed)").foregroundStyle(EdenTheme.failInk)
+                        }
+                        .monospacedDigit()
                     }
-                    .monospacedDigit()
+                    Image(systemName: "chevron.right")
+                        .font(.eden(size: 11, weight: .semibold))
+                        .foregroundStyle(EdenTheme.chevron)
+                        .padding(.leading, 4)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.eden(size: 11, weight: .semibold))
-                    .foregroundStyle(EdenTheme.chevron)
-                    .padding(.leading, 4)
+                .lineLimit(1)
+                .fixedSize()
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
+                    wrapped(files)
+                }
             }
             .font(.eden(size: 14))
-            .lineLimit(1)
             .padding(.leading, 14)
             .padding(.trailing, 13)
             .padding(.vertical, 10)
@@ -391,6 +418,16 @@ struct FilesChip: View {
         .padding(.vertical, -extra)
         .accessibilityLabel(Self.spoken(receipt))
         .accessibilityHint("Opens the changes")
+    }
+
+    /// The chip's words as one text that wraps.
+    private func wrapped(_ files: Int) -> Text {
+        var text = Text("\(files) file\(files == 1 ? "" : "s")").foregroundStyle(EdenTheme.ink)
+        if let added = receipt.added, let removed = receipt.removed {
+            text = Text("\(text) \(Text("+\(added)").foregroundStyle(EdenTheme.checkGreen)) \(Text("−\(removed)").foregroundStyle(EdenTheme.failInk))")
+        }
+        let mark = Text(Image(systemName: "chevron.right")).foregroundStyle(EdenTheme.chevron)
+        return Text("\(text)  \(mark)")
     }
 
     static func spoken(_ receipt: PhoneReceipt) -> String {

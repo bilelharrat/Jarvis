@@ -181,8 +181,38 @@ final class SessionChatTests: XCTestCase {
         XCTAssertFalse(step("Running npm test").failedStep)
         XCTAssertEqual(step("Reading TODO.md").stepIcon, "doc.text")
         XCTAssertEqual(step("Running the tests: 41 passed").stepIcon, "apple.terminal")
-        XCTAssertEqual(step("Editing PairingSheet.swift").stepIcon, "pencil")
+        XCTAssertEqual(step("Editing PairingSheet.swift").stepIcon, "pencil.line")
         XCTAssertEqual(step("Scanning a QR code in the simulator").stepIcon, "iphone")
+    }
+
+    /// The step under way (a spinner in the open steps) is the live turn's last, while the
+    /// session says it's doing it. A finished step whose output the Mac cut short ("…") isn't,
+    /// nor one that failed.
+    func testTheStepUnderWayIsTheOneTheSessionIsDoing() {
+        let done = PhoneEntry(i: 2, role: .tool, text: "Running npm test\nPASS a.test.js\nPASS b.test.js\n…")
+        var work = TurnWork(items: [done], steps: 1, failed: 0, start: nil, end: nil, live: true)
+        XCTAssertNil(WorkList.running(work, doing: "Thinking"), "a finished step with long output isn't under way")
+        XCTAssertEqual(WorkList.running(work, doing: "Running npm test"), 2)
+        let counting = PhoneEntry(i: 3, role: .tool, text: "Running tests · 3 of 41…")
+        work.items = [done, counting]
+        XCTAssertEqual(WorkList.running(work, doing: ""), 3)
+        work.items = [PhoneEntry(i: 4, role: .tool, text: "Running npm test (failed)\n2 failing")]
+        XCTAssertNil(WorkList.running(work, doing: "Running npm test"), "a failed step says ✗")
+        work.items = [counting]
+        work.live = false
+        XCTAssertNil(WorkList.running(work, doing: ""), "a turn that's done has none under way")
+    }
+
+    /// The reply streaming in sits where it will once it's written: under a work line (which
+    /// keeps its own space), 14 under the owner's words, 12 under the rest.
+    func testAReplyStreamingInIsSpacedAsTheReplyItBecomes() {
+        let work = TurnWork(items: [], steps: 0, failed: 0, start: nil, end: nil, live: true)
+        XCTAssertEqual(SessionModel.spaceBeforeLiveReply(after: nil), 0)
+        XCTAssertEqual(SessionModel.spaceBeforeLiveReply(after: .work(work)), 0)
+        XCTAssertEqual(SessionModel.spaceBeforeLiveReply(after: .user(PhoneEntry(i: 1, role: .user, text: "Go"))), 14)
+        XCTAssertEqual(SessionModel.spaceBeforeLiveReply(after: .reply(PhoneEntry(i: 2, role: .assistant, text: "On it."))), 12)
+        // (Build 12's first chat put 14 under any row but a work line.)
+        XCTAssertEqual(SessionModel.spaceBeforeLiveReply(after: .note(PhoneEntry(i: 3, role: .note, text: "Resumed"))), 12)
     }
 
     func testATurnsTimeInWords() {
