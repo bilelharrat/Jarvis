@@ -38,6 +38,9 @@ final class ComposerSpeedTests: XCTestCase {
         XCTAssertEqual(counts["SessionScreen", default: 0], 0, "the session screen redrew for keys")
         XCTAssertEqual(counts["TranscriptRows", default: 0], 0, "the transcript redrew for keys")
         XCTAssertEqual(counts["TranscriptRow", default: 0], 0, "transcript rows redrew for keys")
+        // (The iPhone's chat, 2026-11-11: its rows the same.)
+        XCTAssertEqual(counts["ChatRows", default: 0], 0, "the chat redrew for keys")
+        XCTAssertEqual(counts["ChatRow", default: 0], 0, "the chat's rows redrew for keys")
         // The input bar itself: once, when the first letter turns Talk into Send.
         XCTAssertLessThanOrEqual(counts["EdenComposer", default: 0], 2, "the input bar redrew for keys")
     }
@@ -175,7 +178,9 @@ final class ComposerSpeedTests: XCTestCase {
     }
 
     /// What a streamed reply costs the main thread while the owner types: each answer of the
-    /// long poll brings the whole reply so far, and the live bubble draws it again.
+    /// long poll brings the whole reply so far, and the live bubble draws it again. Each one is
+    /// drawn at once here (showLive: the screen draws them at most every liveEvery), so this is
+    /// what one drawing of a growing reply costs (build 11: 9–11 ms on a long reply).
     func testAStreamedReplysUpdatesCostLittle() async throws {
         let store = EdenCodeStore()
         store.startDemo()
@@ -189,11 +194,17 @@ final class ComposerSpeedTests: XCTestCase {
         BodyCount.reset()
         BodyCount.on = true
         var times: [Timing] = []
+        // (A new paragraph every 100 words, as a reply grows. It used to make every word a
+        // paragraph of its own at each hundredth, and one paragraph again at the next update.)
+        func reply(_ count: Int) -> String {
+            stride(from: 0, to: count, by: 100).map { words[$0..<min(count, $0 + 100)].joined(separator: " ") }.joined(separator: "\n\n")
+        }
         for step in stride(from: 20, through: words.count, by: 20) {
-            view.live = words.prefix(step).joined(separator: step % 100 == 0 ? "\n\n" : " ")
+            view.live = reply(step)
             view.v = "live-\(step)"
             let timing = Timing.start()
             model.apply(view)
+            model.showLive()
             window?.layoutIfNeeded()
             times.append(timing.stop())
             try await Task.sleep(for: .milliseconds(30))
@@ -202,6 +213,18 @@ final class ComposerSpeedTests: XCTestCase {
         report("stream", BodyCount.counts, times)
         XCTAssertEqual(BodyCount.count("SessionScreen"), 0, "the session screen redrew for streamed words")
         XCTAssertEqual(BodyCount.count("TranscriptRow"), 0, "transcript rows redrew for streamed words")
+        XCTAssertEqual(BodyCount.count("ChatRow"), 0, "the chat's rows redrew for streamed words")
+        XCTAssertGreaterThanOrEqual(BodyCount.count("LiveReply"), times.count, "the reply wasn't drawn for each update")
+        // A drawing costs about the same at 700 words as at 100: only the paragraph being
+        // written is read and laid out again. (Build 11 read and laid out all of it, so its
+        // cost grew with the reply. A ratio, so a busy Mac running the simulator doesn't decide.)
+        func median(_ part: ArraySlice<Timing>) -> Double { part.map(\.cpu).sorted()[part.count / 2] }
+        let early = median(times.prefix(10)), late = median(times.suffix(10))
+        let line = String(format: "EDENSPEED stream-growth early(20-200 words) median=%.2fms late(520-700 words) median=%.2fms ratio=%.2f",
+                          early, late, late / max(early, 0.01))
+        print(line)
+        add(XCTAttachment(string: line))
+        XCTAssertLessThan(late, early * 1.6 + 0.5, "a drawing costs more as the reply grows: \(line)")
     }
 
     // MARK: - Helpers

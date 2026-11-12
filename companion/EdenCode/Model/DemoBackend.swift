@@ -204,8 +204,12 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             return v
         }
         #endif
+        let now = lock.withLock { origin }
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         if let asked = lock.withLock({ prompts[id] }) {
-            v.entries = [PhoneEntry(i: 1, role: .user, text: asked)]
+            // Started from the list's new-task bar: what was asked, when it was asked.
+            let since = lock.withLock { started.first { $0.id == id }?.updatedAt }
+            v.entries = [PhoneEntry(i: 1, role: .user, text: asked, at: since)]
             v.entries += lock.withLock { sent[id] ?? [] }
             v.next = v.entries.last?.i ?? 0
             v.v = version
@@ -216,26 +220,45 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             v.modelLabel = "Model Router"
             v.router = true
             v.routedLabel = "Claude Sonnet 5.5"
-            v.entries = Self.longTranscript
+            v.entries = Self.restartTranscript(now: now)
+            #if DEBUG
+            if EdenDebug.liveTurn {
+                // -EDENCODELiveTurn YES: its second turn is still under way (the redesign's
+                // 03-session-a-3: "Working 1 min · Restarting Eden Code").
+                v.status = .working
+                v.doing = "Restarting Eden Code"
+                v.entries = Array(v.entries.prefix { $0.i < 16 }) + [
+                    PhoneEntry(i: 16, role: .user, text: "And after a restart?", at: now.addingTimeInterval(-75)),
+                    PhoneEntry(i: 17, role: .tool, text: "Restarting Eden Code", at: now.addingTimeInterval(-62)),
+                ]
+            }
+            #endif
         } else if id == 6 {
             // GAsk.dc.html
             v.entries = [
-                PhoneEntry(i: 1, role: .user, text: "Add passkey sign-in to the site."),
-                PhoneEntry(i: 2, role: .assistant, text: "Done with the code. The last step is the database: I need to add one table for passkeys."),
-                PhoneEntry(i: 3, role: .tool, text: "Wrote the sign-in flow"),
-                PhoneEntry(i: 4, role: .tool, text: "24 tests passed"),
+                PhoneEntry(i: 1, role: .user, text: "Add passkey sign-in to the site.", at: ago(14)),
+                PhoneEntry(i: 2, role: .tool, text: "Wrote the sign-in flow", at: ago(12)),
+                PhoneEntry(i: 3, role: .tool, text: "24 tests passed", at: ago(10)),
+                PhoneEntry(i: 4, role: .assistant, text: "Done with the code. The last step is the database: I need to add one table for passkeys.", at: ago(9)),
             ]
         } else {
-            // GChat.dc.html
+            // GChat.dc.html: a turn that fixed it (its receipt: two files), then the one under
+            // way, running the whole suite.
             v.entries = [
-                PhoneEntry(i: 1, role: .user, text: "The share sheet crashes when I share a chat with a photo. Fix it and prove it in the simulator."),
-                PhoneEntry(i: 2, role: .assistant, text: "On it. I reproduced the crash: the photo goes to the share sheet before its upload finishes, so the link is empty."),
-                PhoneEntry(i: 3, role: .tool, text: "Read share.js and ShareSheet.swift"),
-                PhoneEntry(i: 4, role: .tool, text: "Reproduced it in the iPhone simulator"),
-                PhoneEntry(i: 5, role: .tool, text: "Fixed it in 2 files"),
-                PhoneEntry(i: 6, role: .assistant, text: "Now it waits for the upload and falls back to the photo on the phone. Running the tests to make sure nothing else broke."),
+                PhoneEntry(i: 1, role: .user, text: "The share sheet crashes when I share a chat with a photo. Fix it and prove it in the simulator.", at: ago(14)),
+                PhoneEntry(i: 2, role: .assistant, text: "On it. I reproduced the crash: the photo goes to the share sheet before its upload finishes, so the link is empty.", at: ago(13.5)),
+                PhoneEntry(i: 3, role: .tool, text: "Read share.js and ShareSheet.swift", at: ago(13)),
+                PhoneEntry(i: 4, role: .tool, text: "Reproduced it in the iPhone simulator", at: ago(11)),
+                PhoneEntry(i: 5, role: .tool, text: "Fixed it in 2 files", at: ago(9)),
+                PhoneEntry(i: 6, role: .assistant, text: "Now it waits for the upload and falls back to the photo on the phone.", at: ago(8)),
+                PhoneEntry(i: 7, role: .note, text: "Proof · Changed 2 files · tests passed (41) · risk low: small, tested change", at: ago(7.5)),
             ]
-            if v.status == .working { v.entries.append(PhoneEntry(i: 7, role: .tool, text: "Running tests · 3 of 41…")) }
+            if v.status == .working {
+                v.entries += [
+                    PhoneEntry(i: 8, role: .user, text: "Run the whole suite before you finish.", at: ago(2)),
+                    PhoneEntry(i: 9, role: .tool, text: "Running tests · 3 of 41…", at: ago(1.5)),
+                ]
+            }
         }
         v.cards = homeNow.attention.filter { $0.taskID == id }
         v.entries += lock.withLock { sent[id] ?? [] }
@@ -246,24 +269,42 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         return v
     }
 
-    /// The owner's screenshot's session, long enough to scroll.
-    static let longTranscript: [PhoneEntry] = {
-        var out = [
-            PhoneEntry(i: 1, role: .user, text: "Pick up where we left off before the restart."),
-            PhoneEntry(i: 2, role: .assistant, text: "Hi, I'm back. Reading the to-do list and the last session's notes first so I don't redo anything."),
-            PhoneEntry(i: 3, role: .tool, text: "Reading TODO.md"),
-            PhoneEntry(i: 4, role: .tool, text: "Read ROADMAP.md"),
-        ]
-        let lines = ["The installer check passed on the Windows runner.", "The phone's pairing sheet now scans the QR code.",
-                     "Two tests were flaky; I made them wait for the server instead of sleeping.", "The receipts screen loads the last five turns."]
-        for (n, line) in lines.enumerated() {
-            out.append(PhoneEntry(i: 5 + n * 2, role: .assistant, text: line))
-            out.append(PhoneEntry(i: 6 + n * 2, role: .tool, text: "Ran the tests (\(40 + n) passed)"))
+    /// "Resume after restart", as the redesign's mockups draw it (03-session-a): a turn of 12
+    /// steps (one failed and put right) with a receipt for 4 files, then a short one. Its steps
+    /// are worded as a Mac words them as they start ("Reading TODO.md", tasks.describe_tool);
+    /// the iPhone's work list says them done ("Read TODO.md").
+    static func restartTranscript(now: Date) -> [PhoneEntry] {
+        func at(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        let steps = ["Reading TODO.md", "Reading ROADMAP.md", "Running the installer check on Windows", "Editing PairingSheet.swift",
+                     "Scanning a QR code in the simulator", "Running the tests: 41 passed",
+                     "Running the tests: 2 failed (failed)\nAssertionError: the server wasn’t up yet",
+                     "Making 2 tests wait for the server", "Running the tests: 42 passed", "Editing ReceiptsView.swift",
+                     "Running the tests: 43 passed", "Ticking 4 items in TODO.md"]
+        var out = [PhoneEntry(i: 1, role: .user, text: "Pick up where we left off before the restart.", at: at(84))]
+        for (n, step) in steps.enumerated() {
+            out.append(PhoneEntry(i: 2 + n, role: .tool, text: step, at: at(83.5 - Double(n) * 0.7)))
         }
-        out.append(PhoneEntry(i: 20, role: .user, text: "And after a restart?"))
-        out.append(PhoneEntry(i: 21, role: .assistant, text: "Back after the restart: it picks up where it left off, with the same session, the same model and the queue as it was."))
+        out += [
+            PhoneEntry(i: 14, role: .assistant, text: "All four are done: the Windows installer check passes, the pairing sheet scans the QR code, two flaky tests wait for the server, and receipts load the last five turns.", at: at(74.9)),
+            PhoneEntry(i: 15, role: .note, text: "Proof · Changed 4 files · tests passed (43) · risk low: small, tested change", at: at(74.5)),
+            PhoneEntry(i: 16, role: .user, text: "And after a restart?", at: at(72.2)),
+            PhoneEntry(i: 17, role: .tool, text: "Restarting Eden Code", at: at(72)),
+            PhoneEntry(i: 18, role: .tool, text: "Reopening the session", at: at(71.6)),
+            PhoneEntry(i: 19, role: .tool, text: "Running the restart test: passed", at: at(71.3)),
+            PhoneEntry(i: 20, role: .assistant, text: "Back after the restart: it picks up where it left off, with the same session, the same model and the queue as it was.", at: at(71)),
+            PhoneEntry(i: 21, role: .note, text: "Proof · Changed 0 files · tests passed (1) · risk low: small, tested change", at: at(70.5)),
+        ]
         return out
-    }()
+    }
+
+    /// Its receipts (code_receipts), as the Mac's receipts?tail sends them.
+    static let restartReceipts = [
+        PhoneReceipt(i: 15, text: "Proof · Changed 4 files · tests passed (43)", risk: "low", why: "small, tested change", fileCount: 4,
+                     rows: [.init(mark: .good, text: "43 tests passed"), .init(mark: .good, text: "Security scan clean")],
+                     cost: 1.19, seconds: 552, added: 42, removed: 7, after: 14),
+        PhoneReceipt(i: 21, text: "Proof · Restart test passed", risk: "low", why: "small, tested change", fileCount: 0,
+                     rows: [.init(mark: .good, text: "Restart test passed")], cost: 0.13, seconds: 72, after: 20),
+    ]
 
     #if DEBUG
     /// -EDENCODEStream: when the stream began, and its words (12 a second, 600 at most).
@@ -315,7 +356,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         .init(mark: .good, text: "41 tests passed"), .init(mark: .good, text: "7 of 9 mutants caught"),
         .init(mark: .good, text: "Security scan clean"), .init(mark: .good, text: "Checked in simulator"),
         .init(mark: .warn, text: "1 assumption"), .init(mark: .good, text: "Guardrails held"),
-    ])
+    ], cost: 0.84, seconds: 372, added: 20, removed: 4, after: 6)
 
     // MARK: - CodeBackend
 
@@ -454,7 +495,9 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         return result
     }
     func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK { PhoneOK(ok: true) }
-    func receipts(id: Int) async throws -> PhoneReceipts { PhoneReceipts(receipts: id == 5 ? [Self.receipt] : []) }
+    func receipts(id: Int) async throws -> PhoneReceipts {
+        PhoneReceipts(receipts: id == 5 ? [Self.receipt] : id == 11 ? Self.restartReceipts : [])
+    }
     func todos() async throws -> PhoneTodos { todosNow }
     func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true, id: 5) }
     func usage() async throws -> PhoneUsage { usageNow }

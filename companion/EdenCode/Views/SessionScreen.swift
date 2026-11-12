@@ -40,6 +40,12 @@ struct SessionScreen: View {
     @State private var heldPage: PhoneView?
     /// This screen started the model's long poll (and stops it once, as it goes).
     @State private var watching = false
+    /// The iPhone's turns whose work lines are open (the chat: ChatRows).
+    @State private var folds = TurnFolds()
+    /// A compact width (the iPhone) reads the session as a chat, each turn's work folded into
+    /// one line (redesign item 3 A); the iPad's regular width keeps its rows as they are.
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var chat: Bool { sizeClass != .regular }
     private let speaker = Speaker.shared
 
     var body: some View {
@@ -194,19 +200,29 @@ struct SessionScreen: View {
     /// status line, the bottom mark) is always made, so "to the bottom" lands exactly.
     private func transcript(_ model: SessionModel, width: CGFloat) -> some View {
         let inner = width - 40
-        let spacing: CGFloat = pendingCard == nil ? 18 : 16
+        let chat = self.chat
+        // (The chat spaces its rows itself, by the turn: ChatRow.top.)
+        let spacing: CGFloat = chat ? 0 : pendingCard == nil ? 18 : 16
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: spacing) {
-                    if store.issue == nil, let problem = model.problem { ProblemBanner(text: problem) } else { StoreProblemBanner() }
+                    if store.issue == nil, let problem = model.problem {
+                        ProblemBanner(text: problem).padding(.bottom, chat ? 18 : 0)
+                    } else if chat {
+                        // (The chat spaces its rows itself: the banner keeps its own space.)
+                        if store.issue != nil || store.problem != nil { StoreProblemBanner().padding(.bottom, 18) }
+                    } else {
+                        StoreProblemBanner()
+                    }
                     if model.olderBefore > 0 {
                         // More above, on the Mac: they come as the owner reads back to the top
                         // (readBack; the session opened on its newest entries).
                         Spinner(size: 14)
                             .frame(maxWidth: .infinity)
+                            .padding(.bottom, chat ? 18 : 0)
                             .accessibilityLabel("Earlier messages load as you scroll up")
                     }
-                    if !model.loaded && model.shownRows.isEmpty && model.live.isEmpty && model.problem == nil {
+                    if !model.loaded && (chat ? model.chatRows.isEmpty : model.shownRows.isEmpty) && model.live.isEmpty && model.problem == nil {
                         // Its first answer is on the way (over the relay, a second or two): say
                         // so, rather than an empty screen.
                         HStack(spacing: 10) {
@@ -218,43 +234,10 @@ struct SessionScreen: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel("Opening the session")
                     }
-                    if !model.shownRows.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: spacing) {
-                            // (Not .equatable(): that wraps the rows into one view, which the
-                            // stack would then make whole. SwiftUI compares the rows itself.)
-                            TranscriptRows(rows: model.shownRows, inner: inner, filesChanged: filesChanged, session: id)
-                        }
-                    }
-                    LiveReply(model: model, inner: inner)
-                    if filesChanged > 0 {
-                        Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
-                            HStack(spacing: 8) {
-                                DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
-                                Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
-                                Text("›").font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 44)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(PressScale(scale: 0.97))
-                        .gGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
-                        .accessibilityLabel("\(filesChanged) files changed. See the changes")
-                    }
-                    if let copy = model.view.copy { copyBar(copy) }
-                    if !model.view.todos.isEmpty { todoList(model.view.todos) }
-                    if model.working {
-                        HStack(spacing: 10) {
-                            Spinner(size: 14)
-                            Text(model.view.doing.isEmpty ? "Working" : model.view.doing.replacingOccurrences(of: "…", with: ""))
-                                .font(.eden(size: 14))
-                                .foregroundStyle(EdenTheme.muted)
-                                .lineLimit(1)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(model.statusLine)
-                        .accessibilityAddTraits(.updatesFrequently)
+                    if chat {
+                        chatTail(model, inner: inner)
+                    } else {
+                        rowsTail(model, inner: inner, spacing: spacing)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -270,9 +253,14 @@ struct SessionScreen: View {
             // (A short one still starts at the top, under the header.)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // (Scrolled up to read, or with a finger on it, a reply growing below moves nothing on
-            // screen: anchored at the end, every streamed word pulled the list back under the finger.)
-            .defaultScrollAnchor(following && !touching ? .bottom : .top, for: .sizeChanges)
+            // screen: anchored at the end, every streamed word pulled the list back under the finger.
+            // A turn's steps opening grow below their line, which stays put: folds.holding.)
+            .defaultScrollAnchor(following && !touching && !folds.holding ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(.top, for: .alignment)
+            .onChange(of: folds.holding) { _, holding in
+                // (The steps open: the newest may be out of sight now, or still in it.)
+                if !holding { following = atEnd }
+            }
             // A new entry at the end: there, smoothly once the session has loaded (its first
             // answer just lands at the bottom; an older page coming in above moves nothing),
             // while the reader is at the newest or it's their own message.
@@ -342,6 +330,68 @@ struct SessionScreen: View {
                 withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onAppear { proxy.scrollTo("bottom", anchor: .bottom) }
+        }
+    }
+
+    /// The iPhone's chat (redesign item 3 A): the turns, each one's work folded into its line
+    /// (which is live while it runs, so there's no status line under them), its files chip and
+    /// receipt under its reply; then the reply streaming in, the isolated copy and the plan.
+    @ViewBuilder
+    private func chatTail(_ model: SessionModel, inner: CGFloat) -> some View {
+        let rows = model.chatRows
+        if !rows.isEmpty {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ChatRows(rows: rows, inner: inner, session: id, folds: folds, model: model)
+            }
+        }
+        // (Spaced as a reply in the chat: none under a work line, which keeps its own. Its glass's
+        // rims grow for nothing: GlassRims.)
+        LiveReply(model: model, inner: inner, top: SessionModel.spaceBeforeLiveReply(after: rows.last?.kind), layerRims: true)
+        if let copy = model.view.copy { copyBar(copy).padding(.top, 18) }
+        if !model.view.todos.isEmpty { todoList(model.view.todos).padding(.top, 18) }
+    }
+
+    /// The iPad's rows (and every width's before the chat): steps in their panel, "N files
+    /// changed ›", the one live status line.
+    @ViewBuilder
+    private func rowsTail(_ model: SessionModel, inner: CGFloat, spacing: CGFloat) -> some View {
+        if !model.shownRows.isEmpty {
+            LazyVStack(alignment: .leading, spacing: spacing) {
+                // (Not .equatable(): that wraps the rows into one view, which the
+                // stack would then make whole. SwiftUI compares the rows itself.)
+                TranscriptRows(rows: model.shownRows, inner: inner, filesChanged: filesChanged, session: id)
+            }
+        }
+        LiveReply(model: model, inner: inner)
+        if filesChanged > 0 {
+            Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
+                HStack(spacing: 8) {
+                    DiffGlyph().stroke(EdenTheme.ink, lineWidth: 1.6).frame(width: 16, height: 16)
+                    Text("\(filesChanged) file\(filesChanged == 1 ? "" : "s") changed").font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
+                    Text("›").font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressScale(scale: 0.97))
+            .gGlass(RoundedRectangle(cornerRadius: 14, style: .continuous), interactive: true)
+            .accessibilityLabel("\(filesChanged) files changed. See the changes")
+        }
+        if let copy = model.view.copy { copyBar(copy) }
+        if !model.view.todos.isEmpty { todoList(model.view.todos) }
+        if model.working {
+            HStack(spacing: 10) {
+                Spinner(size: 14)
+                Text(model.view.doing.isEmpty ? "Working" : model.view.doing.replacingOccurrences(of: "…", with: ""))
+                    .font(.eden(size: 14))
+                    .foregroundStyle(EdenTheme.muted)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(model.statusLine)
+            .accessibilityAddTraits(.updatesFrequently)
         }
     }
 
@@ -630,18 +680,155 @@ struct TranscriptRow: View {
 }
 
 /// The reply streaming in now. It reads the streamed words itself, so each new word draws
-/// only this bubble again, not the screen.
+/// only this bubble again, not the screen; and it reads their Markdown a paragraph at a time
+/// (LiveMarkdown), so only the paragraph being written is read and laid out again.
 struct LiveReply: View {
     let model: SessionModel
     let inner: CGFloat
+    /// The space above it (the iPhone's chat: none under a work line, which keeps its own).
+    var top: CGFloat = 0
+    /// Its glass's rims drawn by Core Animation (the iPhone's chat: GlassRims), so a bubble that
+    /// grows with every drawing doesn't draw them again each time. The iPad's, as it was.
+    var layerRims = false
+    @State private var markdown = LiveMarkdown()
 
     var body: some View {
         let _ = BodyCount.tick("LiveReply")
         if !model.live.isEmpty {
-            ReplyBubble(text: model.live, typing: true)
+            LiveBubble(blocks: markdown.blocks(for: model.live), layerRims: layerRims)
                 .frame(maxWidth: inner * 0.88 + 28, alignment: .leading)
+                .padding(.top, top)
                 .id("live")
         }
+    }
+}
+
+/// The streaming reply's bubble: ReplyBubble's look, its paragraphs each a Text of their own
+/// (those done are compared and left alone), the gap between them exactly the blank line a
+/// single Text puts there, so the reply doesn't move when its finished entry takes its place.
+struct LiveBubble: View {
+    let blocks: [LiveMarkdown.Block]
+    /// GGlass's rims drawn by Core Animation (GlassRims): they cost nothing to grow.
+    var layerRims = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: LiveMarkdown.paragraphGap(fontSize: UIFontMetrics.default.scaledValue(for: 16))) {
+                ForEach(blocks) { block in
+                    LiveParagraph(block: block).equatable()
+                }
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<3) { _ in Circle().fill(EdenTheme.muted).frame(width: 5, height: 5) }
+            }
+            .accessibilityLabel("Writing")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), pathShadow: true, layerRims: layerRims)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One paragraph of the streaming reply. Equatable on its words: a paragraph that's done is
+/// the same from one update to the next, and isn't drawn or laid out again.
+struct LiveParagraph: View, Equatable {
+    let block: LiveMarkdown.Block
+
+    static func == (a: Self, b: Self) -> Bool { a.block.id == b.block.id && a.block.source == b.block.source }
+
+    var body: some View {
+        Text(block.text)
+            .font(.eden(size: 16))
+            .lineSpacing(5)
+            .foregroundStyle(EdenTheme.ink)
+    }
+}
+
+/// The streaming reply's Markdown, a paragraph at a time. A Mac sends the whole reply so far
+/// with every answer: build 11 read all of it again each time, and laid out one Text of all
+/// of it (9–11 ms an answer on a long reply). Here the paragraphs that are done (a blank line
+/// after them, outside a ``` block) are read once and kept, and only the last one, still being
+/// written, is read again.
+@MainActor
+final class LiveMarkdown {
+    struct Block: Identifiable, Equatable {
+        /// Its place in the reply (the paragraphs before it don't change while it streams).
+        var id: Int
+        var source: Substring
+        var text: AttributedString
+        static func == (a: Block, b: Block) -> Bool { a.id == b.id && a.source == b.source }
+    }
+
+    /// Paragraphs read, by their words (let go once there are many).
+    private var read: [String: AttributedString] = [:]
+    /// Paragraphs read so far (the tests count them).
+    private(set) var reads = 0
+
+    func blocks(for text: String) -> [Block] {
+        let parts = Self.paragraphs(text)
+        var out: [Block] = []
+        out.reserveCapacity(parts.count)
+        for (index, part) in parts.enumerated() {
+            let last = index == parts.count - 1
+            if !last, let known = read[String(part)] {
+                out.append(Block(id: index, source: part, text: known))
+                continue
+            }
+            let made = Self.markdown(part)
+            reads += 1
+            if !last {
+                if read.count > 400 { read.removeAll(keepingCapacity: true) }
+                read[String(part)] = made
+            }
+            out.append(Block(id: index, source: part, text: made))
+        }
+        return out
+    }
+
+    /// The text cut at each blank line ("\n\n") that isn't inside a ``` block: the paragraphs,
+    /// in order, without the "\n\n" between them (a third newline stays with the next one, as
+    /// the blank lines a single Text would draw).
+    nonisolated static func paragraphs(_ text: String) -> [Substring] {
+        var out: [Substring] = []
+        var start = text.startIndex
+        var fenced = false
+        var i = text.startIndex
+        let utf8 = text.utf8
+        var previous: UInt8 = 0
+        var ticks = 0
+        while i < text.endIndex {
+            let byte = utf8[i]
+            if byte == UInt8(ascii: "`") {
+                ticks += 1
+                if ticks == 3 { fenced.toggle(); ticks = 0 }
+            } else {
+                ticks = 0
+            }
+            if byte == UInt8(ascii: "\n"), previous == UInt8(ascii: "\n"), !fenced {
+                let cut = utf8.index(before: i)  // the first of the two newlines
+                out.append(text[start..<cut])
+                start = utf8.index(after: i)
+                previous = 0
+                i = start
+                continue
+            }
+            previous = byte
+            i = utf8.index(after: i)
+        }
+        out.append(text[start..<text.endIndex])
+        return out
+    }
+
+    /// The gap between two paragraphs that a single Text draws for the blank line between
+    /// them, at this size: the blank line's height and the line spacing on both its sides.
+    static func paragraphGap(fontSize: CGFloat) -> CGFloat {
+        UIFont.systemFont(ofSize: fontSize).lineHeight + 2 * 5
+    }
+
+    nonisolated static func markdown(_ source: Substring) -> AttributedString {
+        (try? AttributedString(markdown: String(source), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(String(source))
     }
 }
 

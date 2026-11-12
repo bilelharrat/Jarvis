@@ -180,7 +180,9 @@ struct LiveBackend: CodeBackend {
         try await post("comments", ["id": .int(id), "comments": .array(comments.map(\.json))])
     }
 
-    func receipts(id: Int) async throws -> PhoneReceipts { try await get("receipts", ["id": String(id), "tail": "5"]) }
+    /// The newest turns' receipts: the iPhone's chat puts each under its turn (a session opens
+    /// on its newest 100 entries, about as many turns as these).
+    func receipts(id: Int) async throws -> PhoneReceipts { try await get("receipts", ["id": String(id), "tail": "12"]) }
     func todos() async throws -> PhoneTodos { try await get("todos") }
     func startTodo(card: String) async throws -> PhoneOK { try await post("todo_start", ["card": .string(card)], timeout: 60) }
     func usage() async throws -> PhoneUsage { try await get("usage") }

@@ -19,8 +19,16 @@ final class SessionModel {
         var v = ""
     }
     @ObservationIgnored private(set) var cursor = Cursor()
-    /// The words of the reply streaming in now (the live bubble).
+    /// The words of the reply streaming in now (the live bubble), as it's drawn: at most once
+    /// every liveEvery, however fast the Mac's answers come (a Mac on the same Wi-Fi answers
+    /// for every few words; each answer redrew the bubble, 2026-11-11).
     private(set) var live = ""
+    /// The newest streamed words, not drawn yet (live has them once liveEvery is up).
+    @ObservationIgnored private var liveComing = ""
+    @ObservationIgnored private var liveDrawn: ContinuousClock.Instant?
+    @ObservationIgnored private var liveDue: Task<Void, Never>?
+    /// The streamed words are drawn at most this often (about 20 times a second).
+    static var liveEvery: Duration = .milliseconds(50)
     /// Every entry so far, in order (new ones appended, changed ones replaced).
     private(set) var entries: [PhoneEntry] = []
     /// The entries as rows (Row), worked out once when the entries change, not on every
@@ -28,7 +36,12 @@ final class SessionModel {
     private(set) var rows: [Row] = []
     /// What the transcript draws: the rows less the step running now (visibleRows).
     private(set) var shownRows: [Row] = []
-    private(set) var receipts: [PhoneReceipt] = []
+    /// The iPhone's chat (ChatRow: each turn's work folded into one line), worked out with
+    /// the rows, and again when the receipts come or the session starts or stops working.
+    private(set) var chatRows: [ChatRow] = []
+    private(set) var receipts: [PhoneReceipt] = [] {
+        didSet { if receipts != oldValue { showChat() } }
+    }
     /// The first entry this phone holds while older ones are still on the Mac (the session
     /// opened on its newest: code_phone.view's tail); 0 when it has them all, or the Mac sent
     /// them all from the first (an older Mac).
@@ -80,7 +93,7 @@ final class SessionModel {
         }
         let wasWorking = working
         cursor = Cursor(next: next.next, seen: next.seen, v: next.v)
-        if next.live != live { live = next.live }
+        takeLive(next.live)
         var kept = next
         kept.entries = []
         kept.changed = []
@@ -118,11 +131,71 @@ final class SessionModel {
         }
         rows = Self.rows(list)
         showRows()
+        askForNewReceipts()
     }
 
     private func showRows() {
         let shown = Self.visibleRows(rows, working: working)
         if shown != shownRows { shownRows = shown }
+        showChat()
+    }
+
+    private func showChat() {
+        let chat = Self.chat(entries, receipts: receipts, working: working)
+        if chat != chatRows { chatRows = chat }
+    }
+
+    /// A receipt's entry newer than the receipts fetched (it's written once the turn's checks
+    /// are in, up to minutes after the turn): they're fetched again, once for it, so its line
+    /// has its cost and its chip its counts. (One older than those fetched is past the Mac's
+    /// tail: read from its words, never fetched for.)
+    @ObservationIgnored private var receiptsAskedFor: Set<Int> = []
+    @ObservationIgnored private(set) var receiptsFetched = false
+    private func askForNewReceipts() {
+        guard receiptsFetched else { return }  // (the first fetch is on its way: start())
+        let newest = receipts.map(\.i).max() ?? 0
+        let new = entries.suffix(40).filter {
+            $0.i > newest && $0.role == .note && $0.text.hasPrefix("Proof · ") && !receiptsAskedFor.contains($0.i)
+        }
+        guard !new.isEmpty else { return }
+        receiptsAskedFor.formUnion(new.map(\.i))
+        Task { await loadReceipts() }
+    }
+
+    // MARK: - The streamed words, drawn at most every liveEvery
+
+    /// The newest streamed words: drawn now if they haven't been for liveEvery, else once it's
+    /// up (the newest then). Words gone (the reply's entry came) go at once, so the reply is
+    /// never on screen twice.
+    private func takeLive(_ words: String) {
+        guard words != liveComing || words != live else { return }
+        liveComing = words
+        if words.isEmpty {
+            showLive()
+            return
+        }
+        if let drawn = liveDrawn {
+            let since = ContinuousClock.now - drawn
+            if since < Self.liveEvery {
+                guard liveDue == nil else { return }  // (the one waiting draws the newest)
+                let wait = Self.liveEvery - since
+                liveDue = Task { [weak self] in
+                    try? await Task.sleep(for: wait)
+                    guard !Task.isCancelled else { return }
+                    self?.showLive()
+                }
+                return
+            }
+        }
+        showLive()
+    }
+
+    /// Draws the newest streamed words now.
+    func showLive() {
+        liveDue?.cancel()
+        liveDue = nil
+        liveDrawn = .now
+        if live != liveComing { live = liveComing }
     }
 
     /// The screens watching it now. The store keeps the model, so two screens can share it for
@@ -213,7 +286,10 @@ final class SessionModel {
     }
 
     func loadReceipts() async {
-        if let found = try? await backend.receipts(id: id) { receipts = found.receipts }
+        guard let found = try? await backend.receipts(id: id) else { return }
+        receipts = found.receipts
+        receiptsFetched = true
+        askForNewReceipts()  // (one that came while these were on their way)
     }
 
     /// The newest receipt (the Changes screen's card).

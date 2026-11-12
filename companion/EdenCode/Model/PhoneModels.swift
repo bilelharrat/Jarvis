@@ -1020,18 +1020,35 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
     var why: String
     var fileCount: Int
     var rows: [Row]
+    /// What the turn cost in dollars and how long it took in seconds (code_receipts' cost and
+    /// elapsed); nil when the receipt doesn't say (0 is "not known" there too).
+    var cost: Double?
+    var seconds: Int?
+    /// The lines its files gained and lost in the turn (a Mac from 2026-11-11 on), for the
+    /// turn's files chip ("4 files +42 −7").
+    var added: Int?
+    var removed: Int?
+    /// The entry that ended its turn: the turn it belongs to, even when the owner's next
+    /// message came in while it was being written.
+    var after: Int?
     var id: Int { i }
 
-    init(i: Int, text: String = "", risk: String, why: String, fileCount: Int, rows: [Row]) {
+    init(i: Int, text: String = "", risk: String, why: String, fileCount: Int, rows: [Row],
+         cost: Double? = nil, seconds: Int? = nil, added: Int? = nil, removed: Int? = nil, after: Int? = nil) {
         self.i = i
         self.text = text
         self.risk = risk
         self.why = why
         self.fileCount = fileCount
         self.rows = rows
+        self.cost = cost
+        self.seconds = seconds
+        self.added = added
+        self.removed = removed
+        self.after = after
     }
 
-    private enum Key: String, CodingKey { case i, text, receipt }
+    private enum Key: String, CodingKey { case i, text, receipt, after }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -1042,6 +1059,11 @@ struct PhoneReceipt: Identifiable, Equatable, Sendable, Decodable {
         why = r["why"]?.stringValue ?? ""
         fileCount = r["file_count"]?.intValue ?? (r["files"]?.arrayValue?.count ?? 0)
         rows = Self.rows(r)
+        cost = r["cost"]?.doubleValue.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+        seconds = r["elapsed"]?.intValue.flatMap { $0 > 0 ? $0 : nil }
+        added = r["added"]?.intValue.flatMap { $0 >= 0 ? $0 : nil }
+        removed = r["removed"]?.intValue.flatMap { $0 >= 0 ? $0 : nil }
+        after = c.integer(.after)
     }
 
     /// The grid: tests, test integrity, the check, its own check, security, guardrails,
