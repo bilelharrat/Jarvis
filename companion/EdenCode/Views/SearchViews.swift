@@ -7,18 +7,23 @@ struct DrawerSearchField: View {
     let search: SessionSearch
     /// The field has the keyboard (the drawer gives the results its room only then).
     var focus: FocusState<Bool>.Binding
+    /// The iPhone's full-screen search: the field grows with the text, and at the largest
+    /// sizes its prompt is just "Search" (the long one was cut short there).
+    var grows = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = BodyCount.tick("DrawerSearchField")
         @Bindable var search = search
         let dark = scheme == .dark
+        let prompt = grows && typeSize.isAccessibilitySize ? "Search" : "Search sessions, chats and code"
         HStack(spacing: 8) {
             SearchGlyph()
                 .stroke(EdenTheme.chevron, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
-            TextField("", text: $search.text, prompt: Text("Search sessions, chats and code").foregroundStyle(EdenTheme.muted))
+            TextField("", text: $search.text, prompt: Text(prompt).foregroundStyle(EdenTheme.muted))
                 .font(.eden(size: 16))
                 .foregroundStyle(EdenTheme.ink)
                 .submitLabel(.search)
@@ -28,20 +33,24 @@ struct DrawerSearchField: View {
                 .onSubmit { search.submit() }
                 .accessibilityLabel("Search sessions, chats and code")
             if !search.text.isEmpty {
+                // (On the iPhone's screen a 44 pt target over the same 28 by 40 of the field.)
+                let target: CGFloat = grows ? 44 : 0
                 Button { search.text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.eden(size: 15))
                         .foregroundStyle(EdenTheme.chevron)
-                        .frame(width: 28, height: 40)
+                        .frame(width: max(28, target), height: max(40, target))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .padding(.horizontal, grows ? -8 : 0)
+                .padding(.vertical, grows ? -2 : 0)
                 .accessibilityLabel("Clear the search")
             }
         }
         .padding(.leading, 12)
         .padding(.trailing, search.text.isEmpty ? 12 : 4)
-        .frame(height: 40)
+        .frame(minHeight: 40, maxHeight: grows ? nil : 40)
         .background(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.5), in: .rect(cornerRadius: 12, style: .continuous))
         .overlay(alignment: .top) {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -66,11 +75,14 @@ struct SearchProjectChip: View {
             }
             .foregroundStyle(EdenTheme.ink2)
             .padding(.horizontal, 12)
-            .frame(height: 30)
+            .frame(minHeight: 30)
             .background(EdenTheme.fill.opacity(0.8), in: .capsule)
-            .contentShape(.capsule)
+            // (A 44 pt target around the 30 pt chip.)
+            .padding(.vertical, 7)
+            .contentShape(.rect)
         }
         .buttonStyle(PressScale(scale: 0.96))
+        .padding(.vertical, -7)
         .accessibilityLabel("Only \(project)")
         .accessibilityHint("Searches every project again")
     }
@@ -124,8 +136,8 @@ struct SearchResultsView: View {
     }
 
     private func emptyLine(_ search: SessionSearch) -> String {
-        if search.query.isEmpty, let project = search.project { return "No sessions in \(project) on this iPhone." }
-        return search.project.map { "Nothing in \($0) matches “\(search.query)”." } ?? "Nothing matches “\(search.query)”."
+        if search.words.isEmpty, let project = search.project { return "No sessions in \(project) on this iPhone." }
+        return search.project.map { "Nothing in \($0) matches “\(search.words)”." } ?? "Nothing matches “\(search.words)”."
     }
 }
 

@@ -45,19 +45,34 @@ struct PhoneSearch: Equatable, Sendable, Decodable {
         var title: String
         var snippet: String
         var at: Date?
+        /// Who wrote it, as the Mac's chat search says: "user", "assistant", "draft" or
+        /// "goal" ("" from a Mac before 2026-11-11, which didn't say).
+        var role: String
         /// Its place in the answer (a session can have several).
         var n = 0
         var id: String { "\(session)-\(n)" }
 
-        init(session: Int, title: String, snippet: String, at: Date? = nil, n: Int = 0) {
+        init(session: Int, title: String, snippet: String, at: Date? = nil, role: String = "", n: Int = 0) {
             self.session = session
             self.title = title
             self.snippet = snippet
             self.at = at
+            self.role = role
             self.n = n
         }
 
-        private enum Key: String, CodingKey { case id, title, snippet, at }
+        /// ⌘K's prefix for it (the Mac's app.js): "You:", "Eden Code:", "Draft:"; none for a
+        /// goal, or from a Mac that doesn't say who wrote it.
+        var who: String {
+            switch role {
+            case "user": "You:"
+            case "assistant": "Eden Code:"
+            case "draft": "Draft:"
+            default: ""
+            }
+        }
+
+        private enum Key: String, CodingKey { case id, title, snippet, at, role }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
@@ -68,6 +83,7 @@ struct PhoneSearch: Equatable, Sendable, Decodable {
             title = c.text(.title).flatMap { $0.trimmed.isEmpty ? nil : $0 } ?? "Session \(id)"
             snippet = c.text(.snippet) ?? ""
             at = c.date(.at)
+            role = c.text(.role) ?? ""
         }
     }
 
@@ -169,9 +185,12 @@ struct PhoneSearch: Equatable, Sendable, Decodable {
     var code: [Code] = []
     var symbols: [Symbol] = []
     var complete = true
+    /// The parts the Mac stopped at its time limit ("chats", "files", "code", "symbols"; a Mac
+    /// before 2026-11-11 says only that the answer isn't complete).
+    var cut: [String] = []
 
     init(q: String = "", sessions: [Session] = [], chats: [Chat] = [], files: [File] = [], code: [Code] = [],
-         symbols: [Symbol] = [], complete: Bool = true) {
+         symbols: [Symbol] = [], complete: Bool = true, cut: [String] = []) {
         self.q = q
         self.sessions = sessions
         self.chats = chats
@@ -179,10 +198,11 @@ struct PhoneSearch: Equatable, Sendable, Decodable {
         self.code = code
         self.symbols = symbols
         self.complete = complete
+        self.cut = cut
         number()
     }
 
-    private enum Key: String, CodingKey { case q, sessions, chats, files, code, symbols, complete }
+    private enum Key: String, CodingKey { case q, sessions, chats, files, code, symbols, complete, cut }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -193,6 +213,7 @@ struct PhoneSearch: Equatable, Sendable, Decodable {
         code = c.list(Code.self, .code)
         symbols = c.list(Symbol.self, .symbols)
         complete = c.flag(.complete) ?? true
+        cut = c.list(String.self, .cut)
         number()
     }
 
@@ -212,13 +233,16 @@ protocol CodeSearching: Sendable {
     func search(q: String, project: String?, limit: Int) async throws -> PhoneSearch
 }
 
-/// The drawer's search (2026-11-11, the owner: "the search is garbage, it should be the same
-/// backend as Eden Code desktop"): the Mac's ⌘K search, asked once the typing pauses (250 ms),
-/// each new ask stopping the one before (its request is cancelled). One letter, or a Mac that
-/// can't be reached or can't search, matches the session titles on this iPhone instead.
+/// The search (2026-11-11, the owner: "the search is garbage, it should be the same backend as
+/// Eden Code desktop"): the Mac's ⌘K search, asked once the typing pauses (250 ms), each new
+/// ask stopping the one before (its request is cancelled). One letter, or a Mac that can't be
+/// reached or can't search, matches the session titles on this iPhone instead.
 ///
-/// What's typed (`text`) is read by the field alone; the drawer reads `active`, which changes
-/// when the first letter comes and the last one goes, and the results read the rest.
+/// What's typed (`text`) is read by the field alone. The results read `words`, which follow
+/// what's typed once the typing pauses (the first letter, the last one going and the Search
+/// key at once), and the Mac's answer: a key draws the field, never the list under it (the
+/// iPhone's full-screen search, 2 A). The screen reads `active`, which changes when the first
+/// letter comes and the last one goes.
 @MainActor
 @Observable
 final class SessionSearch {
@@ -230,13 +254,15 @@ final class SessionSearch {
         case olderMac
     }
 
-    /// What's typed in the drawer's search field.
+    /// What's typed in the search field.
     var text = "" {
         didSet { if text != oldValue { typed() } }
     }
-    /// The words searched for: `text` trimmed.
+    /// What's typed, trimmed.
     private(set) var query = ""
-    /// Something is typed, or a project chosen: the drawer shows results, not its list.
+    /// The words the results are for: `query` once the typing pauses.
+    private(set) var words = ""
+    /// Something is typed, or a project chosen: results show, not the list (or recent sessions).
     private(set) var active = false
     /// Only this project's (a file, a line of code or a symbol tapped; ✕ lets it go).
     private(set) var project: String?
@@ -253,7 +279,8 @@ final class SessionSearch {
     @ObservationIgnored private var paired = false
     /// The iPhone's network is up (the store's NetworkWatch; the tests set their own).
     @ObservationIgnored var online: () -> Bool = { NetworkWatch.shared.online }
-    @ObservationIgnored private let pause: Duration
+    /// The typing pause (the speed tests lengthen it: on a loaded Mac a key can take longer).
+    @ObservationIgnored var pause: Duration
     @ObservationIgnored private let again: Duration
     @ObservationIgnored private var pending: Task<Void, Never>?
 
@@ -282,11 +309,15 @@ final class SessionSearch {
         // A project is the last Mac's. The words stay and are asked of this one (2026-11-11:
         // the search stopped at a Mac switch, showing the new Mac's titles as if they were it).
         if project != nil { project = nil }
-        refresh()
+        refresh(now: true)
     }
 
     /// Search: on the Mac when there's enough to look for, now (the keyboard's Search key).
+    /// The same words already answered in full, or on their way: nothing new to ask.
     func submit() {
+        if words == query, searching || answer.map({ $0.complete && $0.q.trimmed.lowercased() == query.lowercased() }) == true {
+            return
+        }
         schedule(now: true)
     }
 
@@ -295,112 +326,165 @@ final class SessionSearch {
     func choose(project: String?) {
         guard project != self.project || !text.isEmpty else { return }
         self.project = project
-        answer = nil
+        if answer != nil { answer = nil }
         text = ""
         // Always: when only spaces were typed, the words searched for didn't change, so `text`
         // going said nothing, and the drawer stayed on results with no project (2026-11-11).
-        refresh()
+        refresh(now: true)
     }
 
-    /// Back to the drawer's list: nothing typed, no project.
+    /// Back to the list: nothing typed, no project.
     func reset() {
-        project = nil
-        answer = nil
+        if project != nil { project = nil }
+        if answer != nil { answer = nil }
         text = ""
-        refresh()
+        refresh(now: true)
     }
 
     private func clear() {
         pending?.cancel()
         pending = nil
-        answer = nil
-        fallback = nil
+        if answer != nil { answer = nil }
+        if fallback != nil { fallback = nil }
         if searching { searching = false }
     }
 
     private func typed() {
-        let words = text.trimmed
-        guard words != query else { return }  // (a space after a word searches nothing new)
-        query = words
-        refresh()
+        let typed = text.trimmed
+        guard typed != query else { return }  // (a space after a word searches nothing new)
+        query = typed
+        refresh(now: false)
     }
 
-    private func refresh() {
+    private func refresh(now: Bool) {
         let isActive = !query.isEmpty || project != nil
         if isActive != active { active = isActive }
-        schedule(now: false)
+        schedule(now: now)
     }
 
+    /// The results' words become what's typed, and the Mac is asked for them: at once for the
+    /// first letter, the last one going and the Search key, else once the typing pauses.
+    /// (Every property is only set when it changes: a set alone redraws what reads it.)
     private func schedule(now: Bool) {
         pending?.cancel()
         pending = nil
-        guard query.count >= Self.fromLetters else {
-            // Nothing typed, or one letter: the drawer's list, or the titles here.
-            answer = nil
-            fallback = nil
-            if searching { searching = false }
-            return
-        }
-        guard paired else {
-            if searching { searching = false }
-            return
-        }
-        guard let mac else {
-            fallback = .olderMac
-            if searching { searching = false }
-            return
-        }
-        guard online() else {
-            fallback = .offline
-            if searching { searching = false }
-            return
-        }
-        if !searching { searching = true }
-        let words = query, project = project, pause = now ? .zero : pause, again = again
-        pending = Task { [weak self] in
-            if pause > .zero {
-                try? await Task.sleep(for: pause)
-                guard !Task.isCancelled else { return }
+        let typed = query
+        if now || typed.isEmpty || words.isEmpty {
+            if let mac = settle(typed) {
+                pending = Task { [weak self] in await self?.ask(mac, typed) }
             }
-            var asked = 0
-            while true {
-                do {
-                    let found = try await mac.search(q: words, project: project, limit: Self.limit)
-                    guard !Task.isCancelled, let self else { return }
-                    self.answer = found
-                    self.fallback = nil
-                    // Cut short (its slow part stopped at its time limit): once more, as the
-                    // Mac's files are warm now; then what came is what shows.
-                    if !found.complete && asked == 0 {
-                        asked += 1
-                        try await Task.sleep(for: again)
-                        continue
-                    }
-                    self.searching = false
-                    return
-                } catch {
-                    guard !Task.isCancelled, !(error is CancellationError), let self else { return }
-                    self.fallback = (error as? JarvisError) == .unsupported ? .olderMac : .offline
-                    self.searching = false
-                    return
+            return
+        }
+        // "Searching…" from the second letter on, as before; the results stay as they are.
+        if typed.count >= Self.fromLetters, paired, mac != nil, online(), !searching { searching = true }
+        let pause = pause
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled, let self, let mac = self.settle(typed) else { return }
+            await self.ask(mac, typed)
+        }
+    }
+
+    /// The results are for these words from now on. The Mac to ask for them, or nil: one
+    /// letter (the titles here), no Mac, a Mac that can't search, no network (and why).
+    private func settle(_ typed: String) -> (any CodeSearching)? {
+        if words != typed { words = typed }
+        guard typed.count >= Self.fromLetters else {
+            if answer != nil { answer = nil }
+            return quiet(nil)
+        }
+        guard paired else { return quiet(nil) }
+        guard let mac else { return quiet(.olderMac) }
+        guard online() else { return quiet(.offline) }
+        if !searching { searching = true }
+        return mac
+    }
+
+    private func quiet(_ why: Fallback?) -> (any CodeSearching)? {
+        if fallback != why { fallback = why }
+        if searching { searching = false }
+        return nil
+    }
+
+    /// Asks the Mac; an answer cut short at its time limit is asked for once more (its files
+    /// are warm then), and what came meanwhile shows.
+    private func ask(_ mac: any CodeSearching, _ typed: String) async {
+        let project = project, again = again
+        var asked = 0
+        while !Task.isCancelled {
+            do {
+                let found = try await mac.search(q: typed, project: project, limit: Self.limit)
+                guard !Task.isCancelled else { return }
+                answer = found
+                if fallback != nil { fallback = nil }
+                if !found.complete && asked == 0 {
+                    asked += 1
+                    try await Task.sleep(for: again)
+                    continue
                 }
+                if searching { searching = false }
+                return
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                let why: Fallback = (error as? JarvisError) == .unsupported ? .olderMac : .offline
+                if fallback != why { fallback = why }
+                if searching { searching = false }
+                return
             }
         }
     }
 
-    /// The Mac's answer to show for what's typed now: the one for these words, or the one for
-    /// the words they grew from (or were cut back to) while the new one comes; never another
+    /// The Mac's answer to show for the words: the one for these words, or the one for the
+    /// words they grew from (or were cut back to) while the new one comes; never another
     /// search's.
     var shownAnswer: PhoneSearch? {
-        guard fallback == nil, query.count >= Self.fromLetters, let answer else { return nil }
-        let asked = answer.q.lowercased(), now = query.lowercased()
+        guard fallback == nil, words.count >= Self.fromLetters, let answer else { return nil }
+        let asked = answer.q.trimmed.lowercased(), now = words.lowercased()
         return now.hasPrefix(asked) || asked.hasPrefix(now) ? answer : nil
     }
 }
 
-/// What the drawer shows for a search: the Mac's answer grouped as ⌘K groups it, or (one
-/// letter, no answer yet, the Mac not answering) the sessions on this iPhone whose title or
-/// project matches.
+/// The Mac's ⌘K groups, in its order.
+enum SearchGroup: String, CaseIterable, Hashable, Sendable {
+    case sessions, chats, files, code, symbols
+
+    var title: String {
+        switch self {
+        case .sessions: "Sessions"
+        case .chats: "Chats"
+        case .files: "Files"
+        case .code: "Code"
+        case .symbols: "Symbols"
+        }
+    }
+
+    /// Its rows, counted ("Show all 6 lines of code").
+    var noun: String {
+        switch self {
+        case .code: "lines of code"
+        default: title.lowercased()
+        }
+    }
+
+    /// What's searched for it ("Still searching the code").
+    var what: String {
+        switch self {
+        case .code: "the code"
+        default: "the " + title.lowercased()
+        }
+    }
+
+    /// The groups an answer that isn't complete left short: the ones the Mac names, or (a Mac
+    /// before 2026-11-11, which doesn't) the code, its slow part.
+    static func cut(_ answer: PhoneSearch) -> Set<SearchGroup> {
+        guard !answer.complete else { return [] }
+        let named = Set(answer.cut.compactMap(SearchGroup.init(rawValue:)))
+        return named.isEmpty ? [.code] : named
+    }
+}
+
+/// What a search shows: the Mac's answer grouped as ⌘K groups it, or (one letter, no answer
+/// yet, the Mac not answering) the sessions on this iPhone whose title or project matches.
 struct SearchResults: Equatable {
     enum Note: Equatable {
         case searching
@@ -417,30 +501,61 @@ struct SearchResults: Equatable {
     /// The sessions are this iPhone's own list (matched by title), not the Mac's answer.
     var local = false
     var note: Note?
+    /// The words marked in the rows: the ones the answer is for (or the ones typed, for the
+    /// titles here).
+    var words = ""
+    /// Groups still being searched: "Searching…" on their title lines (the iPhone's screen).
+    var pending: Set<SearchGroup> = []
+    /// Groups the Mac stopped at its time limit, even when asked again.
+    var cut: Set<SearchGroup> = []
+    /// The Mac is asked and hasn't answered these words (nor ones they grew from) yet.
+    var waiting = false
 
     var isEmpty: Bool { sessions.isEmpty && chats.isEmpty && files.isEmpty && code.isEmpty && symbols.isEmpty }
 
     /// The groups in order (⌘K's: sessions first), each with its title; empty ones left out.
-    var groups: [String] {
-        var out: [String] = []
-        if !sessions.isEmpty { out.append("Sessions") }
-        if !chats.isEmpty { out.append("Chats") }
-        if !files.isEmpty { out.append("Files") }
-        if !code.isEmpty { out.append("Code") }
-        if !symbols.isEmpty { out.append("Symbols") }
-        return out
+    var groups: [String] { found.map(\.title) }
+
+    /// The groups with something in them, in order.
+    var found: [SearchGroup] { SearchGroup.allCases.filter { count($0) > 0 } }
+
+    /// The groups the iPhone's screen shows: the ones with something in them, and the ones
+    /// still being searched or cut short (their title says so, with or without rows).
+    var shown: [SearchGroup] { SearchGroup.allCases.filter { count($0) > 0 || pending.contains($0) || cut.contains($0) } }
+
+    func count(_ group: SearchGroup) -> Int {
+        switch group {
+        case .sessions: sessions.count
+        case .chats: chats.count
+        case .files: files.count
+        case .code: code.count
+        case .symbols: symbols.count
+        }
     }
 
     @MainActor
     static func of(_ search: SessionSearch, home: PhoneHome) -> SearchResults {
         if let answer = search.shownAnswer {
-            return SearchResults(sessions: answer.sessions, chats: answer.chats, files: answer.files, code: answer.code,
-                                 symbols: answer.symbols,
-                                 note: search.searching ? .searching : answer.complete ? nil : .cutShort)
+            var out = SearchResults(sessions: answer.sessions, chats: answer.chats, files: answer.files, code: answer.code,
+                                    symbols: answer.symbols,
+                                    note: search.searching ? .searching : answer.complete ? nil : .cutShort)
+            out.words = answer.q.trimmed
+            let cut = SearchGroup.cut(answer)
+            if search.searching {
+                // Asked again for its parts cut short; or these are the answer to the words
+                // the typed ones grew from, and every group is being searched again.
+                let same = answer.q.trimmed.lowercased() == search.words.lowercased()
+                out.pending = same ? cut : Set(out.found)
+            } else {
+                out.cut = cut
+            }
+            return out
         }
-        var out = SearchResults(sessions: local(home, query: search.query, project: search.project), local: true)
+        var out = SearchResults(sessions: local(home, query: search.words, project: search.project), local: true)
+        out.words = search.words
         if search.searching {
             out.note = .searching
+            out.waiting = true
         } else {
             switch search.fallback {
             case .offline?: out.note = .offline
@@ -459,6 +574,16 @@ struct SearchResults: Equatable {
             .filter { project == nil || $0.project == project }
             .filter { words.isEmpty || $0.title.lowercased().contains(words) || $0.project.lowercased().contains(words) }
             .map { PhoneSearch.Session(id: $0.id, title: $0.title, project: $0.project, status: home.needsYou($0) ? .needsYou : $0.status) }
+    }
+
+    /// The search's recent sessions, before anything is typed (02-search-a-2): the ones at
+    /// work first, as ⌘K's Recent sessions (one at work is now), then the newest first. An
+    /// archived one is left out, unless it waits on the owner.
+    static func recent(_ home: PhoneHome) -> [PhoneSummary] {
+        let kept = home.sessions.filter { !$0.archived || home.needsYou($0) }
+        let working = kept.filter { $0.status == .working && !home.needsYou($0) }
+        let rest = kept.filter { !($0.status == .working && !home.needsYou($0)) }
+        return PhoneHome.newestFirst(working) + PhoneHome.newestFirst(rest)
     }
 }
 

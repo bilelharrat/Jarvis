@@ -38,6 +38,9 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     private var prompts: [Int: String] = [:]
     /// When the last card was answered (the session it was for works on from then).
     private var answeredAt = Date()
+    /// Words the demo's search was asked for (with -EDENCODESearchSlowCode, the first answer
+    /// for each comes with its code cut short).
+    private var searchedWords: Set<String> = []
     /// When this demo began: its sessions' times count back from then, so the home view it
     /// answers stays the same from one poll to the next until something in it changes, as a
     /// Mac's does (counted from each poll, the demo redrew the session screen every 5 s).
@@ -61,6 +64,11 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             answeredAt = Date()
             origin = Date()
         }
+    }
+
+    /// Whether the demo's search is asked for these words (in this project) for the first time.
+    func firstSearch(for key: String) -> Bool {
+        lock.withLock { searchedWords.insert(key).inserted }
     }
 
     private var version: String {

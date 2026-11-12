@@ -593,6 +593,8 @@ final class EdenCodeStore {
             open(session: id)
         } else {
             panel = nil
+            // (The search is modal for VoiceOver: a card over it couldn't be reached.)
+            searching = false
             sheetCard = card
         }
     }
