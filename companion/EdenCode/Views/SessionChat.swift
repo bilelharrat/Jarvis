@@ -143,13 +143,13 @@ struct WorkLine: View {
     let open: Bool
 
     var body: some View {
-        let time = work.seconds.map(TurnTime.text)
+        let time = work.seconds.map(TurnTime.done)
         let lead = time.map { "Worked \($0)" } ?? "Worked"
         let steps = "\(work.steps) step\(work.steps == 1 ? "" : "s")"
         WorkWords(lead: lead, rest: steps, restInk: EdenTheme.muted,
                   failed: work.failed > 0 ? "\(work.failed) failed" : nil, open: open, spinner: false)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([work.seconds.map { "Worked \(TurnTime.spoken($0))" } ?? "Worked", steps,
+            .accessibilityLabel([work.seconds.map { "Worked \(TurnTime.doneSpoken($0))" } ?? "Worked", steps,
                                  work.failed > 0 ? "\(work.failed) failed" : nil].compactMap { $0 }.joined(separator: ", "))
     }
 }
@@ -507,8 +507,8 @@ struct ReceiptLine: View {
             spoken.append(Money.text(cost))
         }
         if let seconds = turn.seconds {
-            words.append(Word(text: TurnTime.text(seconds), ink: EdenTheme.muted))
-            spoken.append(TurnTime.spoken(seconds))
+            words.append(Word(text: TurnTime.done(seconds), ink: EdenTheme.muted))
+            spoken.append(TurnTime.doneSpoken(seconds))
         }
         if receipt.risk == "high" {
             words.append(Word(text: "High risk", ink: EdenTheme.needsInk))

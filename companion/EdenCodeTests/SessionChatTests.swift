@@ -222,6 +222,16 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(TurnTime.text(3900), "1 h 5 min")
         XCTAssertEqual(TurnTime.spoken(61), "1 minute")
         XCTAssertEqual(TurnTime.spoken(3900), "1 hour 5 minutes")
+        // A finished turn's time is rounded, as its receipt says it in Changes, on the Live
+        // Activity and on the Mac; the live line counts whole minutes.
+        XCTAssertEqual(TurnTime.done(570), "10 min")
+        XCTAssertEqual(TurnTime.text(570), "9 min")
+        XCTAssertEqual(TurnTime.done(552), "9 min")
+        XCTAssertEqual(TurnTime.done(40), "40 s")
+        XCTAssertEqual(TurnTime.done(3_570), "1 h")
+        XCTAssertEqual(TurnTime.done(570), PhoneReceipt.duration(570))
+        XCTAssertEqual(TurnTime.doneSpoken(570), "10 minutes")
+        XCTAssertEqual(TurnTime.doneSpoken(40), "40 seconds")
     }
 
     func testAReceiptsCostTimeAndCountsComeFromTheMac() throws {

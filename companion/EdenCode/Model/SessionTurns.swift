@@ -66,6 +66,15 @@ enum TurnTime {
         return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
     }
 
+    /// A finished turn's time, to the nearest minute, as its receipt says it everywhere else
+    /// (Changes, the Live Activity, the Mac): 570 s is "10 min" there, so here too. (The live
+    /// line counts up in whole minutes instead: text.)
+    static func done(_ seconds: Int) -> String { PhoneReceipt.duration(max(0, seconds)) }
+
+    static func doneSpoken(_ seconds: Int) -> String {
+        spoken(seconds < 60 ? seconds : Int((Double(seconds) / 60).rounded()) * 60)
+    }
+
     /// For VoiceOver: "40 seconds", "9 minutes", "1 hour 5 minutes".
     static func spoken(_ seconds: Int) -> String {
         func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
