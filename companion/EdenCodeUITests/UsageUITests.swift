@@ -1,24 +1,24 @@
 import XCTest
 
 /// The iPhone's Usage page and the Mac's line (iPhone redesign 8 A, 2026-11-11), on the demo:
-/// today's cost beside Settings opens Usage (mockup a-1: today by model, the plan's limits with
-/// their resets, each session's cost and time); close to a limit the button shows it in orange
-/// (a-3); the Mac's line says how the phone reaches it, and while the Mac sleeps a card says
-/// what to do in New session's place and the working sessions are paused (a-2). Pictures go to
-/// EDEN_SHOTS (for /tmp/eden-b12/usage).
+/// today's cost beside Settings on the home (1 A's list) opens Usage (mockup a-1: today by
+/// model, the plan's limits with their resets, each session's cost and time); close to a limit
+/// the button shows it in orange (a-3); the Mac's line at the home's foot says how the phone
+/// reaches it, and while the Mac sleeps a card says what to do in the new-session bar's place
+/// (9 B) and the working sessions are paused (a-2). Pictures go to EDEN_SHOTS.
 final class UsageUITests: EdenUITestCase {
     private var usageButton: XCUIElement { app.buttons["usage.button"] }
 
-    private func openDrawer(_ extra: [String] = []) {
-        launch("drawer:5", extra)
+    private func openHome(_ extra: [String] = []) {
+        launch("home", extra)
         XCTAssertTrue(usageButton.waitForExistence(timeout: 15), "no Usage button beside Settings")
         pause(1)
     }
 
     func testTodaysCostBesideSettingsOpensUsage() throws {
-        openDrawer()
+        openHome()
         XCTAssertEqual(usageButton.label, "Usage: $4.51 today")
-        XCTAssertTrue(app.buttons["Settings"].exists, "Settings left the drawer's foot")
+        XCTAssertTrue(app.buttons["Settings"].exists, "Settings left the home's header")
         XCTAssertGreaterThanOrEqual(usageButton.frame.height, 44)
         shot("usage-a3-1-button")
         usageButton.tap()
@@ -49,7 +49,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testCloseToALimitTheButtonShowsTheLimitInOrange() throws {
-        openDrawer(["-EDENCODEUsageNear", "YES"])
+        openHome(["-EDENCODEUsageNear", "YES"])
         XCTAssertEqual(usageButton.label, "Usage: 86% of the 5-hour limit used")
         shot("usage-a3-2-near-limit")
         usageButton.tap()
@@ -61,7 +61,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testTheMacsLineOnTheSameNetworkAndThroughTheRelay() throws {
-        openDrawer()
+        openHome(["-EDENCODEMacLink", "direct"])
         let line = app.buttons["mac.line"]
         XCTAssertTrue(line.exists)
         XCTAssertEqual(line.label, "Connected to Demo MacBook Air")
@@ -69,17 +69,19 @@ final class UsageUITests: EdenUITestCase {
         XCTAssertFalse(app.otherElements["wake.card"].exists)
         shot("usage-a2-1-direct")
         app.terminate()
-        openDrawer(["-EDENCODEMacLink", "relay"])
+        // (The demo's own: its sample Mac answers through the relay, as 01-home-a has it.)
+        openHome()
         XCTAssertEqual(app.buttons["mac.line"].label, "Connected to Demo MacBook Air through the relay")
         shot("usage-a2-2-relay")
     }
 
     func testWhileTheMacSleepsTheWakeCardTakesNewSessionsPlace() throws {
-        openDrawer(["-EDENCODEMacLink", "asleep"])
+        openHome(["-EDENCODEMacLink", "asleep"])
         XCTAssertEqual(app.buttons["mac.line"].label, "Reconnecting… Demo MacBook Air is asleep")
         XCTAssertTrue(app.staticTexts["Wake your Mac to carry on"].exists, "no wake card")
         XCTAssertTrue(element("Fix share-sheet crash and VoiceOver labels are paused until it wakes").exists)
-        XCTAssertFalse(app.buttons["New session"].exists, "New session is still offered while the Mac sleeps")
+        XCTAssertFalse(app.textViews["New task"].exists || app.textFields["New task"].exists,
+                       "a new task can still be typed while the Mac sleeps")
         XCTAssertTrue(element("Fix share-sheet crash, Paused while your Mac sleeps").exists, "a working session isn't paused")
         let tell = app.buttons["Tell me when it’s back"]
         XCTAssertTrue(tell.exists && app.buttons["Try again"].exists)

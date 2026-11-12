@@ -8,7 +8,8 @@ import SwiftUI
 /// label ("Opus 5.5 · Medium ›": the model, effort and mode). Start makes the session, which
 /// shows up at the top of Working; the box empties and the chip keeps its project, so the
 /// next task can follow at once. With the box empty and the keyboard up, today's three
-/// starters sit under it as chips. The Mac's line is at the foot while the keyboard is down.
+/// starters sit under it as chips. The Mac's line is at the foot while the keyboard is down;
+/// while the Mac sleeps, the wake card takes the bar's place (8 A).
 /// A key typed draws the field alone (ComposerDraft), never the bar or the list.
 struct NewTaskBar: View {
     @Environment(EdenCodeStore.self) private var store
@@ -49,13 +50,20 @@ struct NewTaskBar: View {
                 .gGlass(Capsule())
                 .padding(.bottom, 6)
             }
-            above
-                .padding(.leading, 4)
-                .padding(.trailing, 2)
-                .padding(.bottom, 6)
-            box
-            if focused && draft.blank {
-                starters.padding(.top, 8)
+            if store.link == .asleep {
+                // While the Mac sleeps no session can start: the wake card takes the bar's
+                // place (8 A). (The bar stays this view, so a task typed before is kept.)
+                WakeCard()
+                    .padding(.bottom, 4)
+            } else {
+                above
+                    .padding(.leading, 4)
+                    .padding(.trailing, 2)
+                    .padding(.bottom, 6)
+                box
+                if focused && draft.blank {
+                    starters.padding(.top, 8)
+                }
             }
             if focused || typeSize.isAccessibilitySize {
                 // (At the largest text sizes the Mac's line ends the list instead: HomeList.)
@@ -63,7 +71,7 @@ struct NewTaskBar: View {
             } else {
                 // (In the band between the box and the home indicator, as 01-home draws it;
                 // its 44 pt target reaches under the box, which stays on top.)
-                HomeMacLine()
+                MacLine()
                     .padding(.vertical, -10)
                     .frame(height: 24)
                     .zIndex(-1)

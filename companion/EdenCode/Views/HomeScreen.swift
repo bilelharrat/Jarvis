@@ -34,8 +34,9 @@ struct HomeScreen: View {
 
 // MARK: - The header
 
-/// Settings on the left; the Inbox and the Queue as two counters in one glass capsule on the
-/// right (iOS 26 groups neighbouring bar buttons into one piece of glass).
+/// Settings on the left with today's cost beside it (the Usage button, 8 A); the Inbox and the
+/// Queue as two counters in one glass capsule on the right (iOS 26 groups neighbouring bar
+/// buttons into one piece of glass).
 struct HomeHeader: View {
     @Environment(EdenCodeStore.self) private var store
 
@@ -43,6 +44,7 @@ struct HomeHeader: View {
         let _ = BodyCount.tick("HomeHeader")
         HStack(spacing: 10) {
             GCircleButton(glyph: GearGlyph(), label: "Settings") { store.show(.settings) }
+            UsageButton()
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 counter("Inbox", symbol: "tray", count: store.home.attention.count, orange: true) { store.show(.inbox) }
@@ -121,7 +123,7 @@ struct HomeList: View {
                 HomeSearchField()
                     .padding(.top, 8)
                     .listRowInsets(EdgeInsets())
-                if store.issue != nil || store.problem != nil {
+                if (store.issue != nil || store.problem != nil) && store.link.bannerShows(phone: true) {
                     StoreProblemBanner()
                         .padding(.top, 10)
                         .listRowInsets(EdgeInsets())
@@ -175,7 +177,7 @@ struct HomeList: View {
                 // The largest text sizes: the Mac's line ends the list (the new-session bar
                 // would otherwise hold three lines of it over the sessions).
                 Section {
-                    HomeMacLine()
+                    MacLine()
                         .listRowInsets(EdgeInsets())
                 }
                 .listRowBackground(Color.clear)
@@ -199,10 +201,12 @@ struct HomeList: View {
     /// waits on the owner (that one stays on the list until it's answered: archiving it would
     /// do nothing you could see).
     private func row(_ session: PhoneSummary, in kind: PhoneHome.HomeSection.Kind, home: PhoneHome) -> some View {
+        let asleep = store.link == .asleep
         let live = kind != .recent
         let fresh = store.freshSession == session.id
         return HomeRow(session: session, kind: kind, question: kind == .needsYou ? home.question(for: session) : nil,
-                       cards: kind == .needsYou ? home.cardCount(for: session) : 0, fresh: fresh)
+                       cards: kind == .needsYou ? home.cardCount(for: session) : 0, fresh: fresh,
+                       paused: asleep && kind == .working)
             .equatable()
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             .listRowBackground(HomeRowGlass(dark: scheme == .dark, lit: fresh))
@@ -271,11 +275,16 @@ struct HomeRow: View, Equatable {
     let question: String?
     let cards: Int
     let fresh: Bool
+    /// Working when the Mac went to sleep (8 A): a moon, "Paused while your Mac sleeps".
+    var paused = false
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    static let pausedWord = "Paused while your Mac sleeps"
+
     static func == (a: HomeRow, b: HomeRow) -> Bool {
         a.session == b.session && a.kind == b.kind && a.question == b.question && a.cards == b.cards && a.fresh == b.fresh
+            && a.paused == b.paused
     }
 
     var body: some View {
@@ -330,7 +339,12 @@ struct HomeRow: View, Equatable {
     // MARK: Its pieces
 
     @ViewBuilder private var mark: some View {
-        if kind == .working {
+        if paused {
+            Image(systemName: "moon.fill")
+                .font(.eden(size: 12))
+                .foregroundStyle(EdenTheme.chevron)
+                .accessibilityHidden(true)
+        } else if kind == .working {
             Spinner(size: 13)
         } else {
             Circle().fill(dotColour).frame(width: 9, height: 9)
@@ -352,7 +366,7 @@ struct HomeRow: View, Equatable {
 
     /// A working one's step time, counting up (blue); the others' "9 min", "Yesterday".
     @ViewBuilder private var when: some View {
-        if kind == .working, let since = session.stepSince {
+        if kind == .working, !paused, let since = session.stepSince {
             Text(timerInterval: since...Date.distantFuture, countsDown: false)
                 .font(.eden(size: 13))
                 .monospacedDigit()
@@ -384,6 +398,7 @@ struct HomeRow: View, Equatable {
         case .needsYou:
             return (question ?? GStatus.word(.needsYou), GStatus.ink(.needsYou))
         case .working:
+            if paused { return (Self.pausedWord, nil) }
             return (session.step.isEmpty ? GStatus.drawerWord(.working) : session.step, EdenTheme.accent)
         case .recent:
             switch session.status {
@@ -402,7 +417,7 @@ struct HomeRow: View, Equatable {
     private var spoken: String {
         var parts = [session.title, status.0]
         if !session.project.isEmpty { parts.append("in \(session.project)") }
-        if kind == .working, let since = session.stepSince {
+        if kind == .working, !paused, let since = session.stepSince {
             parts.append("for \(HomeTime.spoken(since: since))")
         } else if session.updatedAt != nil {
             parts.append(HomeTime.ago(session.updatedAt))
@@ -457,55 +472,6 @@ struct HomeSearchField: View {
                                              startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 .allowsHitTesting(false)
         }
-    }
-}
-
-// MARK: - The Mac
-
-/// The Mac in use, as one quiet line at the foot: connected (through the relay when it is),
-/// connecting, or what's wrong. A tap switches Mac or pairs another, as the drawer's did.
-struct HomeMacLine: View {
-    @Environment(EdenCodeStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        let _ = BodyCount.tick("HomeMacLine")
-        let state = connection
-        Menu {
-            ForEach(store.macs, id: \.baseURL) { mac in
-                Button { store.select(mac) } label: {
-                    if store.current.map({ PairingStore.same($0, mac) }) ?? false {
-                        Label(mac.macLabel, systemImage: "checkmark")
-                    } else {
-                        Text(mac.macLabel)
-                    }
-                }
-            }
-            Divider()
-            Button { store.showPairing = true } label: { Label("Pair another Mac", systemImage: "plus") }
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(state.dot).frame(width: 6, height: 6)
-                Text(state.text)
-                    .font(.eden(size: 12))
-                    .foregroundStyle(EdenTheme.muted)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    .minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(.rect)
-        }
-        .accessibilityLabel("\(state.text). Switch Mac")
-    }
-
-    private var connection: (text: String, dot: Color) {
-        let mac = store.current?.macLabel ?? "your Mac"
-        if store.switchedOff { return ("Eden Code is turned off on \(mac)", EdenTheme.orange) }
-        if store.problem != nil { return ("Can’t reach \(mac)", EdenTheme.orange) }
-        if !store.loaded { return ("Connecting to \(mac)…", EdenTheme.chevron) }
-        return (store.relayed ? "Connected to \(mac) through the relay" : "Connected to \(mac)", EdenTheme.green)
     }
 }
 

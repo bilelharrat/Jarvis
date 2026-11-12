@@ -424,8 +424,10 @@ struct GaugeGlyph: Shape {
 /// Mac did.
 struct MacLine: View {
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let _ = BodyCount.tick("MacLine")
         let link = store.link
         let words = link.line(mac: store.current?.macLabel ?? "your Mac")
         Menu {
@@ -443,8 +445,11 @@ struct MacLine: View {
         } label: {
             HStack(spacing: 6) {
                 mark(link)
+                // (One line in the band under the new-session bar; at the largest text sizes it
+                // ends the list instead, where it wraps: HomeList.)
                 Text(words).font(.eden(size: 12)).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(link.calm ? EdenTheme.muted : GStatus.ink(.needsYou))
             .frame(maxWidth: .infinity, minHeight: 44)
