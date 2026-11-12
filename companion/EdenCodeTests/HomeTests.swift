@@ -342,3 +342,40 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(sections.first { $0.kind == .recent }?.sessions.first { $0.id == 5 }?.status, .done)
     }
 }
+
+/// The demo, as App Review and a first look see it: each session on its list opens on its own
+/// conversation.
+final class DemoSessionsTests: XCTestCase {
+    /// (2026-11-12: "Chat list redesign" and the list's other sessions opened on the share-sheet
+    /// session's conversation; only Passkey sign-in, Fix share-sheet crash and Resume after
+    /// restart had words of their own.)
+    func testEachSessionOnTheDemosListOpensOnItsOwnConversation() throws {
+        let demo = DemoBackend.shared
+        demo.reset()
+        let shareSheet = try XCTUnwrap(demo.view(5).entries.first?.text)
+        for session in demo.homeNow.sessions {
+            let view = demo.view(session.id)
+            XCTAssertEqual(view.title, session.title)
+            let first = try XCTUnwrap(view.entries.first, "\(session.title) has no conversation")
+            XCTAssertEqual(first.role, .user, session.title)
+            if session.id != 5 { XCTAssertNotEqual(first.text, shareSheet, "\(session.title) opens on the share-sheet session's words") }
+            XCTAssertEqual(view.entries.map(\.i), Array(1...view.entries.count), "\(session.title)'s entries are out of order")
+        }
+        let chatList = demo.view(4)
+        XCTAssertTrue(chatList.entries[0].text.contains("chat list"), chatList.entries[0].text)
+        // It ends on its reply (read aloud by the round button at rest), 9 minutes after it was
+        // asked, as its Lock Screen receipt says ("Took 9 min").
+        XCTAssertEqual(chatList.entries.last?.role, .assistant)
+        let took = try XCTUnwrap(chatList.entries.last?.at).timeIntervalSince(try XCTUnwrap(chatList.entries.first?.at))
+        XCTAssertEqual(took, 9 * 60, accuracy: 1)
+        // One at work ends on the step it's on; the failed one says what failed.
+        XCTAssertEqual(demo.view(7).entries.last?.stepRunning, true)
+        XCTAssertTrue(demo.view(7).entries.last?.text.hasPrefix("Editing SettingsView.swift") ?? false)
+        XCTAssertTrue(demo.view(10).entries.contains { $0.failedStep }, "the failed session shows no failed step")
+        for session in demo.homeNow.sessions {
+            for entry in demo.view(session.id).entries {
+                XCTAssertFalse(entry.text.contains("—") || entry.text.localizedCaseInsensitiveContains("jarvis"), entry.text)
+            }
+        }
+    }
+}

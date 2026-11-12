@@ -301,6 +301,10 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
                 PhoneEntry(i: 6, role: .tool, text: "24 tests passed", at: ago(10)),
                 PhoneEntry(i: 7, role: .assistant, text: "Done with the code. The last step is the database: I need to add one table for passkeys.", at: ago(9)),
             ]
+        } else if let own = Self.ownWords(id, now: now) {
+            // Each of the list's other sessions says what its title says (2026-11-12: "Chat list
+            // redesign" and the rest showed the share-sheet session's conversation).
+            v.entries = own
         } else {
             // GChat.dc.html: a turn that fixed it (its receipt: the four files Changes shows), then the one under
             // way, running the whole suite.
@@ -328,6 +332,73 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         v.next = v.entries.last?.i ?? 0
         v.v = version
         return v
+    }
+
+    /// The conversation of each session on the list that has none of the mockups' own (Passkey
+    /// sign-in, Fix share-sheet crash and Resume after restart have theirs): what was asked, the
+    /// steps, the reply, at the times the list says. nil for any other.
+    static func ownWords(_ id: Int, now: Date) -> [PhoneEntry]? {
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        // (The list's "yesterday", less a few minutes.)
+        let day = (Calendar.current.date(byAdding: .day, value: -1, to: now) ?? ago(1440)).timeIntervalSince(now) / -60
+        typealias Line = (role: PhoneEntry.Role, text: String, minutes: Double)
+        let lines: [Line]
+        switch id {
+        case 4:  // Chat list redesign: done 25 min ago, after 9 min ("Took 9 min · $0.38").
+            lines = [
+                (.user, "Redesign the chat list: bigger pictures, the last message on one line, unread chats in bold.", 34),
+                (.assistant, "On it. I’ll change the chat row and its styles, then check it in light and dark.", 33.5),
+                (.tool, "Read ChatList.swift and ChatRow.swift", 33),
+                (.tool, "Rewrote the chat row", 31),
+                (.tool, "Checked it in light and dark", 27),
+                (.assistant, "Done. Pictures are 44 pt, the last message stays on one line and unread chats are bold. Have a look in Changes before you merge.", 25),
+            ]
+        case 7:  // VoiceOver labels: working, editing SettingsView.swift.
+            lines = [
+                (.user, "Give every button in Settings a VoiceOver label, then run the accessibility audit.", 6),
+                (.assistant, "On it. I’ll go through Settings one screen at a time and run the audit as I go.", 5.5),
+                (.tool, "Read SettingsView.swift", 5),
+                (.tool, "Started the VoiceOver audit", 3),
+                (.tool, "Editing SettingsView.swift…", 0.6),
+            ]
+        case 3:  // No-zoom lock for iPad: done yesterday.
+            lines = [
+                (.user, "Stop the page zooming in when I double-tap it on the iPad.", day + 14),
+                (.assistant, "On it. The page needs a viewport rule and one style; I’ll check both in the iPad simulator.", day + 13.5),
+                (.tool, "Read index.html and app.css", day + 13),
+                (.tool, "Added the viewport rule", day + 10),
+                (.tool, "Checked it in the iPad simulator", day + 4),
+                (.assistant, "Done. A double-tap no longer zooms, and pinching to zoom still works for reading.", day),
+            ]
+        case 8:  // Router log cleanup: done yesterday, an hour before that.
+            lines = [
+                (.user, "The router’s log is too noisy. Keep errors and slow requests, drop the rest.", day + 72),
+                (.assistant, "On it. I’ll filter the log in one place and count what it drops.", day + 71.5),
+                (.tool, "Read router/log.py", day + 71),
+                (.tool, "Changed the log filter", day + 66),
+                (.tool, "12 tests passed", day + 62),
+                (.assistant, "Done. The log keeps errors and requests over 2 seconds, and says how many lines it dropped each hour.", day + 60),
+            ]
+        case 9:  // README refresh: done 3 days ago.
+            lines = [
+                (.user, "Bring the README up to date: installing, the config file and the new providers.", 4330),
+                (.assistant, "On it.", 4329.5),
+                (.tool, "Read README.md and config.example.toml", 4329),
+                (.tool, "Rewrote the install and config parts", 4324),
+                (.assistant, "Done. The README covers installing, the config file and the three new providers, with an example for each.", 4320),
+            ]
+        case 10:  // Windows installer check: failed 6 days ago.
+            lines = [
+                (.user, "Check that the Windows installer still works on a clean machine.", 8660),
+                (.assistant, "On it. I’ll build the installer and run it in the Windows virtual machine.", 8659.5),
+                (.tool, "Built the installer", 8652),
+                (.tool, "Start the Windows virtual machine (failed)", 8645),
+                (.assistant, "I couldn’t finish: the Windows virtual machine didn’t start, so the installer wasn’t tried. Start it on your Mac and ask me again.", 8640),
+            ]
+        default:
+            return nil
+        }
+        return lines.enumerated().map { PhoneEntry(i: $0.offset + 1, role: $0.element.role, text: $0.element.text, at: ago($0.element.minutes)) }
     }
 
     /// What was picked in the session's sheet (model, effort, mode), over what the demo says.
