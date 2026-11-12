@@ -38,5 +38,12 @@ enum EdenDebug {
     /// -EDENCODEBigDiff YES: the demo's changes add a 4,000-line file of 40 changes (a big
     /// diff, read on the phone: lazy rows, a page at a time).
     static var bigDiff: Bool { defaults.bool(forKey: "EDENCODEBigDiff") }
+    /// -EDENCODELiveDemo all|asking|working|done|none: the demo's Live Activities, as the Lock
+    /// Screen mockup has them (07-live-activity-b-1), started while the app is in front (none:
+    /// the last ones cleared).
+    static var liveDemo: String? { defaults.string(forKey: "EDENCODELiveDemo") }
+    /// -EDENCODENotifyDemo YES: the demo's ask as a notification (its Lock Screen actions), a
+    /// few seconds after launch.
+    static var notifyDemo: Bool { defaults.bool(forKey: "EDENCODENotifyDemo") }
 }
 #endif

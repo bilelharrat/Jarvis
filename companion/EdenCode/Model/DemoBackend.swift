@@ -29,8 +29,9 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     private var sent: [Int: [PhoneEntry]] = [:]
     /// Background jobs stopped in the demo (they leave the line above the input bar).
     private var stoppedJobs: Set<String> = []
-    /// Sessions stopped (their turn ends: done), archived (off the iPhone's list), and the ones
-    /// the new-session bar started, newest first.
+    /// Sessions stopped (their turn ends: done; from the Lock Screen too, where their Live
+    /// Activity ends), archived (off the iPhone's list), and the ones the new-session bar
+    /// started, newest first.
     private var stopped: Set<Int> = []
     private var archived: Set<Int> = []
     private var started: [PhoneSummary] = []
@@ -571,6 +572,44 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         lock.withLock { _ = stopped.insert(id) }
         return PhoneOK(ok: true)
     }
+
+    /// The Lock Screen's mockup (07-live-activity-b-1): Passkey sign-in asks to run the
+    /// migration, two sessions run their tests, Chat list redesign is done with its receipt.
+    func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState] {
+        let (now, done, halted) = lock.withLock { (Date(), answered, stopped) }
+        let stamp = now.timeIntervalSince1970
+        typealias State = JarvisActivityAttributes.ContentState
+        func working(_ title: String, done count: Int, of total: Int, ago: Double, cost: Double) -> State {
+            State(title: "Eden Code · askeden", status: "Working", detail: "Running a command", progress: Double(count) / Double(total),
+                  updatedAt: stamp, startedAt: stamp - ago, done: count, total: total, model: "Opus 5.5", cost: cost,
+                  words: .init(title: title, step: "Running tests"))
+        }
+        var all: [Int: PhoneLiveState] = [
+            5: PhoneLiveState(state: working("Fix share-sheet crash", done: 31, of: 41, ago: 134, cost: 1.42)),
+            7: PhoneLiveState(state: working("VoiceOver labels", done: 4, of: 13, ago: 70, cost: 0.78)),
+            4: PhoneLiveState(state: State(title: "Eden Code · eden messenger", status: "Done", updatedAt: stamp, model: "Sonnet 5.5",
+                                           receipt: .init(outcome: "done", tests: "18 tests passed", files: 3, seconds: 540, cost: 0.38,
+                                                          at: stamp - 25 * 60),
+                                           words: .init(title: "Chat list redesign")), ended: true),
+        ]
+        let card = Self.migrationCard
+        if done.contains(card.id) {
+            all[6] = PhoneLiveState(state: working("Passkey sign-in", done: 2, of: 6, ago: 20, cost: 0.61))
+        } else {
+            all[6] = PhoneLiveState(state: State(
+                title: "Eden Code · askeden", status: "Needs you", detail: "Waiting for you", needsYou: true, updatedAt: stamp,
+                startedAt: stamp - 300, model: "Sonnet 5.5", cost: 0.61,
+                ask: .init(id: card.id, line: "Can I run a command?", allow: "allow", deny: "deny", faceID: true),
+                words: .init(title: "Passkey sign-in", question: card.approval.question, command: card.approval.detail)))
+        }
+        for id in halted where all[id] != nil && all[id]?.ended == false {
+            all[id] = PhoneLiveState(state: State(title: "Eden Code · askeden", status: "Done", updatedAt: stamp,
+                                                  receipt: .init(outcome: "stopped", files: 0, seconds: 140, cost: all[id]?.state.cost ?? 0, at: stamp),
+                                                  words: all[id]?.state.words), ended: true)
+        }
+        return Dictionary(uniqueKeysWithValues: ids.compactMap { id in all[id].map { ("code:\(id)", $0) } })
+    }
+
     func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK {
         lock.withLock {
             if answered.insert(card).inserted { answeredAt = Date() }

@@ -568,7 +568,14 @@ actor Recorder: CodeBackend {
     func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK { calls.append("pictures \(id) \(pictures.count)"); return PhoneOK(ok: true) }
     func steer(id: Int, text: String) async throws -> PhoneOK { calls.append("steer \(id) \(text)"); return PhoneOK(ok: true, steered: true) }
     func stop(id: Int) async throws -> PhoneOK { calls.append("stop \(id)"); return PhoneOK(ok: true) }
-    func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK { calls.append("answer \(card) \(choice)"); return PhoneOK(ok: true) }
+    func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK {
+        calls.append("answer \(card) \(choice)")
+        if let answerFails { throw answerFails }
+        return PhoneOK(ok: true)
+    }
+    /// What answer throws when set: a Mac that won't take it from the phone, or hasn't it up.
+    var answerFails: JarvisError?
+    func failAnswers(_ error: JarvisError?) { answerFails = error }
     func setMode(id: Int, mode: String) async throws -> PhoneOK { calls.append("mode \(mode)"); return PhoneOK(ok: true) }
     func setModel(id: Int, ref: String) async throws -> PhoneOK { calls.append("model \(ref)"); return PhoneOK(ok: true) }
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK { PhoneOK(ok: true, id: 1) }

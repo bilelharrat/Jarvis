@@ -223,13 +223,20 @@ struct JarvisAPI: Sendable {
         _ = try await post("api/push/unregister", [:], timeout: 6)
     }
 
-    /// `activity` is "<kind>:<id>" (code, delegation, call, video). The environment and bundle
-    /// id say which APNs the token belongs to (sandbox for Debug builds).
+    /// `activity` is "<kind>:<id>" (code, delegation, call, video), or "start" for the app's
+    /// push-to-start token (Eden Code's Mac starts a session's activity with it). The
+    /// environment and bundle id say which APNs the token belongs to (sandbox for Debug builds).
     func registerLiveActivity(_ activity: String, token: String, environment: String, bundleID: String) async throws {
         _ = try await post("api/live/register", [
             "activity": .string(activity), "token": .string(token),
             "environment": .string(environment), "bundle_id": .string(bundleID),
         ], timeout: 10)
+    }
+
+    /// The owner swiped one away, or "start": Live Activities are off here now (Eden Code's
+    /// Mac notifies instead).
+    func unregisterLiveActivity(_ activity: String) async throws {
+        _ = try await post("api/live/unregister", ["activity": .string(activity)], timeout: 10)
     }
 
     // MARK: - Eden Code

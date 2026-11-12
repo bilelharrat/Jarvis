@@ -304,6 +304,8 @@ targets:
     dependencies:
       - target: EdenCodeWidgets
         embed: true
+      - target: EdenCodeNotify
+        embed: true
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode
       PRODUCT_NAME: EdenCode
@@ -395,6 +397,40 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: EdenCodeWidgets/EdenCodeWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.askeden.jarvis
+
+  # Opens the owner's words Eden Code's Mac seals into an ask's or a Done's notification
+  # (EdenCodeCommon/Sealed.swift), so the Lock Screen says them (the iPhone redesign's 4 A).
+  EdenCodeNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Shared
+      - path: Activity/JarvisActivity.swift
+      - path: EdenCodeCommon/Sealed.swift
+      - path: EdenCodeNotify
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.notify
+      INFOPLIST_FILE: EdenCodeNotify/Info.plist
+      CURRENT_PROJECT_VERSION: "11"  # (an extension's build number is its app's)
+      GENERATE_INFOPLIST_FILE: false
+      IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+      TARGETED_DEVICE_FAMILY: "1,2"
+      APPLICATION_EXTENSION_API_ONLY: true
+    info:
+      path: EdenCodeNotify/Info.plist
+      properties:
+        CFBundleDisplayName: Eden Code
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: EdenCodeNotify/EdenCodeNotify.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.askeden.jarvis
