@@ -424,6 +424,7 @@ struct FitOrScroll<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
         .frame(height: height.map { min($0, most) })
         .frame(maxHeight: height == nil ? most : nil)
     }

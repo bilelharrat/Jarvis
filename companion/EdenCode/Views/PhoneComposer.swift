@@ -78,7 +78,8 @@ struct PhoneComposer: View {
     /// (At the largest text sizes the two go one above the other, rather than cut short.)
     @ViewBuilder private func above(queue: Bool) -> some View {
         if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 10) {
+            // (14 apart: each one's 44 pt target reaches 7 past its capsule, and they overlapped.)
+            VStack(alignment: .leading, spacing: 14) {
                 if showsLabel { ModelLabel(text: label, action: openSettings) }
                 if queue { queueButton }
             }

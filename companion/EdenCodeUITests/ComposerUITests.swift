@@ -239,5 +239,17 @@ final class ComposerUITests: EdenUITestCase {
         let steer = app.buttons["Steer: send into the running step"]
         XCTAssertGreaterThan(steer.frame.width, 120, "Steer was cut short: \(steer.frame)")
         XCTAssertGreaterThan(queue.frame.minY, label.frame.maxY - 1, "the label and Queue instead don't stack")
+        app.terminate()
+
+        // The sheet: its title and subtitle stay whole in its bar, above the list (they ran over
+        // it, "Applies from the…").
+        launch("session:5", biggest + ["-EDENCODEModels", "YES"])
+        let subtitle = element("Applies from the next step")
+        XCTAssertTrue(subtitle.waitForExistence(timeout: 10), "no sheet")
+        pause(1.5)
+        shot("composer-09-big-sheet")
+        let heading = app.staticTexts["Model"]
+        XCTAssertTrue(heading.exists)
+        XCTAssertLessThanOrEqual(subtitle.frame.maxY, heading.frame.minY + 1, "the sheet's title runs over its list: \(subtitle.frame), \(heading.frame)")
     }
 }

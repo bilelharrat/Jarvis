@@ -140,12 +140,9 @@ struct SessionSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
-                        Text(title).font(.eden(size: 17, weight: .semibold)).foregroundStyle(EdenTheme.ink)
-                        Text(subtitle).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+                        Text(title).font(Self.barFont(17, weight: .semibold)).foregroundStyle(EdenTheme.ink)
+                        Text(subtitle).font(Self.barFont(12)).foregroundStyle(EdenTheme.muted)
                     }
-                    // (A bar's title stops growing where iOS's own do: at the largest sizes it ran
-                    // over the list and its second line was cut, "Applies from the…".)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                 }
@@ -273,6 +270,15 @@ struct SessionSettingsSheet: View {
 
     /// A row's words: 11 pt above and below, 16 at the sides (05.css .pick-row).
     static let rowInsets = EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16)
+
+    /// The bar's title and subtitle: grown with the text as .eden is, but no further than at
+    /// xxxLarge, where iOS's own bar titles stop (at the largest sizes the two ran over the
+    /// list and the second was cut, "Applies from the…"). (.eden scales by UIFontMetrics, so
+    /// a .dynamicTypeSize cap doesn't reach it.)
+    static func barFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        let most = UIFontMetrics.default.scaledValue(for: size, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge))
+        return .system(size: min(UIFontMetrics.default.scaledValue(for: size), most), weight: weight)
+    }
 
     /// A section's heading, as 05.css draws it (.pick-h: 15 pt semibold, muted, as written).
     private func header(_ words: String) -> some View {

@@ -684,6 +684,7 @@ struct SessionScreen: View {
                     replyingTo = nil
                 } else {
                     draft.text = message
+                    model?.said = "Your Mac didn’t take that answer. Your words are back in the box."
                 }
             }
             return
