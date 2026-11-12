@@ -13,7 +13,6 @@ import SwiftUI
 struct FileDiffScreen: View {
     let model: ChangesModel
     @State private var current: String?
-    @State private var commenting: CommentTarget?
     @State private var confirmDiscard = false
     @State private var committing = false
     /// The bars' heights over the pages (the pages scroll under them): the header's grows with
@@ -23,12 +22,6 @@ struct FileDiffScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     private let speaker = Speaker.shared
-
-    struct CommentTarget: Identifiable {
-        var path: String
-        var line: PhoneChanges.Line
-        var id: String { "\(path):\(line.index):\(line.number)" }
-    }
 
     init(model: ChangesModel, start: String) {
         self.model = model
@@ -80,7 +73,7 @@ struct FileDiffScreen: View {
             guard let current, !paths.contains(current) else { return }
             if paths.isEmpty { dismiss() } else { self.current = Self.nearest(to: current, was: was, now: paths) }
         }
-        .sheet(item: $commenting) { target in
+        .sheet(item: $model.commenting) { target in
             // (scrolls, and opens tall, at the accessibility text sizes: its words stay whole)
             ScrollView {
                 CommentSheet(path: target.path, line: target.line) { text in
@@ -92,6 +85,9 @@ struct FileDiffScreen: View {
         }
         .discardDialog(model: model, isPresented: $confirmDiscard)
         .sheet(isPresented: $committing) { CommitSheet(model: model) }
+        // The pages and their rows act through the model they find here: they hold no closures,
+        // so a row that shows the same is the same, and isn't drawn again.
+        .environment(model)
     }
 
     // MARK: - The pages
@@ -108,9 +104,7 @@ struct FileDiffScreen: View {
                              comments: model.comments(on: file.path),
                              opened: model.opened[file.path] ?? [:],
                              top: topBar + 6,
-                             bottom: bottomBar + 12,
-                             model: model,
-                             actions: actions)
+                             bottom: bottomBar + 12)
                         .equatable()
                         .frame(width: page)
                         .id(file.path)
@@ -124,18 +118,6 @@ struct FileDiffScreen: View {
         .scrollPosition(id: $current, anchor: .center)
         .contentMargins(.horizontal, 14, for: .scrollContent)
         .scrollIndicators(.hidden)
-    }
-
-    private var actions: FilePage.Actions {
-        let model = model
-        return FilePage.Actions(
-            keep: { hunk, kept in Task { await model.keep(hunk, kept: kept) } },
-            undo: { hunk in Task { await model.undo(hunk) } },
-            comment: { path, line in commenting = CommentTarget(path: path, line: line) },
-            open: { path, start, count in Task { await model.open(path: path, start: start, count: count) } },
-            whole: { file in await model.fetchWhole(file) },
-            review: { path in Task { await model.markReviewed(path) } }
-        )
     }
 
     private func step(_ by: Int) {
@@ -263,26 +245,17 @@ struct CircleIconButton: View {
 }
 
 /// One file's page: its card of rows, scrolling on its own. Equatable on what it shows, so a
-/// Keep in one file leaves the other pages alone; its rows come lazily, a page at a time.
+/// Keep in one file leaves the other pages alone; its rows come lazily, a page at a time. It
+/// holds only what it shows (no closures: its actions go through the model in the
+/// environment), so a page that shows the same compares the same.
 struct FilePage: View, Equatable {
-    struct Actions {
-        var keep: @MainActor (_ hunk: String, _ kept: Bool) -> Void
-        var undo: @MainActor (_ hunk: String) -> Void
-        var comment: @MainActor (_ path: String, _ line: PhoneChanges.Line) -> Void
-        var open: @MainActor (_ path: String, _ start: Int, _ count: Int) -> Void
-        var whole: @MainActor (_ file: PhoneChanges.File) async -> Void
-        /// Mark the file reviewed: Keep on every change in it not kept yet.
-        var review: @MainActor (_ path: String) -> Void
-    }
-
     var file: PhoneChanges.File
     var comments: [SentComment]
     var opened: [Int: [String]]
     /// Room left over the card and under it for the bars (they grow with the text size).
     var top: CGFloat
     var bottom: CGFloat
-    var model: ChangesModel
-    var actions: Actions
+    @Environment(ChangesModel.self) private var model
     /// Rows made so far: a long file's come in pages as it's read down.
     @State private var shown = FilePage.page
 
@@ -293,8 +266,11 @@ struct FilePage: View, Equatable {
     static var explain = false
     #endif
 
-    static func == (a: FilePage, b: FilePage) -> Bool {
-        a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.top == b.top && a.bottom == b.bottom
+    nonisolated static func == (a: FilePage, b: FilePage) -> Bool {
+        #if DEBUG
+        MainActor.assumeIsolated { BodyCount.tick("FilePage==") }
+        #endif
+        return a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.top == b.top && a.bottom == b.bottom
     }
 
     var body: some View {
@@ -316,7 +292,7 @@ struct FilePage: View, Equatable {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 ForEach(rows.prefix(shown)) { row in
-                    DiffRowView(row: row, path: file.path, width: numbers.width, model: model, actions: actions)
+                    DiffRowView(row: row, path: file.path, width: numbers.width)
                         .equatable()
                 }
                 if rows.count > shown {
@@ -328,7 +304,7 @@ struct FilePage: View, Equatable {
                         .accessibilityHidden(true)
                 } else if file.toReview > 0 {
                     // At the file's end: every change left kept at once (its dot goes green).
-                    MarkReviewedRow(path: file.path, left: file.toReview, model: model, review: actions.review)
+                    MarkReviewedRow(path: file.path, left: file.toReview)
                 }
             }
             .background(EdenTheme.card, in: .rect(cornerRadius: 20, style: .continuous))
@@ -340,7 +316,7 @@ struct FilePage: View, Equatable {
         }
         .scrollIndicators(.hidden)
         .task(id: "\(file.path):\(file.omitted && file.hunks.isEmpty)") {
-            if file.omitted && file.hunks.isEmpty { await actions.whole(file) }
+            if file.omitted && file.hunks.isEmpty { await model.fetchWhole(file) }
         }
     }
 }
@@ -397,19 +373,22 @@ struct FileTop: View {
     }
 }
 
-/// One row of a file's diff (DiffRow). Equatable on what it shows.
+/// One row of a file's diff (DiffRow). Equatable on what it shows, and holding nothing else
+/// (no closures): its taps go to the model in the environment.
 struct DiffRowView: View, Equatable {
     var row: DiffRow
     var path: String
     var width: CGFloat
     /// Read only by the rows that show it (Keep and Undo: busy; a fold: opening), so a Keep's
     /// busy moment draws those again, never every line on the screen.
-    var model: ChangesModel
-    var actions: FilePage.Actions
+    @Environment(ChangesModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    static func == (a: DiffRowView, b: DiffRowView) -> Bool {
-        a.row == b.row && a.width == b.width && a.path == b.path
+    nonisolated static func == (a: DiffRowView, b: DiffRowView) -> Bool {
+        #if DEBUG
+        MainActor.assumeIsolated { BodyCount.tick("DiffRowView==") }
+        #endif
+        return a.row == b.row && a.width == b.width && a.path == b.path
     }
 
     var body: some View {
@@ -443,7 +422,7 @@ struct DiffRowView: View, Equatable {
             .accessibilityLabel(title.isEmpty ? "A change at line \(line)" : "\(title), line \(line)")
             .accessibilityAddTraits(.isHeader)
         case .line(_, let line, let commented):
-            Button { if SwipeGuard.allowsTap() { actions.comment(path, line) } } label: {
+            Button { if SwipeGuard.allowsTap() { model.commenting = LineTarget(path: path, line: line) } } label: {
                 NumberedLine(line: line, commented: commented, width: width)
             }
             .buttonStyle(.plain)
@@ -465,7 +444,7 @@ struct DiffRowView: View, Equatable {
                         .accessibilityHidden(true)
                 }
                 Spacer(minLength: 0)
-                Button { if SwipeGuard.allowsTap() { actions.undo(hunk) } } label: {
+                Button { if SwipeGuard.allowsTap() { Task { await model.undo(hunk) } } } label: {
                     Text("Undo").font(.eden(size: 15)).foregroundStyle(EdenTheme.ink)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 34)
@@ -475,7 +454,7 @@ struct DiffRowView: View, Equatable {
                 }
                 .accessibilityHint("Puts change \(n) back as it was")
                 .accessibilityIdentifier("undo-\(hunk)")
-                Button { if SwipeGuard.allowsTap() { actions.keep(hunk, false) } } label: {
+                Button { if SwipeGuard.allowsTap() { Task { await model.keep(hunk, kept: false) } } } label: {
                     Text("Keep").font(.eden(size: 15, weight: .semibold)).foregroundStyle(EdenTheme.accent)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 34)
@@ -493,7 +472,7 @@ struct DiffRowView: View, Equatable {
             .padding(.horizontal, 10)
             .padding(.bottom, 5)
         case .kept(let hunk, _):
-            Button { if SwipeGuard.allowsTap() { actions.keep(hunk, true) } } label: {
+            Button { if SwipeGuard.allowsTap() { Task { await model.keep(hunk, kept: true) } } } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "checkmark").font(.eden(size: 12, weight: .semibold))
                     Text("Kept").font(.eden(size: 13))
@@ -511,7 +490,7 @@ struct DiffRowView: View, Equatable {
             .accessibilityIdentifier("kept-\(hunk)")
         case .fold(let start, let count):
             let opening = model.isOpening(path: path, start: start)
-            Button { if SwipeGuard.allowsTap() && !opening { actions.open(path, start, count) } } label: {
+            Button { if SwipeGuard.allowsTap() && !opening { Task { await model.open(path: path, start: start, count: count) } } } label: {
                 HStack(spacing: 7) {
                     if opening {
                         ProgressView().controlSize(.mini)
@@ -685,13 +664,12 @@ struct MarkReviewedRow: View {
     var path: String
     var left: Int
     /// Read for busy only (a Keep under way).
-    var model: ChangesModel
-    var review: @MainActor (_ path: String) -> Void
+    @Environment(ChangesModel.self) private var model
 
     var body: some View {
         let _ = BodyCount.tick("MarkReviewedRow")
         let changes = "\(left) change\(left == 1 ? "" : "s")"
-        Button { if SwipeGuard.allowsTap() { review(path) } } label: {
+        Button { if SwipeGuard.allowsTap() { Task { await model.markReviewed(path) } } } label: {
             VStack(spacing: 2) {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle").font(.eden(size: 15, weight: .semibold)).accessibilityHidden(true)
@@ -712,7 +690,8 @@ struct MarkReviewedRow: View {
         .disabled(model.busy)
         .accessibilityLabel("Mark reviewed")
         .accessibilityHint("Keeps the \(changes) left in this file")
-        .accessibilityIdentifier("mark-reviewed")
+        // (its file's: the pages beside this one are made too, each with its own)
+        .accessibilityIdentifier("mark-reviewed:\(path)")
     }
 }
 

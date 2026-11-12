@@ -85,11 +85,13 @@ final class ChangesSpeedTests: XCTestCase {
         print("EDENWHY keep ends")
         FilePage.explain = false
         let rows = BodyCount.count("DiffRowView")
-        report(String(format: "keep rows=%d pages=%d in %.1f ms", rows, BodyCount.count("FilePage"), (CACurrentMediaTime() - start) * 1000))
+        report(String(format: "keep rows=%d pages=%d (compared: pages %d, rows %d) in %.1f ms", rows, BodyCount.count("FilePage"),
+                      BodyCount.count("FilePage=="), BodyCount.count("DiffRowView=="), (CACurrentMediaTime() - start) * 1000))
         XCTAssertTrue(model.files[0].hunks[0].kept)
-        // Its Keep and Undo became "Kept", and the next change took the hint: a few rows, not
-        // the file's lines; the other files' pages aren't drawn again at all.
-        XCTAssertLessThanOrEqual(rows, 6, "a Keep drew \(rows) rows again")
+        // Its Keep and Undo became "Kept", the next change took the hint, and the rows that
+        // show Keep, Undo or Kept (busy for a moment, on both pages made) drew twice: a dozen
+        // rows, never the files' lines; the other file's page isn't drawn again at all.
+        XCTAssertLessThanOrEqual(rows, 12, "a Keep drew \(rows) rows again")
         XCTAssertLessThanOrEqual(BodyCount.count("FilePage"), 1, "pages other than share.js's were drawn again")
     }
 

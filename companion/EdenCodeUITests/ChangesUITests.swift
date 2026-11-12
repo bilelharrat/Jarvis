@@ -22,6 +22,24 @@ final class ChangesUITests: EdenUITestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "\(name),")).firstMatch
     }
 
+    /// A file's screen: the scroller of its pages (the first scroll view there).
+    private var pages: XCUIElement { app.scrollViews.firstMatch }
+
+    /// A finger dragged across the pages, well inside them. (XCUIApplication's own swipes reach
+    /// the screen's edges, where iOS takes them: one sent the app to the home screen.)
+    private func swipePages(left: Bool) {
+        let from = pages.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.85 : 0.15, dy: 0.45))
+        let to = pages.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.45))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+    }
+
+    /// A flick up through the file shown, above the bar.
+    private func flickUp(_ velocity: XCUIGestureVelocity = .fast) {
+        let from = pages.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        let to = pages.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
+        from.press(forDuration: 0.02, thenDragTo: to, withVelocity: velocity, thenHoldForDuration: 0)
+    }
+
     func testAnEdgeSwipeGoesBackToTheSession() throws {
         launch("changes:5")
         XCTAssertTrue(header.waitForExistence(timeout: 10))
@@ -78,12 +96,18 @@ final class ChangesUITests: EdenUITestCase {
         XCTAssertGreaterThan(bubble.frame.minY, line.frame.minY, "under its line")
         pause(0.5)
         shot("06-changes-a-2")
-        // The next file: by the hint, then by a swipe.
+        // The next file: by the hint, then by a swipe; and back by a swipe the other way. The
+        // page settles where it belongs (its first line on the screen, under the finger's end).
         app.buttons["Next file, ShareSheet.swift"].tap()
         XCTAssertTrue(title("ShareSheet.swift").waitForExistence(timeout: 5))
-        app.swipeLeft()
-        XCTAssertTrue(title("upload.js").waitForExistence(timeout: 5))
+        pause(0.6)
+        swipePages(left: true)
+        XCTAssertTrue(title("upload.js").waitForExistence(timeout: 5), "a swipe left didn't go to the next file")
+        let upload = app.buttons["Line 18: export function upload(image) {"]
+        wait("upload.js's page to settle on the screen") { upload.exists && upload.isHittable && abs(upload.frame.minX - 14) < 2 }
         shot("changes-3-upload-js")
+        swipePages(left: false)
+        XCTAssertTrue(title("ShareSheet.swift").waitForExistence(timeout: 5), "a swipe right didn't go back a file")
         // Back to the list: share.js counts its comment.
         app.buttons["Back to the files"].tap()
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 5))
@@ -138,11 +162,11 @@ final class ChangesUITests: EdenUITestCase {
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         row("share.js").tap()
-        let mark = app.buttons["mark-reviewed"]
+        let mark = app.buttons["mark-reviewed:web/chat/share.js"]
         XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
         var swipes = 0
         while !(mark.exists && mark.isHittable) && swipes < 8 {
-            app.swipeUp()
+            flickUp()
             swipes += 1
         }
         XCTAssertTrue(mark.isHittable, "Mark reviewed isn't at the file's end")
@@ -231,17 +255,18 @@ final class ChangesUITests: EdenUITestCase {
         XCTAssertTrue(row("generated.js").waitForExistence(timeout: 10))
         row("generated.js").tap()
         XCTAssertTrue(element("export function block1(), line 1").waitForExistence(timeout: 5))
-        // Its end: Mark reviewed comes after its last row. (Hard flicks: at .fast, 80 of them
-        // read some 80,000 points, about the file's length with nothing to spare.)
-        let end = app.buttons["mark-reviewed"]
+        // Its end: the 40th change's last line, then Mark reviewed (this file's). Hard flicks:
+        // the file is some 77,000 points long.
+        let last = app.buttons["Added 5950: rows.push({ block: 40, line: 100, text: 'generated line 100 of block 40' });"]
+        let end = app.buttons["mark-reviewed:web/chat/generated.js"]
         var swipes = 0
         let start = Date()
-        while !end.exists && swipes < 60 {
-            app.swipeUp(velocity: XCUIGestureVelocity(rawValue: 8000))
+        while !(last.exists && end.exists) && swipes < 60 {
+            flickUp(XCUIGestureVelocity(rawValue: 6000))
             swipes += 1
         }
-        XCTAssertTrue(end.exists, "the file's end never came after \(swipes) swipes")
-        XCTAssertTrue(element("export function block40(), line 5851").exists, "the 40th change")
+        XCTAssertTrue(last.exists, "the 40th change's last line never came after \(swipes) flicks")
+        XCTAssertTrue(end.exists, "Mark reviewed, at the file's end")
         print(String(format: "EDENSPEED big-file swipes=%d in %.1f s", swipes, Date().timeIntervalSince(start)))
         shot("changes-6-big-file-end")
     }

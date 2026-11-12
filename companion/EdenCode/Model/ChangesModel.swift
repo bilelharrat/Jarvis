@@ -215,6 +215,13 @@ enum DiffRows {
     }
 }
 
+/// The line a comment is being written on (its sheet is open).
+struct LineTarget: Identifiable, Equatable {
+    var path: String
+    var line: PhoneChanges.Line
+    var id: String { "\(path):\(line.index):\(line.number)" }
+}
+
 /// One session's Changes, shared by the list of files and each file's screen (iPhone redesign
 /// 6A): the view (this turn or the whole session), its receipt, Keep and Undo, Discard (Undo
 /// all), line comments, Commit and Create PR. Everything goes through the Mac, as today's
@@ -237,6 +244,9 @@ final class ChangesModel {
     private(set) var opened: [String: [Int: [String]]] = [:]
     /// The folds being fetched now ("path:start").
     private(set) var opening: Set<String> = []
+    /// The line whose comment sheet is open (a tap on a line in a file's screen). Kept here,
+    /// not in the screen, so a row needs nothing but the model to open it.
+    var commenting: LineTarget?
     /// The view the files fetched alone and the folds opened belong to.
     @ObservationIgnored private var loadedView = ""
 
@@ -282,8 +292,9 @@ final class ChangesModel {
                 loadedView = asked
             }
             set(changes)
-            receipt = await receipts?.receipts.last
-            problem = nil
+            let last = await receipts?.receipts.last
+            if last != receipt { receipt = last }
+            if problem != nil { problem = nil }
             await refreshWhole()
         } catch {
             problem = EdenCodeProblem.describe(error)
@@ -292,8 +303,10 @@ final class ChangesModel {
 
     private func set(_ found: PhoneChanges) {
         changes = found
-        // Only files the view still lists without their lines keep theirs.
-        whole = whole.filter { path, _ in found.files.contains { $0.path == path && $0.omitted } }
+        // Only files the view still lists without their lines keep theirs. (Written only when
+        // that changes anything: a write is news to every screen that reads it, even the same.)
+        let left = whole.filter { path, _ in found.files.contains { $0.path == path && $0.omitted } }
+        if left.count != whole.count { whole = left }
     }
 
     /// The files fetched alone, again (a Keep or an Undo changed them).
