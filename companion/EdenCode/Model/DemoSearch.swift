@@ -32,6 +32,7 @@ extension DemoBackend: CodeSearching {
                 found.append(summary(session, said.first.map { Self.snippet($0.text, words) } ?? ""))
             }
         }
+        chats = Self.bestFirst(chats, words)
         let place = project ?? "askeden"
         let paths = Self.askedenFiles + Self.demoFiles
         let files = paths.filter { $0.lowercased().contains(words) }.map { PhoneSearch.File(project: place, path: $0) }
@@ -63,6 +64,24 @@ extension DemoBackend: CodeSearching {
         #endif
         return PhoneSearch(q: q, sessions: Array(found.prefix(limit)), chats: Array(chats.prefix(limit)), files: Array(files.prefix(limit)),
                            code: Array(code.prefix(limit)), symbols: Array(symbols.prefix(limit)), complete: complete, cut: cut)
+    }
+
+    /// Best first, as the Mac's chat search ranks its matches: the typed words as a whole word
+    /// before inside a longer one ("passkey" before "passkeys"), then the newest. (02-search-a's
+    /// two rows: the owner's "Add passkey sign-in…", then "Done with the code…" over the
+    /// session's first reply, which says "Passkeys" too: 04-approval-a's conversation.)
+    static func bestFirst(_ chats: [PhoneSearch.Chat], _ words: String) -> [PhoneSearch.Chat] {
+        let whole = "\\b" + NSRegularExpression.escapedPattern(for: words) + "\\b"
+        func scored(_ chat: PhoneSearch.Chat) -> Bool {
+            chat.snippet.lowercased().range(of: whole, options: .regularExpression) != nil
+        }
+        return chats.enumerated().sorted { a, b in
+            let (wholeA, wholeB) = (scored(a.element), scored(b.element))
+            if wholeA != wholeB { return wholeA }
+            let (atA, atB) = (a.element.at ?? .distantPast, b.element.at ?? .distantPast)
+            if atA != atB { return atA > atB }
+            return a.offset < b.offset
+        }.map(\.element)
     }
 
     /// The demo sessions whose conversation is their own (DemoBackend.view).

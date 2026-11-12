@@ -503,15 +503,17 @@ final class SearchTests: XCTestCase {
         XCTAssertNil(FoundSessionRow.word(.resting))
     }
 
-    /// The demo answers "passkey" as 02-search-a draws it: the session, the two messages with
-    /// who wrote them, four files, the code lines and the two symbols.
+    /// The demo answers "passkey" as 02-search-a draws it: the session, the messages with who
+    /// wrote them (best first: the owner's, where the word is whole, then the newest reply; the
+    /// third behind Show all), four files, the code lines and the two symbols.
     func testTheDemoFindsThePasskeySignInAsThePicturesShowIt() async throws {
         let found = try await DemoBackend.shared.search(q: "passkey", project: nil, limit: 40)
         XCTAssertEqual(found.sessions.map(\.title), ["Passkey sign-in"])
-        XCTAssertEqual(found.chats.map(\.who), ["You:", "Eden Code:"])
-        XCTAssertEqual(found.chats.first?.snippet, "Add passkey sign-in to the site.")
-        let at = try XCTUnwrap(found.chats.first?.at), reply = try XCTUnwrap(found.chats.last?.at)
-        XCTAssertEqual(reply.timeIntervalSince(at), 180, accuracy: 1)  // the message, then the reply
+        XCTAssertEqual(found.chats.map(\.who), ["You:", "Eden Code:", "Eden Code:"])
+        XCTAssertEqual(found.chats.first?.snippet, "Add passkey sign-in to the site. Keep email links as the fallback.")
+        XCTAssertEqual(found.chats.dropFirst().map { String($0.snippet.prefix(18)) }, ["Done with the code", "On it. Passkeys ne"])
+        let at = try XCTUnwrap(found.chats.first?.at), reply = try XCTUnwrap(found.chats[1].at)
+        XCTAssertEqual(reply.timeIntervalSince(at), 300, accuracy: 1)  // the message, then the reply 5 min later
         XCTAssertEqual(found.files.map(\.path), ["worker/src/auth/passkey.ts", "migrations/0042_passkeys.sql",
                                                  "worker/src/auth/passkey.test.ts", "docs/passkeys.md"])
         XCTAssertEqual(found.code.prefix(2).map { "\($0.path):\($0.line)" }, ["worker/src/auth/passkey.ts:18", "web/chat/sign-in.js:112"])

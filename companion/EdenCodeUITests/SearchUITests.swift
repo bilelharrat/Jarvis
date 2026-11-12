@@ -88,8 +88,7 @@ final class SearchUITests: EdenUITestCase {
         XCTAssertTrue(labelled(startingWith: "File migrations/0042_passkeys.sql").exists)
         XCTAssertTrue(app.buttons["Show all 4 files"].exists, "no Show all on Files")
         XCTAssertTrue(app.buttons["Show all 6 lines of code"].exists, "no Show all on Code")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all' AND label ENDSWITH 'chats'")).firstMatch.exists,
-                       "Show all on two chats")
+        XCTAssertTrue(app.buttons["Show all 3 chats"].exists, "no Show all on Chats")  // (02-search-a: "Show all 5")
         XCTAssertTrue(labelled(startingWith: "Code in worker/src/auth/passkey.ts, line 18").exists)
         XCTAssertTrue(labelled(startingWith: "Function verifyPasskey in worker/src/auth/passkey.ts, line 18").exists)
         XCTAssertTrue(labelled(startingWith: "Class PasskeyStore in worker/src/auth/store.ts, line 7").exists)
