@@ -169,8 +169,10 @@ struct SearchNoteRow: View {
                 Image(systemName: "wifi.slash").accessibilityHidden(true)
             case .olderMac, .cutShort:
                 Image(systemName: "info.circle").accessibilityHidden(true)
+            case .unpaired:
+                Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
             }
-            Text(words)
+            Text(Self.words(note))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.eden(size: 13))
@@ -183,11 +185,12 @@ struct SearchNoteRow: View {
         .accessibilityAddTraits(note == .searching ? .updatesFrequently : [])
     }
 
-    private var words: String {
+    static func words(_ note: SearchResults.Note) -> String {
         switch note {
         case .searching: "Searching your Mac…"
         case .offline: "Can’t reach your Mac. These are the session names on this iPhone that match."
         case .olderMac: "Eden Code on your Mac can’t search yet: update it there. These are the session names on this iPhone that match."
+        case .unpaired: "Your Mac doesn’t know this iPhone anymore: pair it again in Settings. These are the session names on this iPhone that match."
         case .cutShort: "Your Mac stopped searching the code at its time limit. Type more to narrow it."
         }
     }

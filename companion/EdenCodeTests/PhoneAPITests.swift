@@ -522,8 +522,19 @@ actor Recorder: CodeBackend {
     func termResize(term: String, cols: Int, rows: Int) async throws {}
     func termClose(term: String) async throws {}
 
-    func home() async throws -> PhoneHome { homeNow }
+    func home() async throws -> PhoneHome {
+        if let error = fails["home"] { throw error }
+        return homeNow
+    }
     func options() async throws -> PhoneOptions { PhoneOptions() }
+
+    /// What a call throws while it's set ("home", "session", "usage", "new"): a Mac that can't
+    /// be reached, a relay that's down, a 401, an answer that can't be read.
+    var fails: [String: Error] = [:]
+    func fail(_ call: String, with error: Error?) { fails[call] = error }
+    /// The long poll's waits on the Mac, and the ones let go of before the Mac answered.
+    var waits = 0
+    var waitsLetGo = 0
 
     /// A session's entries, answered as a Mac does: 200 at a time from after; with tail (unless
     /// it plays an older Mac), the newest first and older pages before an entry.
@@ -538,7 +549,11 @@ actor Recorder: CodeBackend {
     }
 
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView {
-        if wait > 0 && transcript.allSatisfy({ $0.i <= after }) { try await Task.sleep(for: .seconds(wait)) }
+        if let error = fails["session"] { throw error }
+        if wait > 0 && transcript.allSatisfy({ $0.i <= after }) {
+            waits += 1
+            do { try await Task.sleep(for: .seconds(wait)) } catch { waitsLetGo += 1; throw error }
+        }
         asked.append("after \(after)")
         var view = PhoneView(id: id)
         let found = transcript.filter { $0.i > after }
@@ -550,6 +565,7 @@ actor Recorder: CodeBackend {
     }
 
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        if let error = fails["session"] { throw error }
         guard knowsTail, tail > 0, before > 0 || after == 0 else {
             return try await session(id: id, after: after, seen: seen, v: v, wait: wait)
         }
@@ -578,7 +594,10 @@ actor Recorder: CodeBackend {
     func failAnswers(_ error: JarvisError?) { answerFails = error }
     func setMode(id: Int, mode: String) async throws -> PhoneOK { calls.append("mode \(mode)"); return PhoneOK(ok: true) }
     func setModel(id: Int, ref: String) async throws -> PhoneOK { calls.append("model \(ref)"); return PhoneOK(ok: true) }
-    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK { PhoneOK(ok: true, id: 1) }
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
+        if let error = fails["new"] { throw error }
+        return PhoneOK(ok: true, id: 1)
+    }
     /// What the archive answers (a Mac that didn't take it says no).
     var archives = true
     var homeNow = PhoneHome()
@@ -598,7 +617,10 @@ actor Recorder: CodeBackend {
     func receipts(id: Int) async throws -> PhoneReceipts { PhoneReceipts(receipts: []) }
     func todos() async throws -> PhoneTodos { PhoneTodos(cards: []) }
     func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true) }
-    func usage() async throws -> PhoneUsage { PhoneUsage() }
+    func usage() async throws -> PhoneUsage {
+        if let error = fails["usage"] { throw error }
+        return PhoneUsage()
+    }
     func openPullRequest(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
 }
 

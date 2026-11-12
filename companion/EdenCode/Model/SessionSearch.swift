@@ -252,6 +252,8 @@ final class SessionSearch {
         case offline
         /// The Mac's Eden Code has no search yet (an older version).
         case olderMac
+        /// The Mac doesn't know this iPhone anymore (401): it has to be paired again.
+        case unpaired
     }
 
     /// What's typed in the search field.
@@ -426,7 +428,11 @@ final class SessionSearch {
                 return
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
-                let why: Fallback = (error as? JarvisError) == .unsupported ? .olderMac : .offline
+                let why: Fallback = switch error as? JarvisError {
+                case .unsupported?: .olderMac
+                case .unpaired?, .notPinned?: .unpaired
+                default: .offline
+                }
                 if fallback != why { fallback = why }
                 if searching { searching = false }
                 return
@@ -490,7 +496,11 @@ struct SearchResults: Equatable {
         case searching
         case offline
         case olderMac
+        case unpaired
         case cutShort
+
+        /// Why the titles on this iPhone show instead of the Mac's answer (nil: they don't).
+        var why: Note? { self == .offline || self == .olderMac || self == .unpaired ? self : nil }
     }
 
     var sessions: [PhoneSearch.Session] = []
@@ -560,6 +570,7 @@ struct SearchResults: Equatable {
             switch search.fallback {
             case .offline?: out.note = .offline
             case .olderMac?: out.note = .olderMac
+            case .unpaired?: out.note = .unpaired
             case nil: out.note = nil
             }
         }

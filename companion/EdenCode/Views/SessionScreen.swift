@@ -695,7 +695,7 @@ struct SessionScreen: View {
                     answered.insert(card.id)
                     replyingTo = nil
                 } else {
-                    draft.text = message
+                    draft.text = Self.putBack(message, into: draft.text)
                     model?.said = "Your Mac didn’t take that answer. Your words are back in the box."
                 }
             }
@@ -705,8 +705,16 @@ struct SessionScreen: View {
         following = true
         Task {
             let sent = await model?.send(message, steer: steer, pictures: attached) ?? false
-            if !sent { draft.text = message; pictures = attached }
+            if !sent { draft.text = Self.putBack(message, into: draft.text); pictures = attached + pictures }
         }
+    }
+
+    /// A message that didn't go, back in the box, before anything typed since it was sent (a
+    /// send can take a while to fail: what was typed meanwhile stays too).
+    static func putBack(_ message: String, into typed: String) -> String {
+        if typed.trimmed.isEmpty { return message }
+        if message.trimmed.isEmpty { return typed }
+        return message + "\n" + typed
     }
 
     /// Pictures from the photo picker as JPEGs the Mac's composer takes (at most 8 MB each).

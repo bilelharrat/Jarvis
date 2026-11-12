@@ -42,12 +42,31 @@ struct EdenCodeProblem: Equatable, Sendable {
         case .rejected(let message) where message.contains("Open on my phone") || message.contains("Hand off to phone"):
             self.init(.switchedOff, "Turned off on your Mac",
                       "Turn on Eden Code on your phone on the Mac: Eden Code › More › Open on my phone.", .retry)
+        case .server(let status, _) where Self.relayDown(status):
+            // (Eden's relay, or what's in front of it, answering for a Mac it can't reach.)
+            self.init(.unreachable, "Can’t reach your Mac",
+                      "Eden’s relay isn’t getting through to your Mac right now. Eden Code tries again by itself.", .retry)
+        case .server(_, let message):
+            self.init(.other, "Your Mac had a problem",
+                      Self.said(message) ?? "Try again in a moment. If it keeps happening, restart Eden Code on your Mac.", .retry)
+        case .unavailable:
+            self.init(.other, "Your Mac can’t do that right now", "Try again in a moment.", .retry)
+        case .notJarvis:
+            // An answer that isn't what the Mac sends: empty, cut off, or someone else's page
+            // (a hotel's sign-in page, say).
+            self.init(.other, Self.nonsense.title, Self.nonsense.message, .retry)
         case .some(let jarvis):
             self.init(.other, Self.ours(jarvis.title), Self.ours(jarvis.message), .retry)
+        case .none where error is DecodingError:
+            self.init(.other, Self.nonsense.title, Self.nonsense.message, .retry)
         case .none:
-            self.init(.other, "Something went wrong", error.localizedDescription, .retry)
+            self.init(.other, "Something went wrong", "Try again in a moment.", .retry)
         }
     }
+
+    /// An answer that can't be read.
+    private static let nonsense = (title: "Your Mac’s answer didn’t make sense",
+                                   message: "Try again. If it keeps happening, update Eden Code on your Mac and on this iPhone.")
 
     init(_ kind: Kind, _ title: String, _ message: String, _ action: Action) {
         self.kind = kind
@@ -59,6 +78,19 @@ struct EdenCodeProblem: Equatable, Sendable {
     /// The shared words, with this app's name.
     static func ours(_ text: String) -> String {
         text.replacingOccurrences(of: "Eden Secretary", with: "Eden Code")
+    }
+
+    /// The statuses a relay (or a proxy in front of it) answers with when what's behind it
+    /// doesn't: bad gateway, gateway timeout, Cloudflare's 520 to 530.
+    static func relayDown(_ status: Int) -> Bool {
+        status == 502 || status == 504 || (520...530).contains(status)
+    }
+
+    /// The Mac's own words for a problem, when it gave some (not a web page, not "HTTP 500").
+    private static func said(_ message: String?) -> String? {
+        guard let message = message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty,
+              message.count < 300, !message.contains("<") else { return nil }
+        return ours(message)
     }
 }
 
