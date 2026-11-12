@@ -80,6 +80,7 @@ struct UsageTodayCard: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Today").font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.muted)
+                .accessibilityHidden(true)  // (The amount says it: "Today, $4.51".)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) { amount; capWords }
                 VStack(alignment: .leading, spacing: 2) { amount; capWords }
@@ -92,6 +93,11 @@ struct UsageTodayCard: View, Equatable {
                         bar(model)
                     }
                 }
+                // (One element for VoiceOver, model by model: each line alone was a 17 pt
+                // element, under the 44 pt Apple's audit asks of one.)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(usage.models.map { "\($0.name), \(Money.text($0.cost))" }.joined(separator: ". "))
+                .accessibilityAddTraits(.isStaticText)
             }
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
@@ -104,6 +110,8 @@ struct UsageTodayCard: View, Equatable {
             .font(.eden(size: 40, weight: .bold)).tracking(-0.3).monospacedDigit()
             .foregroundStyle(EdenTheme.ink)
             .lineLimit(1).minimumScaleFactor(0.7)
+            // (A label with a word: "$4.51" alone was "not human-readable" to Apple's audit.)
+            .accessibilityLabel("Today, \(Money.text(usage.today))")
             .accessibilityIdentifier("usage.today")
     }
 
@@ -145,8 +153,6 @@ struct UsageTodayCard: View, Equatable {
             }
         }
         .font(.eden(size: 14))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(model.name), \(Money.text(model.cost))")
     }
 }
 

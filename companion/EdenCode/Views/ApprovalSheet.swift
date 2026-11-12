@@ -280,6 +280,8 @@ struct CompactAskCard: View {
         .buttonStyle(.plain)
         .padding(.vertical, -4)
         .accessibilityElement(children: .ignore)
+        // (Its own words replace the button's, and with them went "button" for VoiceOver.)
+        .accessibilityAddTraits(card.command.isEmpty ? [] : .isButton)
         .accessibilityLabel(card.command.isEmpty ? card.line : "\(card.line). Command: \(card.command)")
         .accessibilityHint(card.command.isEmpty ? "" : whole ? "Shows the command's first line" : "Shows the whole command")
         .contextMenu {
