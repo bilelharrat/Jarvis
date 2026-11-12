@@ -73,10 +73,32 @@ final class AccessibilityUITests: EdenUITestCase {
         pause(1)
         shot("big-comment-sheet")
         XCTAssertTrue(send.isHittable, "Send to session is off the sheet")
-        app.buttons["Cancel"].tap()
+        // One above the other, each the sheet's width: side by side they broke "Can-cel".
+        let cancel = app.buttons["Cancel"]
+        XCTAssertGreaterThan(cancel.frame.width, app.frame.width * 0.75, "Cancel's words broke beside Send")
+        XCTAssertGreaterThan(send.frame.width, app.frame.width * 0.75, "Send to session's words broke beside Cancel")
+        XCTAssertLessThan(cancel.frame.maxY, send.frame.minY + 1, "the two buttons stand one above the other")
+        cancel.tap()
         XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
         pause(1)
         XCTAssertEqual(try findings(.textClipped), [])
+    }
+
+    /// The commit sheet at the largest text size: Cancel and Commit stand one above the other,
+    /// each the sheet's width, their words whole.
+    func testTheCommitSheetKeepsItsWordsAtTheLargestTextSizes() throws {
+        launch("changes:5", biggest)
+        let commit = app.buttons["Commit"]
+        XCTAssertTrue(commit.waitForExistence(timeout: 10))
+        commit.tap()
+        let now = app.buttons["commit-now"]
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        pause(1)
+        shot("big-commit-sheet")
+        let cancel = app.buttons["Cancel"]
+        XCTAssertGreaterThan(cancel.frame.width, app.frame.width * 0.75, "Cancel's words broke beside Commit")
+        XCTAssertGreaterThan(now.frame.width, app.frame.width * 0.75, "Commit's words broke beside Cancel")
+        XCTAssertLessThan(cancel.frame.maxY, now.frame.minY + 1, "the two buttons stand one above the other")
     }
 
     /// At the largest text size the two-button rows grow for their words, and Changes' title

@@ -458,6 +458,7 @@ struct CommitSheet: View {
     @State private var draft = DraftText()
     @State private var writing = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = BodyCount.tick("CommitSheet")
@@ -497,16 +498,22 @@ struct CommitSheet: View {
             .buttonStyle(.glass)
             .disabled(writing)
             .accessibilityHint("Your Mac writes a message for these changes")
-            HStack {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                Spacer()
+            // (one above the other at the accessibility sizes, each the sheet's width: side by
+            // side their words broke)
+            let stacked = typeSize.isAccessibilitySize
+            let buttons = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout())
+            buttons {
+                Button { dismiss() } label: {
+                    Text("Cancel").frame(maxWidth: stacked ? .infinity : nil)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                if !stacked { Spacer() }
                 Button {
                     let message = draft.text
                     Task { if await model.commit(message: message) { dismiss() } }
                 } label: {
-                    Text(model.busy ? "Committing…" : "Commit")
+                    Text(model.busy ? "Committing…" : "Commit").frame(maxWidth: stacked ? .infinity : nil)
                 }
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)

@@ -419,19 +419,31 @@ struct CommentSheet: View {
     var send: (String) -> Void
     @State private var draft = DraftText()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         let _ = BodyCount.tick("CommentSheet")
+        // On the iPhone at the accessibility sizes the two buttons stand one above the other,
+        // each the sheet's width: side by side they broke their words ("Can-cel"). (The iPad's
+        // sheet is as it was.)
+        let stacked = typeSize.isAccessibilitySize && width == .compact
+        let buttons = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 12) {
             Text("\((path as NSString).lastPathComponent):\(line.number)").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
             DiffLine(line: line).clipShape(.rect(cornerRadius: 8))
             CommentField(draft: draft)
-            HStack {
-                Button("Cancel") { dismiss() }.buttonStyle(.glass)
-                Spacer()
-                Button("Send to session") {
+            buttons {
+                Button { dismiss() } label: {
+                    Text("Cancel").frame(maxWidth: stacked ? .infinity : nil)
+                }
+                .buttonStyle(.glass)
+                if !stacked { Spacer() }
+                Button {
                     send(draft.text.trimmed)
                     dismiss()
+                } label: {
+                    Text("Send to session").frame(maxWidth: stacked ? .infinity : nil)
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(draft.empty)
