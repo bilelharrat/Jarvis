@@ -330,12 +330,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        # Only Apple's own encryption: HTTPS through URLSession (pinned by the certificate's
-        # SHA-256), the Keychain.
+        # Only Apple's own encryption, no algorithm of our own and no third-party crypto: HTTPS
+        # through URLSession (pinned by the certificate's SHA-256, end to end through the relay),
+        # CryptoKit's ChaChaPoly and HKDF for the words the Mac seals into a notification
+        # (EdenCodeCommon/Sealed.swift), the Keychain. App Store Connect's export answer: "None of
+        # the algorithms mentioned above" (Eden Code/docs/app-store/CHECKLIST.md).
         ITSAppUsesNonExemptEncryption: false
-        NSLocalNetworkUsageDescription: Eden Code finds Eden on your Mac and talks to it over your network.
-        NSBonjourServices:
-          - _jarvis._tcp
+        # (No NSBonjourServices: the app browses for nothing; a typed my-mac.local is plain DNS.)
+        NSLocalNetworkUsageDescription: Eden Code connects to Eden Code on your Mac over your network, to show your sessions and send what you ask.
         NSSpeechRecognitionUsageDescription: Turns what you say into a message for your Eden Code session, on your iPhone when it can.
         NSMicrophoneUsageDescription: Listens while you dictate a message to Eden Code.
         NSCameraUsageDescription: Scans the pairing code your Mac shows in Eden Code › On your phone. Nothing is recorded or sent.
@@ -344,8 +346,9 @@ targets:
           - CFBundleURLName: com.askeden.jarvis.edencode.open
             CFBundleURLSchemes:
               - edencode
+        # The app's own background colour light and dark (EdenBackground's base), not a blue flash.
         UILaunchScreen:
-          UIColorName: AccentColor
+          UIColorName: LaunchBackground
           UIImageRespectsSafeAreaInsets: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

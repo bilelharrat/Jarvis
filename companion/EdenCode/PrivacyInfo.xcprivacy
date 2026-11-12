@@ -1,15 +1,48 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<!-- Eden Code talks only to the owner's own Mac (pinned TLS, or the owner's relay): nothing is
-     collected by the developer and nothing tracks. App Store Connect's privacy answers must say the same. -->
+<!-- Eden Code talks to the owner's own Mac: straight over pinned TLS, or through askeden.com's
+     relay, which carries TLS it can't read. Sessions, messages, code, pictures and dictation go
+     only to that Mac. What the developer's server does get, only when this iPhone is signed in
+     to an Eden account and the relay is used: the account's sign-in for this device (its user
+     and device IDs; askeden.com notes when the device was last seen, hourly), to put the
+     connection through. Hence User ID and Device ID, linked to the owner, for the app's
+     function, never tracking. Nothing else is collected; no third-party code.
+     Required-reason APIs: UserDefaults only (the app's own, CA92.1; no App Group suite), no
+     file timestamps, boot time, disk space or keyboards (checked 2026-11-12).
+     App Store Connect's privacy answers must say the same: Eden Code/docs/app-store/CHECKLIST.md. -->
 <dict>
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>

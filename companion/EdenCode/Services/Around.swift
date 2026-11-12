@@ -289,12 +289,7 @@ final class EdenLiveActivities {
     }
 
     private static func app() -> (bundle: String, environment: String) {
-        #if DEBUG
-        let environment = "development"
-        #else
-        let environment = "production"
-        #endif
-        return (Bundle.main.bundleIdentifier ?? "com.askeden.jarvis.edencode", environment)
+        (Bundle.main.bundleIdentifier ?? "com.askeden.jarvis.edencode", PushEnvironment.current)
     }
 }
 

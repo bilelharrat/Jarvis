@@ -285,11 +285,7 @@ final class EdenCodeStore {
     func registerPush(token: String) async {
         if demo { return }
         let bundle = Bundle.main.bundleIdentifier ?? "com.askeden.jarvis.edencode"
-        #if DEBUG
-        let environment = "development"
-        #else
-        let environment = "production"
-        #endif
+        let environment = PushEnvironment.current  // (sandbox or production, as the Mac names them)
         for mac in macs where mac.isPinned {
             try? await mac.api.registerPush(token: token, environment: environment, bundleID: bundle)
         }
