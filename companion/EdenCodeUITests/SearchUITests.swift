@@ -37,6 +37,15 @@ final class SearchUITests: EdenUITestCase {
         let field = openSearch()
         XCTAssertTrue(app.staticTexts["Recent"].waitForExistence(timeout: 5), "no Recent")
         wait("the keyboard") { self.app.keyboards.firstMatch.exists }
+        // VoiceOver keeps to the search: it is one modal element (an alert to the UI tests) with
+        // the field, Close and the rows in it, and nothing else is. (The tests' queries still
+        // find the list under it: they don't keep to a modal element as VoiceOver does.)
+        XCTAssertEqual(app.alerts.count, 1, "the search isn't one modal element")
+        let modal = app.alerts.firstMatch
+        XCTAssertTrue(modal.textFields["Search sessions, chats and code"].exists, "the field isn't in the modal search")
+        XCTAssertTrue(modal.buttons["Close search"].exists, "Close isn't in the modal search")
+        XCTAssertTrue(modal.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Session: Passkey sign-in")).firstMatch.exists,
+                      "the recent sessions aren't in the modal search")
         // The ones at work first, then the newest first; a word only for Working, Needs your OK
         // and Failed.
         let share = labelled(startingWith: "Session: Fix share-sheet crash")
@@ -63,7 +72,9 @@ final class SearchUITests: EdenUITestCase {
         let field = openSearch()
         field.typeText("passkey")
         XCTAssertTrue(app.staticTexts["Symbols"].waitForExistence(timeout: 10), "no Symbols group")
-        let titles = ["Sessions", "Chats", "Files", "Code", "Symbols"].map { app.staticTexts[$0] }
+        // (The search's own titles, in its scroll view: the UI tests' queries also find the list
+        // under it, its "Sessions" too; they don't keep to a modal element as VoiceOver does.)
+        let titles = ["Sessions", "Chats", "Files", "Code", "Symbols"].map { app.scrollViews.staticTexts[$0] }
         for (above, below) in zip(titles, titles.dropFirst()) {
             XCTAssertLessThan(above.frame.minY, below.frame.minY, "\(above.label) isn't above \(below.label)")
         }

@@ -61,7 +61,10 @@ struct SearchScreen: View {
             .scrollDismissesKeyboard(.immediately)
         }
         .background { EdenBackground() }
-        // (Over the whole screen: VoiceOver stays in it, as in a sheet.)
+        // (Over the whole screen: VoiceOver stays in it, as in a sheet. The modal trait is an
+        // element's: on the stack alone it went to two of its pieces (its background and the
+        // field's magnifier, two modal elements of their own), so the screen is one container.)
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .onAppear {
             typing = true
