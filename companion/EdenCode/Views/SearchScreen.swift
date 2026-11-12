@@ -105,12 +105,10 @@ struct SearchRecentList: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
         }
         ForEach(recent) { session in
-            FoundSessionRow(title: session.title, project: session.project,
+            FoundSessionRow(id: session.id, title: session.title, project: session.project,
                             status: home.needsYou(session) ? .needsYou : session.status,
-                            words: "", selected: session.id == store.openSession) {
-                store.open(session: session.id)
-            }
-            .equatable()
+                            words: "", selected: session.id == store.openSession)
+                .equatable()
         }
     }
 }
@@ -157,30 +155,28 @@ struct SearchFoundList: View {
                     let now = live[found.id]
                     let status = now.map { store.home.needsYou($0) ? .needsYou : $0.status } ?? found.status
                     let reason = Self.says(found.title, found.project, results.words) ? "" : found.snippet
-                    FoundSessionRow(title: found.title, project: found.project, status: status, snippet: reason,
-                                    words: results.words, selected: found.id == store.openSession) {
-                        store.open(session: found.id)
-                    }
-                    .equatable()
+                    FoundSessionRow(id: found.id, title: found.title, project: found.project, status: status, snippet: reason,
+                                    words: results.words, selected: found.id == store.openSession)
+                        .equatable()
                 }
             case .chats:
                 ForEach(results.chats.prefix(shown)) { chat in
-                    FoundChatRow(chat: chat, words: results.words) { store.open(session: chat.session) }
+                    FoundChatRow(chat: chat, words: results.words)
                         .equatable()
                 }
             case .files:
                 ForEach(results.files.prefix(shown)) { file in
-                    FoundFileRow(file: file, words: results.words) { search.choose(project: file.project) }
+                    FoundFileRow(file: file, words: results.words)
                         .equatable()
                 }
             case .code:
                 ForEach(results.code.prefix(shown)) { line in
-                    FoundCodeRow(code: line, words: results.words) { search.choose(project: line.project) }
+                    FoundCodeRow(code: line, words: results.words)
                         .equatable()
                 }
             case .symbols:
                 ForEach(results.symbols.prefix(shown)) { symbol in
-                    FoundSymbolRow(symbol: symbol, words: results.words) { search.choose(project: symbol.project) }
+                    FoundSymbolRow(symbol: symbol, words: results.words)
                         .equatable()
                 }
             }
@@ -286,18 +282,32 @@ struct SearchingRow: View {
 
 // MARK: - The rows
 
+/// What a result does when it's tapped: opens its session, or keeps the search to its project.
+/// (A value, not a closure: a row holding a closure is never the same row twice to SwiftUI,
+/// which drew every row again when "Searching…" came, 2026-11-11.)
+enum FoundTap: Equatable {
+    case session(Int)
+    case project(String)
+}
+
 /// A row: the drawer's rows at full width (16 pt name, 13 pt line under it), one button with
 /// its own words for VoiceOver, lit under the finger and when it's the open session.
 private struct FoundRow<Content: View>: View {
     var label: String
     var hint: String
     var selected = false
-    var action: () -> Void
+    var tap: FoundTap
     @ViewBuilder var content: Content
+    @Environment(EdenCodeStore.self) private var store
 
     var body: some View {
         let _ = BodyCount.tick("FoundRow")
-        Button(action: action) {
+        Button {
+            switch tap {
+            case .session(let id): store.open(session: id)
+            case .project(let project): store.search.choose(project: project)
+            }
+        } label: {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
@@ -348,17 +358,17 @@ private struct FoundRowLight: View {
 /// that status's ink (Working blue, Needs your OK orange, Failed red); a spinner or a dot on
 /// the right for those. Under them, why it was found when its name doesn't say.
 struct FoundSessionRow: View, Equatable {
+    var id: Int
     var title: String
     var project: String
     var status: CodeStatus
     var snippet = ""
     var words: String
     var selected = false
-    var action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: Self, b: Self) -> Bool {
-        a.title == b.title && a.project == b.project && a.status == b.status && a.snippet == b.snippet
+        a.id == b.id && a.title == b.title && a.project == b.project && a.status == b.status && a.snippet == b.snippet
             && a.words == b.words && a.selected == b.selected
     }
 
@@ -375,7 +385,7 @@ struct FoundSessionRow: View, Equatable {
         let line = [project, word ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         let big = typeSize.isAccessibilitySize
         FoundRow(label: ["Session: \(title)", line, snippet].filter { !$0.isEmpty }.joined(separator: ". "),
-                 hint: "Opens the session", selected: selected, action: action) {
+                 hint: "Opens the session", selected: selected, tap: .session(id)) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     MarkedText(text: title, words: words)
@@ -412,7 +422,6 @@ struct FoundSessionRow: View, Equatable {
 struct FoundChatRow: View, Equatable {
     var chat: PhoneSearch.Chat
     var words: String
-    var action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: Self, b: Self) -> Bool { a.chat == b.chat && a.words == b.words }
@@ -422,7 +431,7 @@ struct FoundChatRow: View, Equatable {
         let big = typeSize.isAccessibilitySize
         let said = [chat.who, chat.snippet].filter { !$0.isEmpty }.joined(separator: " ")
         FoundRow(label: ["Chat in \(chat.title)", said, when].filter { !$0.isEmpty }.joined(separator: ". "),
-                 hint: "Opens the session", action: action) {
+                 hint: "Opens the session", tap: .session(chat.session)) {
             VStack(alignment: .leading, spacing: 2) {
                 let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                                  : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -444,7 +453,6 @@ struct FoundChatRow: View, Equatable {
 struct FoundFileRow: View, Equatable {
     var file: PhoneSearch.File
     var words: String
-    var action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: Self, b: Self) -> Bool { a.file == b.file && a.words == b.words }
@@ -454,7 +462,7 @@ struct FoundFileRow: View, Equatable {
         let folder = (file.path as NSString).deletingLastPathComponent
         let big = typeSize.isAccessibilitySize
         FoundRow(label: "File \(file.path)" + (file.project.isEmpty ? "" : ", in \(file.project)"),
-                 hint: "Shows \(file.project.isEmpty ? "its project" : file.project)’s sessions", action: action) {
+                 hint: "Shows \(file.project.isEmpty ? "its project" : file.project)’s sessions", tap: .project(file.project)) {
             VStack(alignment: .leading, spacing: 2) {
                 MarkedText(text: name, words: words)
                     .font(.eden(size: 15, design: .monospaced)).foregroundStyle(EdenTheme.ink).lineLimit(big ? 3 : 1)
@@ -471,7 +479,6 @@ struct FoundFileRow: View, Equatable {
 struct FoundCodeRow: View, Equatable {
     var code: PhoneSearch.Code
     var words: String
-    var action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: Self, b: Self) -> Bool { a.code == b.code && a.words == b.words }
@@ -481,7 +488,7 @@ struct FoundCodeRow: View, Equatable {
         let text = SearchMarks.window(line, words: words)
         let big = typeSize.isAccessibilitySize
         FoundRow(label: "Code in \(code.path), line \(code.line)" + (code.project.isEmpty ? "" : ", in \(code.project)") + ": \(line.prefix(200))",
-                 hint: "Shows \(code.project.isEmpty ? "its project" : code.project)’s sessions", action: action) {
+                 hint: "Shows \(code.project.isEmpty ? "its project" : code.project)’s sessions", tap: .project(code.project)) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(code.path):\(code.line)")
                     .font(.eden(size: 12, design: .monospaced)).foregroundStyle(EdenTheme.muted)
@@ -497,7 +504,6 @@ struct FoundCodeRow: View, Equatable {
 struct FoundSymbolRow: View, Equatable {
     var symbol: PhoneSearch.Symbol
     var words: String
-    var action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: Self, b: Self) -> Bool { a.symbol == b.symbol && a.words == b.words }
@@ -506,7 +512,7 @@ struct FoundSymbolRow: View, Equatable {
         let big = typeSize.isAccessibilitySize
         FoundRow(label: [symbol.kind.isEmpty ? "Symbol" : symbol.kind.capitalized, symbol.name].joined(separator: " ")
                     + " in \(symbol.path), line \(symbol.line)" + (symbol.project.isEmpty ? "" : ", in \(symbol.project)"),
-                 hint: "Shows \(symbol.project.isEmpty ? "its project" : symbol.project)’s sessions", action: action) {
+                 hint: "Shows \(symbol.project.isEmpty ? "its project" : symbol.project)’s sessions", tap: .project(symbol.project)) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(symbol.mark).font(.eden(size: 14, weight: .semibold)).foregroundStyle(EdenTheme.accent)
