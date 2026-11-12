@@ -231,14 +231,17 @@ final class ChangesUITests: EdenUITestCase {
         XCTAssertTrue(row("generated.js").waitForExistence(timeout: 10))
         row("generated.js").tap()
         XCTAssertTrue(element("export function block1(), line 1").waitForExistence(timeout: 5))
-        let last = element("export function block40(), line 5851")
+        // Its end: Mark reviewed comes after its last row. (Hard flicks: at .fast, 80 of them
+        // read some 80,000 points, about the file's length with nothing to spare.)
+        let end = app.buttons["mark-reviewed"]
         var swipes = 0
         let start = Date()
-        while !last.exists && swipes < 80 {
-            app.swipeUp(velocity: .fast)
+        while !end.exists && swipes < 60 {
+            app.swipeUp(velocity: XCUIGestureVelocity(rawValue: 8000))
             swipes += 1
         }
-        XCTAssertTrue(last.exists, "the 40th change never came after \(swipes) swipes")
+        XCTAssertTrue(end.exists, "the file's end never came after \(swipes) swipes")
+        XCTAssertTrue(element("export function block40(), line 5851").exists, "the 40th change")
         print(String(format: "EDENSPEED big-file swipes=%d in %.1f s", swipes, Date().timeIntervalSince(start)))
         shot("changes-6-big-file-end")
     }

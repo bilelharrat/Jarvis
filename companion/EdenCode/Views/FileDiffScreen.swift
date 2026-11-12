@@ -16,7 +16,9 @@ struct FileDiffScreen: View {
     @State private var commenting: CommentTarget?
     @State private var confirmDiscard = false
     @State private var committing = false
-    /// The bars' heights over the pages (the pages scroll under them).
+    /// The bars' heights over the pages (the pages scroll under them): the header's grows with
+    /// the text size, so the card starts under it, never behind it.
+    @State private var topBar: CGFloat = 55
     @State private var bottomBar: CGFloat = 150
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -39,6 +41,9 @@ struct FileDiffScreen: View {
 
     var body: some View {
         @Bindable var model = model
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        #endif
         GeometryReader { geo in
             pager(width: geo.size.width)
         }
@@ -48,6 +53,7 @@ struct FileDiffScreen: View {
                 .padding(.top, 5)
                 .padding(.bottom, 6)
                 .background { GBarScrim(edge: .top) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBar = $0 }
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
@@ -86,20 +92,22 @@ struct FileDiffScreen: View {
         }
         .discardDialog(model: model, isPresented: $confirmDiscard)
         .sheet(isPresented: $committing) { CommitSheet(model: model) }
-        .accessibilityAction(named: "Next file") { step(1) }
-        .accessibilityAction(named: "Previous file") { step(-1) }
     }
 
     // MARK: - The pages
 
     private func pager(width: CGFloat) -> some View {
         let page = max(200, width - 28)
+        #if DEBUG
+        if FilePage.explain { print("EDENWHY pager width=\(width) top=\(topBar) bottom=\(bottomBar)") }
+        #endif
         return ScrollView(.horizontal) {
             LazyHStack(spacing: 6) {
                 ForEach(files) { file in
                     FilePage(file: model.shown(file),
                              comments: model.comments(on: file.path),
                              opened: model.opened[file.path] ?? [:],
+                             top: topBar + 6,
                              bottom: bottomBar + 12,
                              model: model,
                              actions: actions)
@@ -182,6 +190,9 @@ struct FileDiffScreen: View {
         .gGlass(Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+        // (on the title, not the whole screen: there they landed on the card's first line)
+        .accessibilityAction(named: "Next file") { step(1) }
+        .accessibilityAction(named: "Previous file") { step(-1) }
     }
 
     // MARK: - The swipe hint: page dots, the next file's name
@@ -267,20 +278,31 @@ struct FilePage: View, Equatable {
     var file: PhoneChanges.File
     var comments: [SentComment]
     var opened: [Int: [String]]
+    /// Room left over the card and under it for the bars (they grow with the text size).
+    var top: CGFloat
     var bottom: CGFloat
     var model: ChangesModel
     var actions: Actions
     /// Rows made so far: a long file's come in pages as it's read down.
     @State private var shown = FilePage.page
 
-    static let page = 400
+    static let page = 1000
+
+    #if DEBUG
+    /// For the speed tests: say why each page and row is drawn again (SwiftUI's own words).
+    static var explain = false
+    #endif
 
     static func == (a: FilePage, b: FilePage) -> Bool {
-        a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.bottom == b.bottom
+        a.file == b.file && a.comments == b.comments && a.opened == b.opened && a.top == b.top && a.bottom == b.bottom
     }
 
     var body: some View {
         let _ = BodyCount.tick("FilePage")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        let _ = FilePage.explain ? print("EDENWHY FilePage \(file.path) top=\(top) bottom=\(bottom)") : ()
+        #endif
         let rows = DiffRows.rows(file, comments: comments, opened: opened)
         let numbers = DiffNumberColumn(file: file, opened: opened)
         ScrollView(.vertical) {
@@ -298,10 +320,12 @@ struct FilePage: View, Equatable {
                         .equatable()
                 }
                 if rows.count > shown {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    // The next page of rows, made as this nears the screen (nothing spins: the
+                    // rows are here already, only not made yet).
+                    Color.clear
+                        .frame(height: 1)
                         .onAppear { shown += Self.page }
-                        .accessibilityLabel("More lines load as you scroll")
+                        .accessibilityHidden(true)
                 } else if file.toReview > 0 {
                     // At the file's end: every change left kept at once (its dot goes green).
                     MarkReviewedRow(path: file.path, left: file.toReview, model: model, review: actions.review)
@@ -311,7 +335,7 @@ struct FilePage: View, Equatable {
             .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 20, style: .continuous))
             .clipShape(.rect(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(EdenTheme.cardRim, lineWidth: 1))
-            .padding(.top, 61)
+            .padding(.top, top)
             .padding(.bottom, bottom)
         }
         .scrollIndicators(.hidden)
@@ -367,7 +391,9 @@ struct FileTop: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(file.path), \(file.added) added, \(file.removed) removed")
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
@@ -388,6 +414,10 @@ struct DiffRowView: View, Equatable {
 
     var body: some View {
         let _ = BodyCount.tick("DiffRowView")
+        #if DEBUG
+        let _ = FilePage.explain ? Self._printChanges() : ()
+        let _ = FilePage.explain ? print("EDENWHY DiffRowView \(row.id)") : ()
+        #endif
         switch row {
         case .note(_, let text):
             Text(text).font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
@@ -475,10 +505,9 @@ struct DiffRowView: View, Equatable {
             }
             .buttonStyle(.plain)
             .disabled(model.busy)
-            .accessibilityElement(children: .ignore)
+            // (on the button itself: a wrapping element made two buttons of it, 2026-11-11)
             .accessibilityLabel("Kept")
             .accessibilityHint("Tap to un-keep")
-            .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("kept-\(hunk)")
         case .fold(let start, let count):
             let opening = model.isOpening(path: path, start: start)
@@ -497,10 +526,8 @@ struct DiffRowView: View, Equatable {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(count) line\(count == 1 ? "" : "s") that didn’t change")
             .accessibilityHint(opening ? "Opening" : "Shows them")
-            .accessibilityAddTraits(.isButton)
         }
     }
 }
@@ -549,7 +576,8 @@ struct NumberedLine: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(line.kind == .added ? "Added" : line.kind == .removed ? "Removed" : "Line") \(line.number): \(line.text)")
+        // (its words without the indent: VoiceOver reads code, not the spaces before it)
+        .accessibilityLabel("\(line.kind == .added ? "Added" : line.kind == .removed ? "Removed" : "Line") \(line.number): \(text)")
     }
 
     /// A line's leading spaces (a tab counts 4) and the rest.
@@ -682,10 +710,8 @@ struct MarkReviewedRow: View {
         }
         .buttonStyle(.plain)
         .disabled(model.busy)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Mark reviewed")
         .accessibilityHint("Keeps the \(changes) left in this file")
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("mark-reviewed")
     }
 }

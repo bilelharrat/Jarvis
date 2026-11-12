@@ -216,23 +216,22 @@ struct FileRow: View, Equatable {
             .contentShape(.rect)
         }
         .buttonStyle(RowPress())
-        .overlay(alignment: .top) {
-            if divider {
-                Rectangle().fill(EdenTheme.ink.opacity(0.14)).frame(height: 0.5).padding(.leading, 32).accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .ignore)
+        // (on the button itself: a wrapping element made two buttons of each row, 2026-11-11)
         .accessibilityLabel("\(file.name)\(file.folder.isEmpty ? "" : " in \(file.folder)"). \(state.line). \(file.added) added, \(file.removed) removed.")
         .accessibilityHint("Opens its changes")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityActions {
+            if state.dot == .toReview {
+                Button("Mark reviewed", action: review)
+            }
+        }
         .contextMenu {
             if state.dot == .toReview {
                 Button("Mark reviewed", systemImage: "checkmark.circle", action: review)
             }
         }
-        .accessibilityActions {
-            if state.dot == .toReview {
-                Button("Mark reviewed", action: review)
+        .overlay(alignment: .top) {
+            if divider {
+                Rectangle().fill(EdenTheme.ink.opacity(0.14)).frame(height: 0.5).padding(.leading, 32).accessibilityHidden(true)
             }
         }
     }
@@ -315,7 +314,9 @@ struct ChangesBar: View {
             .accessibilityLabel("Commit")
             Button { Task { await model.createPullRequest() } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.pull").font(.eden(size: 15, weight: .semibold)).accessibilityHidden(true)
+                    PullRequestGlyph().stroke(EdenTheme.onInk, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
                     Text("Create PR").font(.eden(size: 15, weight: .semibold))
                 }
                 .foregroundStyle(EdenTheme.onInk)
@@ -373,6 +374,24 @@ struct CommitGlyph: Shape {
         var path = Path(ellipseIn: CGRect(origin: p(5, 5), size: CGSize(width: 6 * s, height: 6 * s)))
         path.move(to: p(1, 8)); path.addLine(to: p(5, 8))
         path.move(to: p(11, 8)); path.addLine(to: p(15, 8))
+        return path
+    }
+}
+
+/// The pull request mark (the mockups' ic-pr, on its 24-point grid): two rings, a line down
+/// from the first, and from the second a line up that turns back toward the first, arrowed.
+struct PullRequestGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let s = min(rect.width, rect.height) / 24
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
+        var path = Path()
+        path.addEllipse(in: CGRect(origin: p(3.4, 3.4), size: CGSize(width: 5.2 * s, height: 5.2 * s)))
+        path.addEllipse(in: CGRect(origin: p(15.4, 15.4), size: CGSize(width: 5.2 * s, height: 5.2 * s)))
+        path.move(to: p(6, 8.6)); path.addLine(to: p(6, 21))
+        path.move(to: p(13, 6)); path.addLine(to: p(16, 6))
+        path.addQuadCurve(to: p(18, 8), control: p(18, 6))
+        path.addLine(to: p(18, 15.4))
+        path.move(to: p(15.5, 3.5)); path.addLine(to: p(13, 6)); path.addLine(to: p(15.5, 8.5))
         return path
     }
 }

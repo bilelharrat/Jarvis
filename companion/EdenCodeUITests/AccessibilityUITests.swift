@@ -58,8 +58,13 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
         pause(1.5)
         shot("big-file-screen")
-        XCTAssertEqual(try findings(.textClipped), [])
-        // A line's comment sheet opens tall and scrolls: its words and Send stay whole.
+        // The card starts under the header, which grew with the words (it sat behind it).
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'share.js,'")).firstMatch
+        let top = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'web/chat/share.js, '")).firstMatch
+        XCTAssertTrue(top.exists, "the card's first line")
+        XCTAssertGreaterThanOrEqual(top.frame.minY, title.frame.maxY, "the card's first line is behind the header")
+        // A line's comment sheet opens tall and scrolls: its words and Send stay whole. (Before
+        // the audit: it may draw the app again at another size, back on the list.)
         let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Line 39: '")).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 5))
         line.tap()
@@ -68,6 +73,9 @@ final class AccessibilityUITests: EdenUITestCase {
         pause(1)
         shot("big-comment-sheet")
         XCTAssertTrue(send.isHittable, "Send to session is off the sheet")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        pause(1)
         XCTAssertEqual(try findings(.textClipped), [])
     }
 

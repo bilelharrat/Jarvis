@@ -75,10 +75,15 @@ final class ChangesSpeedTests: XCTestCase {
         try await show(NavigationStack { FileDiffScreen(model: model, start: path) }.environment(store))
         BodyCount.reset()
         BodyCount.on = true
+        FilePage.explain = true  // (SwiftUI's own words for each redraw, in the log: EDENWHY)
+        defer { FilePage.explain = false }
+        print("EDENWHY keep starts")
         let start = CACurrentMediaTime()
         await model.keep("h1", kept: false)
         window?.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
+        print("EDENWHY keep ends")
+        FilePage.explain = false
         let rows = BodyCount.count("DiffRowView")
         report(String(format: "keep rows=%d pages=%d in %.1f ms", rows, BodyCount.count("FilePage"), (CACurrentMediaTime() - start) * 1000))
         XCTAssertTrue(model.files[0].hunks[0].kept)
