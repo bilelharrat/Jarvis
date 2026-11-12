@@ -39,6 +39,10 @@ final class SessionModel {
     /// The iPhone's chat (ChatRow: each turn's work folded into one line), worked out with
     /// the rows, and again when the receipts come or the session starts or stops working.
     private(set) var chatRows: [ChatRow] = []
+    /// The rows as the screen holds them: each in a box that stays the same while its row does
+    /// (Kept), so a new entry draws its own row, not every row on screen again.
+    private(set) var shownKept: [Kept<Row>] = []
+    private(set) var chatKept: [Kept<ChatRow>] = []
     private(set) var receipts: [PhoneReceipt] = [] {
         didSet { if receipts != oldValue { showChat() } }
     }
@@ -136,13 +140,19 @@ final class SessionModel {
 
     private func showRows() {
         let shown = Self.visibleRows(rows, working: working)
-        if shown != shownRows { shownRows = shown }
+        if shown != shownRows {
+            shownRows = shown
+            shownKept = Kept.keep(shown, from: shownKept)
+        }
         showChat()
     }
 
     private func showChat() {
         let chat = Self.chat(entries, receipts: receipts, working: working)
-        if chat != chatRows { chatRows = chat }
+        if chat != chatRows {
+            chatRows = chat
+            chatKept = Kept.keep(chat, from: chatKept)
+        }
     }
 
     /// A receipt's entry newer than the receipts fetched (it's written once the turn's checks

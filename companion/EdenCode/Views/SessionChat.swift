@@ -8,25 +8,26 @@ import SwiftUI
 /// a quiet line ("✓ 43 tests passed · $1.19"). A compact width only: the iPad's regular width
 /// keeps TranscriptRows.
 ///
-/// Like TranscriptRows, the rows are lazy, their own views and compared by value, so the screen
-/// drawn again for anything else (a key, a status, the home poll) leaves them alone. What they
-/// share by reference (the open work lines, the session for the live line) compares by identity.
+/// Like TranscriptRows, the rows are lazy and their own views, each holding its row's box
+/// (Kept), so the screen drawn again for anything else (a key, a status, the home poll) leaves
+/// them alone, and a new entry draws only its own row. What they share by reference (the open
+/// work lines, the session for the live line) compares by identity.
 struct ChatRows: View, Equatable {
-    let rows: [ChatRow]
+    let rows: [Kept<ChatRow>]
     let inner: CGFloat
     let session: Int
     let folds: TurnFolds
     let model: SessionModel
 
     static func == (a: Self, b: Self) -> Bool {
-        a.rows == b.rows && a.inner == b.inner && a.session == b.session && a.folds === b.folds && a.model === b.model
+        Kept.same(a.rows, b.rows) && a.inner == b.inner && a.session == b.session && a.folds === b.folds && a.model === b.model
     }
 
     var body: some View {
         let _ = BodyCount.tick("ChatRows")
         ForEach(rows) { row in
             ChatRowView(row: row, inner: inner, session: session, folds: folds, model: model)
-                .padding(.top, row.top)
+                .padding(.top, row.value.top)
                 .id(row.id)
         }
     }
@@ -59,21 +60,23 @@ final class TurnFolds {
     }
 }
 
-/// One row of the chat. Equatable on what it shows: the same row isn't drawn again (what it
-/// reads from the folds and the session, only a work line does, and it hears those itself).
+/// One row of the chat. It holds its row's box (Kept) and plain values, all a word wide: the
+/// same row is the same in memory, and isn't drawn again (what it reads from the folds and the
+/// session, only a work line does, and it hears those itself).
 struct ChatRowView: View, Equatable {
-    let row: ChatRow
+    let row: Kept<ChatRow>
     let inner: CGFloat
     let session: Int
     let folds: TurnFolds
     let model: SessionModel
 
     static func == (a: Self, b: Self) -> Bool {
-        a.row == b.row && a.inner == b.inner && a.session == b.session && a.folds === b.folds && a.model === b.model
+        a.row === b.row && a.inner == b.inner && a.session == b.session && a.folds === b.folds && a.model === b.model
     }
 
     var body: some View {
         let _ = BodyCount.tick("ChatRow")
+        let row = self.row.value
         switch row.kind {
         case .user(let entry):
             TranscriptRow(row: .user(entry), inner: inner, filesChanged: 0, session: session)

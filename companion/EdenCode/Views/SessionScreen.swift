@@ -365,7 +365,7 @@ struct SessionScreen: View {
     /// receipt under its reply; then the reply streaming in, the isolated copy and the plan.
     @ViewBuilder
     private func chatTail(_ model: SessionModel, inner: CGFloat) -> some View {
-        let rows = model.chatRows
+        let rows = model.chatKept
         if !rows.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ChatRows(rows: rows, inner: inner, session: id, folds: folds, model: model)
@@ -373,7 +373,7 @@ struct SessionScreen: View {
         }
         // (Spaced as a reply in the chat: none under a work line, which keeps its own. Its glass's
         // rims grow for nothing: GlassRims.)
-        LiveReply(model: model, inner: inner, top: SessionModel.spaceBeforeLiveReply(after: rows.last?.kind), layerRims: true)
+        LiveReply(model: model, inner: inner, top: SessionModel.spaceBeforeLiveReply(after: rows.last?.value.kind), layerRims: true)
         if let copy = model.view.copy { copyBar(copy).padding(.top, 18) }
         if !model.view.todos.isEmpty { todoList(model.view.todos).padding(.top, 18) }
     }
@@ -386,7 +386,7 @@ struct SessionScreen: View {
             LazyVStack(alignment: .leading, spacing: spacing) {
                 // (Not .equatable(): that wraps the rows into one view, which the
                 // stack would then make whole. SwiftUI compares the rows itself.)
-                TranscriptRows(rows: model.shownRows, inner: inner, filesChanged: filesChanged, session: id)
+                TranscriptRows(rows: model.shownKept, inner: inner, filesChanged: filesChanged, session: id)
             }
         }
         LiveReply(model: model, inner: inner)
@@ -733,17 +733,34 @@ struct SessionScreen: View {
 /// changed rows are the only ones drawn again. Their actions go through the store, not
 /// closures, which would never compare equal. Its rows are the lazy stack's own children.
 struct TranscriptRows: View, Equatable {
-    let rows: [SessionModel.Row]
+    let rows: [Kept<SessionModel.Row>]
+    let inner: CGFloat
+    let filesChanged: Int
+    let session: Int
+
+    static func == (a: Self, b: Self) -> Bool {
+        Kept.same(a.rows, b.rows) && a.inner == b.inner && a.filesChanged == b.filesChanged && a.session == b.session
+    }
+
+    var body: some View {
+        let _ = BodyCount.tick("TranscriptRows")
+        ForEach(rows) { row in
+            KeptTranscriptRow(row: row, inner: inner, filesChanged: filesChanged, session: session)
+                .id(row.id)
+        }
+    }
+}
+
+/// A row as the list holds it: its box (Kept) and plain values, all a word wide, so a row that
+/// didn't change is the same in memory and isn't drawn again when the list is.
+struct KeptTranscriptRow: View {
+    let row: Kept<SessionModel.Row>
     let inner: CGFloat
     let filesChanged: Int
     let session: Int
 
     var body: some View {
-        let _ = BodyCount.tick("TranscriptRows")
-        ForEach(rows) { row in
-            TranscriptRow(row: row, inner: inner, filesChanged: filesChanged, session: session)
-                .id(row.id)
-        }
+        TranscriptRow(row: row.value, inner: inner, filesChanged: filesChanged, session: session)
     }
 }
 

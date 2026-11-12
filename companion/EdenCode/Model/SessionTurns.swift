@@ -25,6 +25,32 @@ struct ChatRow: Identifiable, Equatable {
     var id: String
 }
 
+/// A transcript row as its view holds it: in the same box for as long as the row stays the
+/// same (keep), a new box once it changes. iOS 27 draws a view again unless the values it holds
+/// are the same in memory, byte for byte: it never asks a view's ==, and a view holding an enum
+/// with words in it (ChatRow.Kind, SessionModel.Row) never compares the same (measured on
+/// Changes, 2026-11-11: FilePage). The same box is the same pointer, so a row that didn't
+/// change isn't drawn again when its list is (a new entry, a receipt, the turn ending).
+final class Kept<Value: Identifiable & Equatable>: Identifiable where Value.ID == String {
+    let value: Value
+    init(_ value: Value) { self.value = value }
+    var id: String { value.id }
+
+    /// The new rows, each in its old box when it's the same as before.
+    static func keep(_ new: [Value], from old: [Kept<Value>]) -> [Kept<Value>] {
+        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return new.map { row in
+            if let kept = before[row.id], kept.value == row { return kept }
+            return Kept(row)
+        }
+    }
+
+    /// The same boxes, in the same order.
+    static func same(_ a: [Kept<Value>], _ b: [Kept<Value>]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { $0 === $1 }
+    }
+}
+
 /// One turn's work, folded into one line.
 struct TurnWork: Equatable {
     /// Its steps (the tool entries) and the replies between them, in order.
