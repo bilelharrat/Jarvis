@@ -41,8 +41,10 @@ struct NewTaskBar: View {
                 HStack(spacing: 6) {
                     Label("\(pictures.count) picture\(pictures.count == 1 ? "" : "s")", systemImage: "photo")
                     Button { pictures = [] } label: {
-                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 30).contentShape(.rect)
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(.rect)
                     }
+                    // (a 44 pt target in the 30 pt capsule)
+                    .padding(.vertical, -7)
                     .accessibilityLabel("Remove pictures")
                 }
                 .font(.eden(size: 12, weight: .medium)).foregroundStyle(EdenTheme.ink2)
@@ -366,24 +368,23 @@ private struct NewTaskField: View {
 struct ProjectChip: View {
     @Binding var choosingProject: Bool
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var task = store.newTask
         let projects = store.home.projectsByUse(store.options.projects)
         Menu {
-            // (An inline picker's name is its group's heading in a menu: "Recent".)
-            Picker("Recent", selection: $task.project) {
+            // Each a toggle, ticked when it's the chip's: a menu item's second Text is its second
+            // line ("main · 2 working"), which an inline picker's options dropped (09-new-session-b-2).
+            Section("Recent") {
                 ForEach(projects.prefix(3)) { item in
-                    Label {
+                    Toggle(isOn: Binding(get: { task.project == item.project.name },
+                                         set: { if $0 { task.project = item.project.name } })) {
                         Text(item.project.name)
                         Text(ProjectChip.subtitle(item))
-                    } icon: {
-                        Image(systemName: "folder")
                     }
-                    .tag(item.project.name)
                 }
             }
-            .pickerStyle(.inline)
             Section {
                 Button { choosingProject = true } label: { Label("All projects…", systemImage: "magnifyingglass") }
                 Toggle(isOn: $task.isolated) { Label("Work in an isolated copy", systemImage: "arrow.triangle.branch") }
@@ -396,7 +397,9 @@ struct ProjectChip: View {
                 Text(task.project.isEmpty ? "Choose a project" : task.project)
                     .font(.eden(size: 13, weight: .semibold))
                     .foregroundStyle(EdenTheme.ink)
-                    .lineLimit(1)
+                    // (At the accessibility sizes the chip has its own line: a long name wraps
+                    // there instead of losing its end.)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 if task.isolated {
                     Image(systemName: "arrow.triangle.branch")
                         .font(.eden(size: 11, weight: .semibold))
@@ -416,6 +419,9 @@ struct ProjectChip: View {
             .contentShape(.rect)
         }
         .padding(.vertical, -7)
+        // (Recent first even when the menu opens upward, over the chip, as the mockup has it:
+        // iOS turns an upward menu's items round otherwise.)
+        .menuOrder(.fixed)
         .accessibilityLabel("Project: \(task.project.isEmpty ? "none" : task.project)\(task.isolated ? ", in an isolated copy" : ""). Change")
     }
 
@@ -439,16 +445,17 @@ struct ModelLabelButton: View {
     var action: () -> Void
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let dark = scheme == .dark
         let label = store.newTask.label(store.options)
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(label.model).lineLimit(1)
+                Text(label.model).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 if !label.effort.isEmpty {
                     Text("·").fontWeight(.regular).foregroundStyle(ComposerInk.subtle(dark)).padding(.horizontal, -1)
-                    Text(label.effort).lineLimit(1)
+                    Text(label.effort).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
                 Image(systemName: "chevron.right")
                     .font(.eden(size: 9, weight: .bold))

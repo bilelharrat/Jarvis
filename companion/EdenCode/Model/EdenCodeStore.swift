@@ -328,13 +328,23 @@ final class EdenCodeStore {
             await answered()
             await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api, backend: backend)
             WidgetSnapshotStore.save(home: found, mac: current?.macLabel ?? "")
-            let count = found.needsYouCount
-            try? await UNBadge.set(count)
+            badge(found.needsYouCount)
         } catch {
             loaded = true
             note(error)
         }
     }
+
+    /// The icon's badge, only when its count changes, and without the list waiting for it:
+    /// iOS can take seconds to set it (28 s for the simulator's first), and every refresh, an
+    /// archive, a stop and a new task's row waited that long.
+    private func badge(_ count: Int) {
+        guard count != badgeCount else { return }
+        badgeCount = count
+        Task { try? await UNBadge.set(count) }
+    }
+
+    @ObservationIgnored private var badgeCount: Int?
 
     func refreshTodos() async {
         if let found = try? await backend?.todos() { todos = found }

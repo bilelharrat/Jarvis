@@ -126,6 +126,11 @@ final class HomeUITests: EdenUITestCase {
         element("Project: askeden").tap()
         let third = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "model router")).firstMatch
         XCTAssertTrue(third.waitForExistence(timeout: 5), "the chip's menu doesn't list the projects used last")
+        // Each with its branch and what runs in it, the one used last first, at the top.
+        XCTAssertTrue(element("main · 2 working").exists, "the projects' second lines")
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "askeden")).firstMatch
+        XCTAssertLessThan(first.frame.minY, third.frame.minY, "Recent isn't in the order used")
+        XCTAssertLessThan(third.frame.maxY, element("All projects").frame.minY, "Recent isn't above All projects…")
         XCTAssertTrue(element("All projects").exists, "no All projects…")
         XCTAssertTrue(element("Work in an isolated copy").exists)
         pause(0.6)

@@ -113,20 +113,22 @@ struct HomeList: View {
             // (Edge to edge of the list's 16 pt margins, as the groups' glass is: "Sessions" 4 pt
             // in, the search field as wide as the groups, 01-home-a.)
             Section {
-                Text("Sessions")
-                    .font(.eden(size: 34, weight: .bold))
-                    .tracking(0.2)
-                    .foregroundStyle(EdenTheme.ink)
-                    // (One word: at the largest text sizes it gets smaller, never broken in two.)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    // (The heading is the word: VoiceOver's frame round it, 4 pt in from the groups.)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 4)
-                    .listRowInsets(EdgeInsets())
-                HomeSearchField()
-                    .padding(.top, 8)
-                    .listRowInsets(EdgeInsets())
+                // (One row, the heading over the search field: a list reads a row of one Text as
+                // the whole row, edge to edge; beside a button the heading is the word,
+                // VoiceOver's frame round it, 4 pt in from the groups.)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sessions")
+                        .font(.eden(size: 34, weight: .bold))
+                        .tracking(0.2)
+                        .foregroundStyle(EdenTheme.ink)
+                        // (One word: at the largest text sizes it gets smaller, never broken in two.)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 4)
+                    HomeSearchField()
+                }
+                .listRowInsets(EdgeInsets())
                 if (store.issue != nil || store.problem != nil) && store.link.bannerShows(phone: true) {
                     StoreProblemBanner()
                         .padding(.top, 10)
