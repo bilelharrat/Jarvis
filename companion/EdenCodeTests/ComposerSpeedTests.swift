@@ -384,3 +384,150 @@ final class ComposerSpeedTests: XCTestCase {
         (field as? UITextView)?.text ?? (field as? UITextField)?.text
     }
 }
+
+/// What a transcript's list costs when it's drawn again (a new entry, a receipt, the turn
+/// ending): only the rows that changed are drawn again. Build 12's rows held their row's enum
+/// (ChatRow.Kind, SessionModel.Row), which iOS 27 never compares the same, so a new entry drew
+/// every row near the screen again; each row now holds its box (Kept), the same while its row
+/// is. The same measure runs on a copy of build 12's rows, to show it catches that.
+@MainActor
+final class TranscriptSpeedTests: XCTestCase {
+    private var window: UIWindow?
+
+    override func tearDown() async throws {
+        BodyCount.on = false
+        window?.rootViewController = nil
+        window?.resignKey()
+        window?.isHidden = true
+        window = nil
+        try await super.tearDown()
+    }
+
+    private func show(_ view: some View) async throws {
+        window?.rootViewController = nil
+        window?.isHidden = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        self.window = window
+        try await Task.sleep(for: .milliseconds(1200))  // the first answer, the rows laid out
+    }
+
+    /// One more entry at the end, as the long poll brings it; the rows drawn meanwhile.
+    private func newEntry(_ model: SessionModel, counting name: String) async throws -> Int {
+        BodyCount.reset()
+        BodyCount.on = true
+        let i = (model.entries.last?.i ?? 0) + 1
+        var next = model.view
+        next.entries = [PhoneEntry(i: i, role: .user, text: "One more thing: run the linter too.", at: Date())]
+        next.next = i
+        next.v = "speed-\(i)"
+        model.apply(next)
+        window?.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        BodyCount.on = false
+        XCTAssertEqual(model.entries.last?.i, i)
+        return BodyCount.count(name)
+    }
+
+    private func report(_ line: String) {
+        print("EDENSPEED " + line)
+        let attachment = XCTAttachment(string: line)
+        attachment.name = "EDENSPEED"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testANewEntryDrawsOnlyItsOwnRow() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.open(session: 99)  // the demo's long session: 640 entries (DEBUG only)
+        try await show(SessionScreen(id: 99).environment(store))
+        let model = try XCTUnwrap(store.sessionModel(99))
+        XCTAssertTrue(model.loaded)
+        XCTAssertGreaterThan(model.chatKept.count, 20)
+
+        // The iPhone's chat.
+        let chat = try await newEntry(model, counting: "ChatRow")
+        // The iPad's rows (TranscriptRows), on the same session.
+        try await show(KeptRowsList(model: model).environment(store))
+        let rows = try await newEntry(model, counting: "TranscriptRow")
+        // Build 12's chat rows, each holding its ChatRow: the measure catches what they drew.
+        BodyCount.reset()
+        BodyCount.on = true
+        try await show(BuildTwelveChatRows(model: model))
+        let made = BodyCount.count("BuildTwelveChatRow")
+        let before = try await newEntry(model, counting: "BuildTwelveChatRow")
+        report("transcript new-entry chat-rows=\(chat) ipad-rows=\(rows) build12-chat-rows=\(before) (of \(made) made)")
+        XCTAssertGreaterThan(before, 5, "build 12's rows weren't drawn again: the measure can't tell")
+        XCTAssertLessThanOrEqual(chat, 2, "a new entry drew \(chat) of the chat's rows")
+        XCTAssertLessThanOrEqual(rows, 2, "a new entry drew \(rows) of the iPad's rows")
+    }
+
+    /// A row that changed (the turn's receipt came) is drawn again; the rest keep their boxes.
+    func testARowThatChangesGetsANewBoxAndTheRestKeepTheirs() {
+        let entries = (1...6).map { PhoneEntry(i: $0, role: $0 % 2 == 1 ? .user : .assistant, text: "e\($0)") }
+        let rows = SessionModel.rows(entries)
+        let kept = Kept.keep(rows, from: [])
+        let same = Kept.keep(rows, from: kept)
+        XCTAssertTrue(Kept.same(kept, same))
+        var changed = entries
+        changed[3].text = "e4, edited"
+        let again = Kept.keep(SessionModel.rows(changed), from: kept)
+        XCTAssertEqual(zip(kept, again).map { $0 === $1 }, [true, true, true, false, true, true])
+        XCTAssertEqual(again[3].value, SessionModel.rows(changed)[3])
+    }
+}
+
+/// The iPad's rows of a session, as SessionScreen lays them out.
+private struct KeptRowsList: View {
+    let model: SessionModel
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                TranscriptRows(rows: model.shownKept, inner: 600, filesChanged: 0, session: model.id)
+            }
+            .padding(.horizontal, 20)
+        }
+        .defaultScrollAnchor(.bottom)
+    }
+}
+
+/// Build 12's chat rows, as they were: each row's view held its ChatRow (and so its enum).
+private struct BuildTwelveChatRows: View {
+    let model: SessionModel
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(model.chatRows) { row in
+                    BuildTwelveChatRow(row: row, inner: 360, session: model.id)
+                        .padding(.top, row.top)
+                        .id(row.id)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .defaultScrollAnchor(.bottom)
+    }
+}
+
+private struct BuildTwelveChatRow: View {
+    let row: ChatRow
+    let inner: CGFloat
+    let session: Int
+
+    var body: some View {
+        let _ = BodyCount.tick("BuildTwelveChatRow")
+        switch row.kind {
+        case .user(let entry), .reply(let entry), .note(let entry), .artifact(let entry):
+            Text(entry.text).frame(maxWidth: inner, alignment: .leading)
+        case .work(let work):
+            Text("Worked · \(work.steps) steps")
+        case .receipt(let turn):
+            Text(turn.receipt.text)
+        }
+    }
+}

@@ -22,24 +22,34 @@ final class HomeUITests: EdenUITestCase {
         launch()
         XCTAssertTrue(row("Passkey sign-in").waitForExistence(timeout: 10), "the app didn't open on its list")
         for title in ["Sessions", "Needs you", "Working", "Recent"] {
-            XCTAssertTrue(app.staticTexts[title].exists, "no \(title)")
+            XCTAssertTrue(shows(app.staticTexts[title]), "no \(title)")
         }
         XCTAssertTrue(row("Passkey sign-in").label.contains("Can I add the passkeys table?"), row("Passkey sign-in").label)
         XCTAssertTrue(row("Fix share-sheet crash").label.contains("Running tests · 3 of 41"), row("Fix share-sheet crash").label)
         XCTAssertTrue(row("VoiceOver labels").label.contains("Editing SettingsView.swift"))
-        XCTAssertTrue(row("Chat list redesign").label.contains("Done · ready to review"))
-        XCTAssertTrue(app.buttons["Inbox, 2"].exists)
-        XCTAssertTrue(app.buttons["Queue, 2"].exists)
-        XCTAssertTrue(app.buttons["Settings"].exists)
-        XCTAssertTrue(app.buttons["Search sessions, chats and code"].exists)
-        XCTAssertTrue(element("Connected to Demo MacBook Air through the relay").exists, "no Mac line")
-        XCTAssertTrue(taskField.exists, "no new-session bar")
-        XCTAssertTrue(element("Project: askeden").exists, "the chip isn't on the project used last")
-        XCTAssertTrue(element("Model, effort and mode: Opus 5.5, Medium effort").exists)
+        // "Done · ready to review" is for one done today; the demo's ended 25 min ago, which
+        // just after midnight was yesterday ("Done"): the run at 00:22 on 2026-11-12 failed here.
+        let chat = row("Chat list redesign").label
+        let ended = Date().addingTimeInterval(-25 * 60)
+        if Calendar.current.isDateInToday(ended.addingTimeInterval(-120)) {
+            XCTAssertTrue(chat.contains("Done · ready to review"), chat)
+        } else if !Calendar.current.isDateInToday(ended.addingTimeInterval(120)) {
+            XCTAssertTrue(chat.contains("Done") && !chat.contains("ready to review"), chat)
+        } else {
+            XCTAssertTrue(chat.contains("Done"), chat)
+        }
+        for button in ["Inbox, 2", "Queue, 2", "Settings", "Search sessions, chats and code"] {
+            XCTAssertTrue(shows(app.buttons[button]), "no \(button)")
+        }
+        XCTAssertTrue(shows(element("Connected to Demo MacBook Air through the relay")), "no Mac line")
+        XCTAssertTrue(shows(taskField), "no new-session bar")
+        XCTAssertTrue(shows(element("Project: askeden")), "the chip isn't on the project used last")
+        XCTAssertTrue(shows(element("Model, effort and mode: Opus 5.5, Medium effort")))
         XCTAssertFalse(titlePill("Passkey sign-in").exists, "a session opened by itself")
         // Where 01-home-a puts them: "Sessions" just under the header, 4 pt in from the groups'
-        // edge, and the search field as wide as the groups.
+        // edge, and the search field as wide as the groups. (Measured once the list is still.)
         let title = app.staticTexts["Sessions"]
+        settle(title)
         let group = row("Passkey sign-in").frame
         let search = app.buttons["Search sessions, chats and code"].frame
         let mic = app.buttons["Search by voice"].frame
@@ -119,36 +129,53 @@ final class HomeUITests: EdenUITestCase {
         pause(0.8)
         shot("home-04-bar")  // 09-new-session-b-1
         taskField.tap()
+        wait("the keyboard for the new task") { self.app.keyboards.firstMatch.exists }
         taskField.typeText("Settings opens slowly on the Mac. Find out why.")
         let start = app.buttons["Start"]
         XCTAssertTrue(start.waitForExistence(timeout: 5), "no Start once there's a task")
         // The project chip's menu, the keyboard up (09-new-session-b-2).
-        element("Project: askeden").tap()
+        let chip = element("Project: askeden")
+        XCTAssertTrue(shows(chip), "no project chip")
+        chip.tap()
         let third = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "model router")).firstMatch
         XCTAssertTrue(third.waitForExistence(timeout: 5), "the chip's menu doesn't list the projects used last")
         // Each with its branch and what runs in it, the one used last first, at the top.
-        XCTAssertTrue(element("main · 2 working").exists, "the projects' second lines")
+        XCTAssertTrue(shows(element("main · 2 working")), "the projects' second lines")
+        XCTAssertTrue(shows(element("All projects")), "no All projects…")
+        XCTAssertTrue(shows(element("Work in an isolated copy")))
+        // (Where they sit, once the menu has finished opening.)
         let first = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "askeden")).firstMatch
+        settle(third)
         XCTAssertLessThan(first.frame.minY, third.frame.minY, "Recent isn't in the order used")
         XCTAssertLessThan(third.frame.maxY, element("All projects").frame.minY, "Recent isn't above All projects…")
-        XCTAssertTrue(element("All projects").exists, "no All projects…")
-        XCTAssertTrue(element("Work in an isolated copy").exists)
-        pause(0.6)
         shot("home-05-project-menu")
         third.tap()
         XCTAssertTrue(element("Project: model router").waitForExistence(timeout: 5), "the chip didn't take the project")
         start.tap()
         let made = row("Settings opens slowly on the Mac. Find out why.")
         XCTAssertTrue(made.waitForExistence(timeout: 10), "the new session isn't on the list")
-        XCTAssertTrue(made.label.contains("Starting"), made.label)
-        XCTAssertTrue(made.label.contains("model router"), made.label)
+        wait("the new row to say it's starting in model router") {
+            made.label.contains("Starting") && made.label.contains("model router")
+        }
         XCTAssertTrue(element("Project: model router").exists, "the chip lost its project")
-        XCTAssertFalse(start.exists, "the bar kept the task")
+        // (The row comes with the list's refresh; the box empties just after.)
+        wait("the bar to let the task go") { !start.exists }
         XCTAssertFalse(titlePill("Settings opens slowly").exists, "Start left the list")
         // It sits at the top of Working, above the two that were working.
-        XCTAssertLessThan(made.frame.minY, row("Fix share-sheet crash").frame.minY)
+        wait("the new row at the top of Working") { made.frame.minY < self.row("Fix share-sheet crash").frame.minY }
         pause(0.6)
         shot("home-06-started")  // 09-new-session-b-3
+    }
+
+    /// Waits until the element stops moving (a list or a menu coming in), to measure it.
+    private func settle(_ element: XCUIElement) {
+        var last = element.frame
+        wait("the screen to stop moving") {
+            self.pause(0.3)
+            let now = element.frame
+            defer { last = now }
+            return now == last
+        }
     }
 
     func testTheStartersSitUnderTheEmptyBox() throws {

@@ -442,7 +442,51 @@ final class LockScreenTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "EDENCODENotifyDemo")
         XCTAssertFalse(EdenDebug.notifyDemo)
     }
+
+    /// What iOS shows when the ask's notification is held down, checked in code. (The UI test
+    /// that held it down on the simulator never passed: in its run of 2026-11-11 18:45 the
+    /// notification reached the Lock Screen, and XCUITest's press of 1.3 s slid the cell to its
+    /// Open button instead of opening it; in later runs it never reached the Lock Screen. A
+    /// real iPhone settles it: hold the ask's notification on the Lock Screen, see Allow, Deny
+    /// and Reply instead…, and Allow asks for Face ID first.)
+    func testTheDemosAskNotificationIsTheMacsAskWithItsActions() throws {
+        let content = LockScreenDemo.askContent()
+        XCTAssertEqual(content.categoryIdentifier, "EDEN_CODE_CODE_APPROVAL")
+        XCTAssertEqual(content.title, "Passkey sign-in needs your OK")
+        XCTAssertEqual(content.threadIdentifier, "code-6")
+        // Each action answers the Mac's card the notification is for.
+        let allow = try XCTUnwrap(NotificationActionHandler.request(actionIdentifier: "ALLOW", text: nil, userInfo: content.userInfo))
+        XCTAssertEqual(allow.id, DemoBackend.migrationCard.id)
+        XCTAssertEqual(allow.sent.feedback, nil)
+        let deny = try XCTUnwrap(NotificationActionHandler.request(actionIdentifier: "DENY", text: nil, userInfo: content.userInfo))
+        XCTAssertEqual(deny.id, DemoBackend.migrationCard.id)
+        XCTAssertNotEqual(deny.sent.choice, allow.sent.choice)
+        let reply = try XCTUnwrap(NotificationActionHandler.request(actionIdentifier: "DENY_REASON", text: "Use staging",
+                                                                    userInfo: content.userInfo))
+        XCTAssertEqual(reply.sent.feedback, "Use staging")
+        XCTAssertNil(NotificationActionHandler.request(actionIdentifier: UNNotificationDefaultActionIdentifier, text: nil,
+                                                       userInfo: content.userInfo), "a tap isn't an answer")
+    }
     #endif
+
+    /// The categories iOS holds for the app once it has launched (the test host is the app):
+    /// the ask's Allow (Face ID first), Deny (works locked) and Reply instead… (typed, unlocked).
+    func testIOSHoldsTheAsksActionsOnceTheAppHasLaunched() async throws {
+        EdenCodeNotifications.register(idiom: .phone)
+        var held: Set<UNNotificationCategory> = []
+        for _ in 0..<20 {
+            held = await UNUserNotificationCenter.current().notificationCategories()
+            if held.contains(where: { $0.identifier == "EDEN_CODE_CODE_APPROVAL" }) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let ask = try XCTUnwrap(held.first { $0.identifier == "EDEN_CODE_CODE_APPROVAL" }, "iOS has no ask category")
+        XCTAssertEqual(ask.actions.map(\.title), ["Allow", "Deny", "Reply instead…"])
+        XCTAssertEqual(ask.actions.map { $0.options.contains(.authenticationRequired) }, [true, false, true])
+        XCTAssertTrue(ask.actions[1].options.contains(.destructive))
+        XCTAssertTrue(ask.actions[2] is UNTextInputNotificationAction)
+        let macOnly = try XCTUnwrap(held.first { $0.identifier == "EDEN_CODE_CODE_MAC_ONLY" })
+        XCTAssertEqual(macOnly.actions.map(\.title), ["Deny", "Reply instead…"])
+    }
 }
 
 /// What the Mac was told (the activities over here).

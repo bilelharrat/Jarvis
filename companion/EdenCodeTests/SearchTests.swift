@@ -437,6 +437,33 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(store.search.text, "share")
     }
 
+    /// Leaving the search (a result opened, a card or a panel over it) stops its ask on the way
+    /// to the Mac: nothing comes in for a screen that's gone. Its words stay, and are asked
+    /// again when it opens.
+    func testLeavingTheSearchStopsWhatsOnItsWay() async throws {
+        let mac = FakeMac()
+        mac.delay = .milliseconds(800)
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.search.online = { true }
+        store.search.use(searching: mac)
+        store.openSearch()
+        store.search.text = "share"
+        try await until({ mac.asked == ["share"] }, "the Mac wasn't asked")
+        XCTAssertTrue(store.search.searching)
+        store.open(session: 5)  // a result tapped: the search goes
+        XCTAssertFalse(store.searching)
+        try await until({ mac.cancelled == ["share"] }, "the ask went on for a search that's gone")
+        XCTAssertFalse(store.search.searching, "still searching off screen")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertNil(store.search.answer, "an answer came in for a search that's gone")
+        XCTAssertEqual(store.search.text, "share")
+        // Open again: its words are asked again.
+        store.openSearch()
+        try await until({ mac.asked == ["share", "share"] }, "the words weren't asked again")
+        try await until({ store.search.answer?.q == "share" }, "no answer once it opened again")
+    }
+
     func testAChatSaysWhoWroteIt() throws {
         let json = """
         {"q": "passkey", "cut": ["code", "nonsense"], "complete": false,

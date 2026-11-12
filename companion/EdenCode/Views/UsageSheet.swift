@@ -28,8 +28,9 @@ struct UsageSheet: View {
                     }
                     .equatable()
                 } else {
-                    Text(store.issue == nil ? "Asking your Mac…" : "Can’t reach your Mac to see today’s usage.")
+                    Text(Self.waiting(issue: store.issue, problem: store.usageProblem))
                         .font(.eden(size: 15)).foregroundStyle(EdenTheme.muted)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity).padding(.top, 60)
                 }
             }
@@ -41,6 +42,14 @@ struct UsageSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refreshUsage() }
         .task { await store.refreshUsage() }
+    }
+
+    /// What the page says before today's usage is in: asking, or why it isn't coming (the Mac
+    /// can't be reached, or it didn't send it). Pulling down asks again.
+    static func waiting(issue: EdenCodeProblem?, problem: String?) -> String {
+        if issue != nil { return "Can’t reach your Mac to see today’s usage. Pull down to try again." }
+        if let problem { return "Today’s usage didn’t come. \(problem) Pull down to try again." }
+        return "Asking your Mac…"
     }
 }
 

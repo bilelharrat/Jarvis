@@ -130,7 +130,7 @@ struct SearchFoundList: View {
         let everything = search.words.isEmpty
         let open = opened.words == search.words ? opened.groups : []
         let live = Dictionary(store.home.sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let why: SearchResults.Note? = results.note == .offline || results.note == .olderMac ? results.note : nil
+        let why = results.note?.why
         if let why {
             SearchNoteRow(note: why)
         }

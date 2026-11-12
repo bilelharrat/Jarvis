@@ -342,3 +342,288 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(sections.first { $0.kind == .recent }?.sessions.first { $0.id == 5 }?.status, .done)
     }
 }
+
+/// The demo, as App Review and a first look see it: each session on its list opens on its own
+/// conversation.
+final class DemoSessionsTests: XCTestCase {
+    /// (2026-11-12: "Chat list redesign" and the list's other sessions opened on the share-sheet
+    /// session's conversation; only Passkey sign-in, Fix share-sheet crash and Resume after
+    /// restart had words of their own.)
+    func testEachSessionOnTheDemosListOpensOnItsOwnConversation() throws {
+        let demo = DemoBackend.shared
+        demo.reset()
+        let shareSheet = try XCTUnwrap(demo.view(5).entries.first?.text)
+        for session in demo.homeNow.sessions {
+            let view = demo.view(session.id)
+            XCTAssertEqual(view.title, session.title)
+            let first = try XCTUnwrap(view.entries.first, "\(session.title) has no conversation")
+            XCTAssertEqual(first.role, .user, session.title)
+            if session.id != 5 { XCTAssertNotEqual(first.text, shareSheet, "\(session.title) opens on the share-sheet session's words") }
+            XCTAssertEqual(view.entries.map(\.i), Array(1...view.entries.count), "\(session.title)'s entries are out of order")
+        }
+        let chatList = demo.view(4)
+        XCTAssertTrue(chatList.entries[0].text.contains("chat list"), chatList.entries[0].text)
+        // It ends on its reply (read aloud by the round button at rest), 9 minutes after it was
+        // asked, as its Lock Screen receipt says ("Took 9 min").
+        XCTAssertEqual(chatList.entries.last?.role, .assistant)
+        let took = try XCTUnwrap(chatList.entries.last?.at).timeIntervalSince(try XCTUnwrap(chatList.entries.first?.at))
+        XCTAssertEqual(took, 9 * 60, accuracy: 1)
+        // One at work ends on the step it's on; the failed one says what failed.
+        XCTAssertEqual(demo.view(7).entries.last?.stepRunning, true)
+        XCTAssertTrue(demo.view(7).entries.last?.text.hasPrefix("Editing SettingsView.swift") ?? false)
+        XCTAssertTrue(demo.view(10).entries.contains { $0.failedStep }, "the failed session shows no failed step")
+        for session in demo.homeNow.sessions {
+            for entry in demo.view(session.id).entries {
+                XCTAssertFalse(entry.text.contains("—") || entry.text.localizedCaseInsensitiveContains("jarvis"), entry.text)
+            }
+        }
+    }
+}
+
+/// What every screen does when the Mac can't be had (build 13: "production grade"): the Mac
+/// unreachable, Eden's relay down, a request timing out, the pairing gone (401), an answer that
+/// can't be read (empty or malformed), the Mac asleep. Each says what's wrong in plain words,
+/// keeps what it showed and what was typed, ends its spinner, and comes back by itself when
+/// the Mac does.
+@MainActor
+final class FailureStatesTests: XCTestCase {
+    private let failures: [(name: String, error: Error, title: String, action: EdenCodeProblem.Action)] = [
+        ("unreachable", JarvisError.unreachable("Could not connect to the server."), "Can’t reach your Mac", .retry),
+        ("relay down", JarvisError.server(502, nil), "Can’t reach your Mac", .retry),
+        ("relay down (Cloudflare)", JarvisError.server(522, nil), "Can’t reach your Mac", .retry),
+        ("timed out", JarvisError.timedOut, "Can’t reach your Mac", .retry),
+        ("401", JarvisError.unpaired, "Your Mac doesn’t know this iPhone anymore", .pairAgain),
+        ("malformed", JarvisError.notJarvis, "Your Mac’s answer didn’t make sense", .retry),
+    ]
+
+    private func until(_ what: String, timeout: Double = 5, _ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(timeout)
+        while !done() && Date() < end { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    // MARK: - The words
+
+    /// What the wire brings, as the app reads it: an empty or malformed answer, a 401, a
+    /// relay's 502 and 503, a request that timed out.
+    func testWhatComesOverTheWireIsReadAsItsProblem() {
+        // (Empty, someone else's page, an answer cut off on the way. A field of an unexpected
+        // type isn't one of these: the app reads the Mac's answers leniently, as a default.)
+        for body in ["", "<html>Sign in to the hotel Wi-Fi</html>", #"{"sessions": [{"id": 5, "title": "Fix the sh"#] {
+            XCTAssertThrowsError(try LiveBackend.decode(PhoneHome.self, Data(body.utf8)), body) { error in
+                XCTAssertEqual(error as? JarvisError, .notJarvis, body)
+            }
+        }
+        XCTAssertThrowsError(try JarvisAPI.check(status: 401, data: Data())) { XCTAssertEqual($0 as? JarvisError, .unpaired) }
+        XCTAssertThrowsError(try JarvisAPI.check(status: 502, data: Data("<html>Bad gateway</html>".utf8))) {
+            XCTAssertEqual($0 as? JarvisError, .server(502, nil))
+        }
+        XCTAssertThrowsError(try JarvisAPI.check(status: 503, data: Data())) { XCTAssertEqual($0 as? JarvisError, .unavailable) }
+        XCTAssertEqual(JarvisAPI.map(URLError(.timedOut), delegate: nil) as? JarvisError, .timedOut)
+        XCTAssertEqual(JarvisAPI.map(URLError(.cannotConnectToHost), delegate: nil) as? JarvisError,
+                       .unreachable(URLError(.cannotConnectToHost).localizedDescription))
+    }
+
+    /// Each problem in plain words, with the one thing to do (no "HTTP 502", no "That isn't
+    /// Eden Code. Check the address and port").
+    func testEachProblemIsSaidInPlainWords() throws {
+        for failure in failures {
+            let problem = try XCTUnwrap(EdenCodeProblem(failure.error, online: true), failure.name)
+            XCTAssertEqual(problem.title, failure.title, failure.name)
+            XCTAssertEqual(problem.action, failure.action, failure.name)
+            for words in [problem.title, problem.message] {
+                XCTAssertFalse(words.contains("HTTP") || words.contains("port") || words.contains("Eden Secretary")
+                               || words.contains("—") || words.isEmpty, "\(failure.name): \(words)")
+            }
+        }
+        XCTAssertTrue(try XCTUnwrap(EdenCodeProblem(JarvisError.server(502, nil), online: true)).message.contains("relay"))
+        XCTAssertEqual(EdenCodeProblem(JarvisError.server(500, "Couldn't read the usage meter."), online: true)?.text,
+                       "Your Mac had a problem. Couldn't read the usage meter.")
+        XCTAssertEqual(EdenCodeProblem(JarvisError.unavailable, online: true)?.title, "Your Mac can’t do that right now")
+        let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad"))
+        XCTAssertEqual(EdenCodeProblem(decoding, online: true)?.title, "Your Mac’s answer didn’t make sense")
+        // No network at all is this iPhone's, not the Mac's.
+        XCTAssertEqual(EdenCodeProblem(JarvisError.timedOut, online: false)?.kind, .offline)
+        // A request let go of as a screen went isn't a problem.
+        XCTAssertNil(EdenCodeProblem(CancellationError(), online: true))
+    }
+
+    // MARK: - The list
+
+    /// The list: the banner says what's wrong, the sessions it had stay, and the next poll that
+    /// gets through clears it. A 401's button pairs again.
+    func testTheListSaysWhatsWrongKeepsItsSessionsAndRecovers() async throws {
+        let store = EdenCodeStore()
+        store.syncLive = { _, _ in }
+        let mac = Recorder()
+        store.use(testBackend: mac)
+        await mac.setArchives(true, home: PhoneHome(sessions: [PhoneSummary(id: 5, title: "Fix it", project: "p", status: .working)]))
+        await store.refreshHome()
+        XCTAssertEqual(store.home.sessions.map(\.id), [5])
+        for failure in failures {
+            await mac.fail("home", with: failure.error)
+            await store.refreshHome()
+            XCTAssertEqual(store.issue?.title, failure.title, failure.name)
+            XCTAssertEqual(store.issue?.action, failure.action, failure.name)
+            XCTAssertTrue(store.loaded, "\(failure.name): the list still says it's loading")
+            XCTAssertEqual(store.home.sessions.map(\.id), [5], "\(failure.name): the list went")
+            await mac.fail("home", with: nil)
+            await store.refreshHome()
+            XCTAssertNil(store.issue, "\(failure.name): the banner stayed once the Mac answered")
+            XCTAssertNil(store.problem, failure.name)
+        }
+        await mac.fail("home", with: JarvisError.unpaired)
+        await store.refreshHome()
+        store.recover()
+        XCTAssertTrue(store.showPairing, "a 401's button doesn't pair again")
+    }
+
+    /// The Inbox says "Nothing waits on you" only when the Mac said so, not while it can't be
+    /// reached (the store's banner says that, in the Inbox and the Queue too).
+    func testTheInboxDoesntSayNothingWaitsWhileTheMacCantBeReached() async {
+        let store = EdenCodeStore()
+        store.syncLive = { _, _ in }
+        let mac = Recorder()
+        store.use(testBackend: mac)
+        await store.refreshHome()
+        XCTAssertTrue(InboxView.saysNothingWaits(store))
+        await mac.fail("home", with: JarvisError.unreachable("x"))
+        await store.refreshHome()
+        XCTAssertFalse(InboxView.saysNothingWaits(store), "it said nothing waits while the Mac can't be reached")
+        await mac.fail("home", with: nil)
+        await store.refreshHome()
+        XCTAssertTrue(InboxView.saysNothingWaits(store))
+    }
+
+    /// The Mac asleep (its push said so): the line says it's asleep rather than broken, the
+    /// working sessions are said to wait for it, the list stays, and its first answer ends it.
+    func testTheMacAsleepIsSaidAsSuchAndItsFirstAnswerEndsIt() async throws {
+        let fp = String(repeating: "6b", count: 32)
+        MacSleepNotes.set(fp, asleep: false)
+        MacSleepNotes.tell(fp, false)
+        defer { MacSleepNotes.set(fp, asleep: false) }
+        let pairing = Pairing(baseURL: try XCTUnwrap(URL(string: "https://127.0.0.1:9")), token: "t", macName: "MacBook Air",
+                              pairedAt: Date(), fingerprint: fp)
+        let store = EdenCodeStore()
+        store.syncLive = { _, _ in }
+        store.select(pairing)
+        defer { store.select(nil) }
+        let mac = Recorder()
+        store.use(testBackend: mac)
+        await mac.setArchives(true, home: PhoneHome(sessions: [PhoneSummary(id: 5, title: "Fix it", project: "p", status: .working)]))
+        await store.refreshHome()
+        store.heard(sleepNotice: ["aps": ["content-available": 1], "eden_code": ["kind": "code_mac_sleep", "fp": fp]])
+        await mac.fail("home", with: JarvisError.unreachable("asleep"))
+        await store.refreshHome()
+        XCTAssertEqual(store.link, .asleep)
+        XCTAssertEqual(store.link.line(mac: pairing.macLabel), "Reconnecting… MacBook Air is asleep")
+        XCTAssertEqual(store.pausedByAsleep.map(\.id), [5])
+        XCTAssertEqual(store.home.sessions.map(\.id), [5])
+        await mac.fail("home", with: nil)
+        await store.refreshHome()
+        XCTAssertNotEqual(store.link, .asleep, "the Mac answered and the line still says it's asleep")
+        XCTAssertNil(store.issue)
+    }
+
+    // MARK: - A session
+
+    /// A session that can't be had: its problem in plain words in place of "Opening the
+    /// session…" (which shows only while there's none), and its entries once the Mac is back.
+    func testASessionSaysWhatsWrongInsteadOfSpinningAndCarriesOn() async throws {
+        for failure in failures {
+            let mac = Recorder()
+            await mac.setTranscript((1...3).map { PhoneEntry(i: $0, role: $0 == 1 ? .user : .assistant, text: "e\($0)") }, knowsTail: true)
+            await mac.fail("session", with: failure.error)
+            let model = SessionModel(id: 5, backend: mac)
+            model.start()
+            try await until("\(failure.name): no problem said") { model.problem != nil }
+            XCTAssertTrue(model.problem?.hasPrefix(failure.title) ?? false, "\(failure.name): \(model.problem ?? "")")
+            XCTAssertFalse(model.loaded)
+            if failure.name == "unreachable" {
+                // The Mac back: the long poll, trying again by itself, gets the entries.
+                await mac.fail("session", with: nil)
+                try await until("the session came once the Mac was back", timeout: 4) { model.loaded }
+                XCTAssertNil(model.problem)
+                XCTAssertEqual(model.entries.map(\.i), [1, 2, 3])
+            }
+            model.forget()
+        }
+    }
+
+    /// A message that didn't go is back in the box, before what was typed while it failed.
+    func testAMessageThatDidntGoIsPutBackWithWhatWasTypedSince() {
+        XCTAssertEqual(SessionScreen.putBack("Run the tests", into: ""), "Run the tests")
+        XCTAssertEqual(SessionScreen.putBack("Run the tests", into: "  "), "Run the tests")
+        XCTAssertEqual(SessionScreen.putBack("Run the tests", into: "and then commit"), "Run the tests\nand then commit")
+        XCTAssertEqual(SessionScreen.putBack("", into: "and then commit"), "and then commit")
+    }
+
+    // MARK: - A new task, Usage, the search
+
+    /// A new task that didn't start says why (its words stay in the bar: NewTaskBar clears them
+    /// only once it started).
+    func testANewTaskThatDidntStartSaysWhy() async throws {
+        let store = EdenCodeStore()
+        store.syncLive = { _, _ in }
+        let mac = Recorder()
+        store.use(testBackend: mac)
+        store.newTask.project = "askeden"
+        for failure in failures {
+            await mac.fail("new", with: failure.error)
+            let started = await store.newTask.start("Find out why Settings is slow", pictures: [], store: store)
+            XCTAssertNil(started, failure.name)
+            XCTAssertTrue(store.newTask.problem?.hasPrefix(failure.title) ?? false, "\(failure.name): \(store.newTask.problem ?? "")")
+            XCTAssertFalse(store.newTask.starting, "\(failure.name): Start still says Starting")
+        }
+        await mac.fail("new", with: nil)
+        let started = await store.newTask.start("Find out why Settings is slow", pictures: [], store: store)
+        XCTAssertEqual(started, 1)
+        XCTAssertNil(store.newTask.problem)
+    }
+
+    /// Usage that doesn't come says why, not "Asking your Mac…" for good; it comes on the next ask.
+    func testUsageThatDoesntComeSaysWhy() async throws {
+        let store = EdenCodeStore()
+        store.syncLive = { _, _ in }
+        let mac = Recorder()
+        store.use(testBackend: mac)
+        XCTAssertEqual(UsageSheet.waiting(issue: nil, problem: nil), "Asking your Mac…")
+        for failure in failures {
+            await mac.fail("usage", with: failure.error)
+            await store.refreshUsage()
+            let problem = try XCTUnwrap(store.usageProblem, failure.name)
+            XCTAssertTrue(problem.hasPrefix(failure.title), "\(failure.name): \(problem)")
+            XCTAssertEqual(UsageSheet.waiting(issue: nil, problem: problem), "Today’s usage didn’t come. \(problem) Pull down to try again.")
+        }
+        XCTAssertEqual(UsageSheet.waiting(issue: EdenCodeProblem(.unreachable, "Can’t reach your Mac", "", .retry), problem: nil),
+                       "Can’t reach your Mac to see today’s usage. Pull down to try again.")
+        await mac.fail("usage", with: nil)
+        await store.refreshUsage()
+        XCTAssertNil(store.usageProblem)
+        XCTAssertNotNil(store.usage)
+    }
+
+    /// The search: the titles on this iPhone, with why (a 401 says pair again, not "can't
+    /// reach"), and no "Searching…" left on.
+    func testTheSearchSaysWhyAndStopsSearching() async throws {
+        final class Mac: CodeSearching, @unchecked Sendable {
+            var error: Error = JarvisError.unpaired
+            func search(q: String, project: String?, limit: Int) async throws -> PhoneSearch { throw error }
+        }
+        let mac = Mac()
+        let home = PhoneHome(sessions: [PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .working)])
+        for (error, note) in [(JarvisError.unpaired, SearchResults.Note.unpaired), (.unreachable("x"), .offline), (.timedOut, .offline),
+                              (.server(502, nil), .offline), (.notJarvis, .offline), (.unsupported, .olderMac)] {
+            mac.error = error
+            let search = SessionSearch(pause: .milliseconds(10), again: .milliseconds(10))
+            search.online = { true }
+            search.use(searching: mac)
+            search.text = "share"
+            try await until("\(error): still searching") { !search.searching && search.fallback != nil }
+            let results = SearchResults.of(search, home: home)
+            XCTAssertEqual(results.note, note, "\(error)")
+            XCTAssertEqual(results.sessions.map(\.id), [5], "\(error): the titles here")
+        }
+        XCTAssertTrue(SearchNoteRow.words(.unpaired).hasPrefix("Your Mac doesn’t know this iPhone anymore"))
+    }
+}

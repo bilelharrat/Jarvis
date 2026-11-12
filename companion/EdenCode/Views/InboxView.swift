@@ -8,14 +8,18 @@ struct InboxView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                // (The Mac can't be had: said here too, and no "Nothing waits on you" it didn't say.)
+                StoreProblemBanner()
                 if store.home.attention.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle").font(.eden(size: 30)).foregroundStyle(EdenTheme.checkGreen)
-                        Text("Nothing waits on you").font(.headline).foregroundStyle(EdenTheme.ink)
-                        Text("Approvals and questions from your sessions show up here, and as notifications.")
-                            .font(.subheadline).foregroundStyle(EdenTheme.muted).multilineTextAlignment(.center)
+                    if Self.saysNothingWaits(store) {
+                        VStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle").font(.eden(size: 30)).foregroundStyle(EdenTheme.checkGreen)
+                            Text("Nothing waits on you").font(.headline).foregroundStyle(EdenTheme.ink)
+                            Text("Approvals and questions from your sessions show up here, and as notifications.")
+                                .font(.subheadline).foregroundStyle(EdenTheme.muted).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity).padding(24).gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
-                    .frame(maxWidth: .infinity).padding(24).gGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(store.home.attention.enumerated()), id: \.element.id) { index, card in
@@ -34,6 +38,11 @@ struct InboxView: View {
         .background(EdenBackground())
         .navigationTitle("Inbox")
         .refreshable { await store.refreshHome() }
+    }
+
+    /// "Nothing waits on you" only when the Mac said so: not while it can't be reached.
+    static func saysNothingWaits(_ store: EdenCodeStore) -> Bool {
+        store.home.attention.isEmpty && store.issue == nil
     }
 
     private func session(_ card: PhoneCard) -> PhoneSummary? {

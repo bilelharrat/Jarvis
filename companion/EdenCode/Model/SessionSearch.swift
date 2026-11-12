@@ -252,6 +252,8 @@ final class SessionSearch {
         case offline
         /// The Mac's Eden Code has no search yet (an older version).
         case olderMac
+        /// The Mac doesn't know this iPhone anymore (401): it has to be paired again.
+        case unpaired
     }
 
     /// What's typed in the search field.
@@ -330,6 +332,22 @@ final class SessionSearch {
         text = ""
         // Always: when only spaces were typed, the words searched for didn't change, so `text`
         // going said nothing, and the drawer stayed on results with no project (2026-11-11).
+        refresh(now: true)
+    }
+
+    /// The search went off screen (a result opened, a card, a panel or the list over it): what
+    /// was on its way to the Mac stops, and nothing more is asked. The words stay for the next
+    /// time it opens (Close is what clears them), when they're asked again (resume).
+    func leave() {
+        pending?.cancel()
+        pending = nil
+        if searching { searching = false }
+    }
+
+    /// The search is on screen again: its words are asked again (what came before may be old,
+    /// or cut short when it left).
+    func resume() {
+        guard !query.isEmpty || project != nil else { return }
         refresh(now: true)
     }
 
@@ -426,7 +444,11 @@ final class SessionSearch {
                 return
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError) else { return }
-                let why: Fallback = (error as? JarvisError) == .unsupported ? .olderMac : .offline
+                let why: Fallback = switch error as? JarvisError {
+                case .unsupported?: .olderMac
+                case .unpaired?, .notPinned?: .unpaired
+                default: .offline
+                }
                 if fallback != why { fallback = why }
                 if searching { searching = false }
                 return
@@ -490,7 +512,11 @@ struct SearchResults: Equatable {
         case searching
         case offline
         case olderMac
+        case unpaired
         case cutShort
+
+        /// Why the titles on this iPhone show instead of the Mac's answer (nil: they don't).
+        var why: Note? { self == .offline || self == .olderMac || self == .unpaired ? self : nil }
     }
 
     var sessions: [PhoneSearch.Session] = []
@@ -560,6 +586,7 @@ struct SearchResults: Equatable {
             switch search.fallback {
             case .offline?: out.note = .offline
             case .olderMac?: out.note = .olderMac
+            case .unpaired?: out.note = .unpaired
             case nil: out.note = nil
             }
         }

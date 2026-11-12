@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 @testable import EdenCode
 
@@ -522,8 +523,19 @@ actor Recorder: CodeBackend {
     func termResize(term: String, cols: Int, rows: Int) async throws {}
     func termClose(term: String) async throws {}
 
-    func home() async throws -> PhoneHome { homeNow }
+    func home() async throws -> PhoneHome {
+        if let error = fails["home"] { throw error }
+        return homeNow
+    }
     func options() async throws -> PhoneOptions { PhoneOptions() }
+
+    /// What a call throws while it's set ("home", "session", "usage", "new"): a Mac that can't
+    /// be reached, a relay that's down, a 401, an answer that can't be read.
+    var fails: [String: Error] = [:]
+    func fail(_ call: String, with error: Error?) { fails[call] = error }
+    /// The long poll's waits on the Mac, and the ones let go of before the Mac answered.
+    var waits = 0
+    var waitsLetGo = 0
 
     /// A session's entries, answered as a Mac does: 200 at a time from after; with tail (unless
     /// it plays an older Mac), the newest first and older pages before an entry.
@@ -538,7 +550,11 @@ actor Recorder: CodeBackend {
     }
 
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int) async throws -> PhoneView {
-        if wait > 0 && transcript.allSatisfy({ $0.i <= after }) { try await Task.sleep(for: .seconds(wait)) }
+        if let error = fails["session"] { throw error }
+        if wait > 0 && transcript.allSatisfy({ $0.i <= after }) {
+            waits += 1
+            do { try await Task.sleep(for: .seconds(wait)) } catch { waitsLetGo += 1; throw error }
+        }
         asked.append("after \(after)")
         var view = PhoneView(id: id)
         let found = transcript.filter { $0.i > after }
@@ -550,6 +566,7 @@ actor Recorder: CodeBackend {
     }
 
     func session(id: Int, after: Int, seen: Int, v: String, wait: Int, tail: Int, before: Int) async throws -> PhoneView {
+        if let error = fails["session"] { throw error }
         guard knowsTail, tail > 0, before > 0 || after == 0 else {
             return try await session(id: id, after: after, seen: seen, v: v, wait: wait)
         }
@@ -578,7 +595,10 @@ actor Recorder: CodeBackend {
     func failAnswers(_ error: JarvisError?) { answerFails = error }
     func setMode(id: Int, mode: String) async throws -> PhoneOK { calls.append("mode \(mode)"); return PhoneOK(ok: true) }
     func setModel(id: Int, ref: String) async throws -> PhoneOK { calls.append("model \(ref)"); return PhoneOK(ok: true) }
-    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK { PhoneOK(ok: true, id: 1) }
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
+        if let error = fails["new"] { throw error }
+        return PhoneOK(ok: true, id: 1)
+    }
     /// What the archive answers (a Mac that didn't take it says no).
     var archives = true
     var homeNow = PhoneHome()
@@ -598,7 +618,10 @@ actor Recorder: CodeBackend {
     func receipts(id: Int) async throws -> PhoneReceipts { PhoneReceipts(receipts: []) }
     func todos() async throws -> PhoneTodos { PhoneTodos(cards: []) }
     func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true) }
-    func usage() async throws -> PhoneUsage { PhoneUsage() }
+    func usage() async throws -> PhoneUsage {
+        if let error = fails["usage"] { throw error }
+        return PhoneUsage()
+    }
     func openPullRequest(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
 }
 
@@ -717,6 +740,52 @@ final class SessionSpeedTests: XCTestCase {
         model.start()
         model.stopWatching()  // counted from nothing again
         XCTAssertFalse(model.watching)
+    }
+
+    /// Leaving a session: the long poll waiting on the Mac is let go of at once, and nothing
+    /// more is asked for a screen that's gone.
+    func testLeavingASessionLetsGoOfItsLongPoll() async throws {
+        let mac = Recorder()
+        await mac.setTranscript(entries(1...3), knowsTail: true)
+        let model = SessionModel(id: 5, backend: mac)
+        model.start()
+        try await until { model.loaded }
+        func eventually(_ check: () async -> Bool) async throws {
+            for _ in 0..<300 {
+                if await check() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await eventually { await mac.waits > 0 }
+        let waiting = await mac.waits
+        XCTAssertEqual(waiting, 1, "the long poll isn't waiting on the Mac")
+        model.stopWatching()  // the screen went
+        try await eventually { await mac.waitsLetGo > 0 }
+        let letGo = await mac.waitsLetGo
+        XCTAssertEqual(letGo, 1, "the request on its way wasn't let go of")
+        try await Task.sleep(for: .milliseconds(300))
+        let waits = await mac.waits
+        XCTAssertEqual(waits, 1, "it asked the Mac again after the screen went")
+        XCTAssertFalse(model.watching)
+    }
+
+    /// The session's screen gone from the window (the back button, the edge swipe, another
+    /// session on the iPad): its long poll stops with it.
+    func testTheSessionScreenGoingStopsItsLongPoll() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.open(session: 5)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: SessionScreen(id: 5).environment(store))
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(800))
+        let model = try XCTUnwrap(store.sessionModel(5))
+        XCTAssertTrue(model.watching, "the screen didn't start its long poll")
+        window.rootViewController = nil
+        window.isHidden = true
+        try await until { !model.watching }
+        XCTAssertFalse(model.watching, "the long poll ran on for a screen that's gone")
     }
 
     /// The replies' Markdown, read once (ReplyMarkdown), draws pixel for pixel as
