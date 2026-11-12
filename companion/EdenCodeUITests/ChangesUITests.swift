@@ -116,6 +116,66 @@ final class ChangesUITests: EdenUITestCase {
         XCTAssertTrue(title("share.js").label.contains("1 change to review"), title("share.js").label)
     }
 
+    /// A file's last change undone: the file goes, and the one that slid into its place shows
+    /// (it used to jump back to the first file).
+    func testWhenAFilesLastChangeIsUndoneTheNextFileShows() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))
+        row("upload.js").tap()
+        let undo = app.buttons["undo-h5"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(title("share.test.js").waitForExistence(timeout: 5), "not on the file after upload.js")
+        XCTAssertFalse(title("share.js").exists)
+        XCTAssertFalse(title("upload.js").exists)
+        // (its page is the one on the screen, not only its name in the title)
+        let first = app.buttons["Added 1: import { share, canShare, shareLabel } from '../share.js';"]
+        wait("share.test.js's page on the screen") { first.exists && first.isHittable }
+    }
+
+    /// Mark reviewed, at the end of a file: every change left in it is kept at once.
+    func testMarkReviewedAtTheEndOfAFileKeepsWhatsLeft() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        row("share.js").tap()
+        let mark = app.buttons["mark-reviewed"]
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        var swipes = 0
+        while !(mark.exists && mark.isHittable) && swipes < 8 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(mark.isHittable, "Mark reviewed isn't at the file's end")
+        XCTAssertEqual(mark.label, "Mark reviewed")
+        shot("changes-7-mark-reviewed")
+        mark.tap()
+        wait("share.js to be kept") { self.title("share.js").label.contains("Kept") }
+        XCTAssertFalse(mark.exists, "nothing left to mark")
+        app.buttons["Back to the files"].tap()
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 5))
+        XCTAssertEqual(row("share.js").label, "share.js in web/chat. Kept. 14 added, 3 removed.")
+        XCTAssertTrue(app.staticTexts["Discard undoes the 1 change you haven’t kept."].exists)
+    }
+
+    /// Commit from a file's screen: every file leaves the view, so it goes back to the list,
+    /// which says so (never further back, to the session).
+    func testCommitFromAFileGoesBackToTheEmptyList() throws {
+        launch("changes:5")
+        XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
+        row("share.js").tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        app.buttons["Commit"].tap()
+        let write = app.buttons["Write it for me"]
+        XCTAssertTrue(write.waitForExistence(timeout: 5))
+        write.tap()
+        let commit = app.buttons["commit-now"]
+        wait("the written message") { commit.isEnabled }
+        commit.tap()
+        XCTAssertTrue(app.staticTexts["No changes in this view."].waitForExistence(timeout: 8))
+        XCTAssertTrue(header.exists, "not on the Changes list")
+        XCTAssertFalse(app.buttons["Back to the files"].exists)
+    }
+
     func testDiscardAsksFirstAndUndoesOnlyWhatsNotKept() throws {
         launch("changes:5")
         XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))

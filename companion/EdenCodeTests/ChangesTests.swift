@@ -216,6 +216,34 @@ final class ChangesTests: XCTestCase {
         XCTAssertEqual(model.files[0].hunks.map(\.id), ["h3"])
     }
 
+    /// Mark reviewed (the end of a file's diff, a long press on its row): every change in it
+    /// not kept yet is kept, and only that file's; its dot goes green.
+    @MainActor func testMarkReviewedKeepsEveryChangeLeftInThatFileOnly() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        let model = ChangesModel(id: 5)
+        model.attach(store)
+        await model.load()
+        XCTAssertEqual(FileState(model.files[0]).dot, .toReview)
+        await model.markReviewed("web/chat/share.js")
+        XCTAssertEqual(model.unkept, ["h5"], "upload.js's change is left alone")
+        XCTAssertEqual(FileState(model.files[0]).dot, .reviewed)
+        XCTAssertEqual(FileState(model.files[0]).line, "Kept")
+        await model.markReviewed("ios/ShareSheet.swift")  // (reviewed already: nothing to do)
+        XCTAssertEqual(model.unkept, ["h5"])
+    }
+
+    /// The file shown went (its last change undone): the one that slid into its place shows,
+    /// else the one before it; never back to the first file.
+    func testWhenTheFileShownGoesTheNearestOneShows() {
+        let was = ["a", "b", "c", "d"]
+        XCTAssertEqual(FileDiffScreen.nearest(to: "c", was: was, now: ["a", "b", "d"]), "d")
+        XCTAssertEqual(FileDiffScreen.nearest(to: "d", was: was, now: ["a", "b", "c"]), "c")
+        XCTAssertEqual(FileDiffScreen.nearest(to: "b", was: was, now: ["a", "d"]), "d", "c went too")
+        XCTAssertEqual(FileDiffScreen.nearest(to: "c", was: was, now: ["a", "b"]), "b")
+        XCTAssertEqual(FileDiffScreen.nearest(to: "x", was: was, now: ["b"]), "b")
+    }
+
     @MainActor func testACommentIsRememberedUnderItsLine() async throws {
         let store = EdenCodeStore()
         store.startDemo()

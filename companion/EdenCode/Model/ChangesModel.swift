@@ -328,6 +328,12 @@ final class ChangesModel {
     func undo(_ hunk: String) async { await act([hunk], "undo") }
     func discard() async { await act(unkept, "undo") }
 
+    /// Mark a file reviewed: keeps every change in it not kept yet (its dot goes green).
+    func markReviewed(_ path: String) async {
+        guard let file = files.first(where: { $0.path == path }) else { return }
+        await act(shown(file).hunks.filter { !$0.kept }.map(\.id), "keep")
+    }
+
     /// A comment on a line: drawn under it at once, sent to the session as the Mac's Changes
     /// pane sends them.
     func comment(path: String, line: PhoneChanges.Line, text: String) async {

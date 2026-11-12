@@ -68,17 +68,21 @@ struct FileDiffScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .overlay(alignment: .leading) { EdgeSwipeBack { dismiss() } }
-        .onChange(of: files.map(\.path)) { _, paths in
+        .onChange(of: files.map(\.path)) { was, paths in
             // The file shown went (all of it undone, or committed): the nearest one, or back
             // to the list when none is left.
             guard let current, !paths.contains(current) else { return }
-            if paths.isEmpty { dismiss() } else { self.current = paths.first }
+            if paths.isEmpty { dismiss() } else { self.current = Self.nearest(to: current, was: was, now: paths) }
         }
         .sheet(item: $commenting) { target in
-            CommentSheet(path: target.path, line: target.line) { text in
-                Task { await model.comment(path: target.path, line: target.line, text: text) }
+            // (scrolls, and opens tall, at the accessibility text sizes: its words stay whole)
+            ScrollView {
+                CommentSheet(path: target.path, line: target.line) { text in
+                    Task { await model.comment(path: target.path, line: target.line, text: text) }
+                }
             }
-            .presentationDetents([.height(260)])
+            .scrollBounceBehavior(.basedOnSize)
+            .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(260)])
         }
         .discardDialog(model: model, isPresented: $confirmDiscard)
         .sheet(isPresented: $committing) { CommitSheet(model: model) }
@@ -121,13 +125,21 @@ struct FileDiffScreen: View {
             undo: { hunk in Task { await model.undo(hunk) } },
             comment: { path, line in commenting = CommentTarget(path: path, line: line) },
             open: { path, start, count in Task { await model.open(path: path, start: start, count: count) } },
-            whole: { file in await model.fetchWhole(file) }
+            whole: { file in await model.fetchWhole(file) },
+            review: { path in Task { await model.markReviewed(path) } }
         )
     }
 
     private func step(_ by: Int) {
         guard let index, files.indices.contains(index + by) else { return }
         withAnimation(.snappy) { current = files[index + by].path }
+    }
+
+    /// The file to show once `gone` has left the list: the one after it that's still there
+    /// (it slid into its place), else the nearest one before it.
+    nonisolated static func nearest(to gone: String, was: [String], now paths: [String]) -> String? {
+        guard let at = was.firstIndex(of: gone) else { return paths.first }
+        return was[(at + 1)...].first(where: paths.contains) ?? was[..<at].last(where: paths.contains) ?? paths.first
     }
 
     // MARK: - The header: back, the file, Read aloud
@@ -248,6 +260,8 @@ struct FilePage: View, Equatable {
         var comment: @MainActor (_ path: String, _ line: PhoneChanges.Line) -> Void
         var open: @MainActor (_ path: String, _ start: Int, _ count: Int) -> Void
         var whole: @MainActor (_ file: PhoneChanges.File) async -> Void
+        /// Mark the file reviewed: Keep on every change in it not kept yet.
+        var review: @MainActor (_ path: String) -> Void
     }
 
     var file: PhoneChanges.File
@@ -288,6 +302,9 @@ struct FilePage: View, Equatable {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .onAppear { shown += Self.page }
                         .accessibilityLabel("More lines load as you scroll")
+                } else if file.toReview > 0 {
+                    // At the file's end: every change left kept at once (its dot goes green).
+                    MarkReviewedRow(path: file.path, left: file.toReview, model: model, review: actions.review)
                 }
             }
             .background(EdenTheme.card, in: .rect(cornerRadius: 20, style: .continuous))
@@ -631,6 +648,45 @@ struct CommentBubble: View {
         .padding(.bottom, 9)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Your comment: \(comment.text). \(comment.state == .sent ? "Sent to the session" : comment.state == .sending ? "Sending" : "Not sent")")
+    }
+}
+
+/// The end of a file's diff while changes in it are left to review: Mark reviewed keeps them
+/// all at once (a big file's forty changes in one tap), as Keep does one at a time.
+struct MarkReviewedRow: View {
+    var path: String
+    var left: Int
+    /// Read for busy only (a Keep under way).
+    var model: ChangesModel
+    var review: @MainActor (_ path: String) -> Void
+
+    var body: some View {
+        let _ = BodyCount.tick("MarkReviewedRow")
+        let changes = "\(left) change\(left == 1 ? "" : "s")"
+        Button { if SwipeGuard.allowsTap() { review(path) } } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle").font(.eden(size: 15, weight: .semibold)).accessibilityHidden(true)
+                    Text("Mark reviewed").font(.eden(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(EdenTheme.accent)
+                Text("Keeps the \(changes) left in this file").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(EdenTheme.accent.opacity(0.07))
+            .overlay(alignment: .top) { Hairline() }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.busy)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Mark reviewed")
+        .accessibilityHint("Keeps the \(changes) left in this file")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("mark-reviewed")
     }
 }
 

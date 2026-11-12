@@ -59,6 +59,16 @@ final class AccessibilityUITests: EdenUITestCase {
         pause(1.5)
         shot("big-file-screen")
         XCTAssertEqual(try findings(.textClipped), [])
+        // A line's comment sheet opens tall and scrolls: its words and Send stay whole.
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Line 39: '")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
+        let send = app.buttons["Send to session"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        pause(1)
+        shot("big-comment-sheet")
+        XCTAssertTrue(send.isHittable, "Send to session is off the sheet")
+        XCTAssertEqual(try findings(.textClipped), [])
     }
 
     /// At the largest text size the two-button rows grow for their words, and Changes' title

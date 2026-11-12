@@ -91,9 +91,9 @@ struct ChangesFilesScreen: View {
             // Lazy: a session can change hundreds of files.
             LazyVStack(spacing: 0) {
                 ForEach(Array(changes.files.enumerated()), id: \.element.path) { index, file in
-                    FileRow(file: file, comments: comments.filter { $0.path == file.path }.count, divider: index > 0) {
-                        opened = file.path
-                    }
+                    FileRow(file: file, comments: comments.filter { $0.path == file.path }.count, divider: index > 0,
+                            open: { opened = file.path },
+                            review: { Task { await model.markReviewed(file.path) } })
                     .equatable()
                 }
             }
@@ -169,6 +169,8 @@ struct FileRow: View, Equatable {
     var comments: Int
     var divider: Bool
     var open: () -> Void
+    /// Mark reviewed (a long press, or VoiceOver's actions): keeps every change in it.
+    var review: () -> Void = {}
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static func == (a: FileRow, b: FileRow) -> Bool {
@@ -223,6 +225,16 @@ struct FileRow: View, Equatable {
         .accessibilityLabel("\(file.name)\(file.folder.isEmpty ? "" : " in \(file.folder)"). \(state.line). \(file.added) added, \(file.removed) removed.")
         .accessibilityHint("Opens its changes")
         .accessibilityAddTraits(.isButton)
+        .contextMenu {
+            if state.dot == .toReview {
+                Button("Mark reviewed", systemImage: "checkmark.circle", action: review)
+            }
+        }
+        .accessibilityActions {
+            if state.dot == .toReview {
+                Button("Mark reviewed", action: review)
+            }
+        }
     }
 }
 
