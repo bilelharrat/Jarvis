@@ -100,10 +100,11 @@ enum MacSleepNotes {
     }
 
     /// A push from a Mac about its sleep: the Mac's fingerprint and whether it's going to
-    /// sleep (true) or woke (false); nil for any other push. Its payload is the companion's
-    /// ({"jarvis": {"kind": "code_mac_sleep" | "code_mac_awake", "fp": "…"}}).
+    /// sleep (true) or woke (false); nil for any other push. Its payload is Eden Code's
+    /// (companion_sleep: {"eden_code": {"kind": "code_mac_sleep" | "code_mac_awake", "fp": "…"}};
+    /// Eden Secretary's Mac would put it under "jarvis", read too).
     static func notice(_ userInfo: [AnyHashable: Any]) -> (fingerprint: String, asleep: Bool)? {
-        guard let body = userInfo["jarvis"] as? [String: Any], let kind = body["kind"] as? String,
+        guard let body = (userInfo["eden_code"] ?? userInfo["jarvis"]) as? [String: Any], let kind = body["kind"] as? String,
               let fingerprint = clean(body["fp"] as? String) else { return nil }
         switch kind {
         case "code_mac_sleep": return (fingerprint, true)

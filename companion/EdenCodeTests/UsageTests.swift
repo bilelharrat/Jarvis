@@ -236,9 +236,9 @@ final class UsageTests: XCTestCase {
         store.issue = unreachable
         XCTAssertEqual(store.link, .unreachable)
 
-        store.heard(sleepNotice: ["aps": ["content-available": 1], "jarvis": ["kind": "code_mac_sleep", "fp": other]])
+        store.heard(sleepNotice: ["aps": ["content-available": 1], "eden_code": ["kind": "code_mac_sleep", "fp": other]])
         XCTAssertEqual(store.link, .unreachable, "another Mac's sleep turned this one's line")
-        store.heard(sleepNotice: ["aps": ["content-available": 1], "jarvis": ["kind": "code_mac_sleep", "fp": fp.uppercased()]])
+        store.heard(sleepNotice: ["aps": ["content-available": 1], "eden_code": ["kind": "code_mac_sleep", "fp": fp.uppercased()]])
         XCTAssertEqual(store.link, .asleep)
         XCTAssertEqual(store.link.line(mac: mac.macLabel), "Reconnecting… MacBook Air is asleep")
 
@@ -247,7 +247,7 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(again.link, .asleep, "a sleep heard before isn't kept for the Mac")
         again.select(nil)
 
-        store.heard(sleepNotice: ["jarvis": ["kind": "code_mac_awake", "fp": fp]])
+        store.heard(sleepNotice: ["eden_code": ["kind": "code_mac_awake", "fp": fp]])
         XCTAssertEqual(store.link, .unreachable, "still asleep after the Mac said it woke")
         XCTAssertFalse(store.tellWhenBack, "the wake card still waits to tell")
         XCTAssertFalse(MacSleepNotes.wantsTold(fp), "the wake wasn't told (asked once, told once)")
@@ -269,13 +269,13 @@ final class UsageTests: XCTestCase {
         XCTAssertFalse(MacSleepNotes.wantsTold(mac, defaults: defaults))
         XCTAssertFalse(MacSleepNotes.asleep(nil, defaults: defaults))
         // The Mac's quiet pushes (companion_push's sleep notes).
-        let sleep: [AnyHashable: Any] = ["aps": ["content-available": 1], "jarvis": ["kind": "code_mac_sleep", "fp": mac]]
+        let sleep: [AnyHashable: Any] = ["aps": ["content-available": 1], "eden_code": ["kind": "code_mac_sleep", "fp": mac]]
         XCTAssertEqual(MacSleepNotes.notice(sleep)?.asleep, true)
         XCTAssertEqual(MacSleepNotes.notice(sleep)?.fingerprint, mac)
-        let awake: [AnyHashable: Any] = ["jarvis": ["kind": "code_mac_awake", "fp": mac]]
+        let awake: [AnyHashable: Any] = ["jarvis": ["kind": "code_mac_awake", "fp": mac]]  // (Eden Secretary's key: read too)
         XCTAssertEqual(MacSleepNotes.notice(awake)?.asleep, false)
-        XCTAssertNil(MacSleepNotes.notice(["jarvis": ["kind": "code_done", "fp": mac]]))
-        XCTAssertNil(MacSleepNotes.notice(["jarvis": ["kind": "code_mac_sleep"]]))
+        XCTAssertNil(MacSleepNotes.notice(["eden_code": ["kind": "code_done", "fp": mac]]))
+        XCTAssertNil(MacSleepNotes.notice(["eden_code": ["kind": "code_mac_sleep"]]))
         // Heard with the app woken in the background (no screen, no store): kept, and the
         // wake told once when it was asked for.
         MacSleepNotes.tell(mac, true, defaults: defaults)
