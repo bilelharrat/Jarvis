@@ -364,7 +364,7 @@ struct DiffNumberColumn {
 
 /// The diff's monospaced type at the owner's text size: 11.5 pt SF Mono, 0.3 pt apart.
 enum DiffMetrics {
-    static func scaled(_ points: CGFloat) -> CGFloat { UIFontMetrics.default.scaledValue(for: points) }
+    static func scaled(_ points: CGFloat) -> CGFloat { EdenType.scaled(points) }
 
     /// One character's advance, for a wrapped line's indent.
     static var charWidth: CGFloat {

@@ -24,7 +24,7 @@ struct SearchScreen: View {
                 DrawerSearchField(search: search, focus: $typing, grows: true)
                 Button { close() } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: min(UIFontMetrics.default.scaledValue(for: 17), 24), weight: .semibold))
+                        .font(.system(size: min(EdenType.scaled(17), 24), weight: .semibold))
                         .foregroundStyle(EdenTheme.ink)
                         .frame(width: 44, height: 44)
                         .contentShape(.circle)

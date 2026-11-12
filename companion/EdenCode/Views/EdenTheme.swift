@@ -487,8 +487,30 @@ extension View {
 extension Font {
     /// The design's sizes (the mockups' points at the default text size), scaled with the
     /// owner's Dynamic Type setting, as Apple's text styles scale. RootView redraws the app when
-    /// the setting changes and caps it where the glass layouts still fit.
+    /// the setting changes and caps it where the glass layouts still fit (AX3: EdenType).
     static func eden(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        .system(size: UIFontMetrics.default.scaledValue(for: size), weight: weight, design: design)
+        .system(size: EdenType.scaled(size), weight: weight, design: design)
+    }
+}
+
+/// Dynamic Type as the app draws it: the owner's text size, no bigger than AX3, where RootView
+/// stops it (.dynamicTypeSize(...accessibility3)). UIFontMetrics on its own reads the phone's
+/// setting past that cap, so at AX4 and AX5 every Font.eden word grew past the app's own text
+/// styles and the glass bars cut them.
+enum EdenType {
+    /// RootView's largest text size, as UIKit names it.
+    static let largest = UIContentSizeCategory.accessibilityExtraLarge
+    private static let cap = UITraitCollection(preferredContentSizeCategory: largest)
+
+    /// `points` at the owner's text size, no further than AX3's.
+    static func scaled(_ points: CGFloat) -> CGFloat {
+        min(UIFontMetrics.default.scaledValue(for: points), UIFontMetrics.default.scaledValue(for: points, compatibleWith: cap))
+    }
+
+    /// The same at a given text size (the tests).
+    static func scaled(_ points: CGFloat, at size: UIContentSizeCategory) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: size)
+        return min(UIFontMetrics.default.scaledValue(for: points, compatibleWith: traits),
+                   UIFontMetrics.default.scaledValue(for: points, compatibleWith: cap))
     }
 }

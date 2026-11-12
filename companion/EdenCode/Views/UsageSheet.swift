@@ -136,11 +136,11 @@ struct UsageTodayCard: View, Equatable {
             } else {
                 HStack(spacing: 10) {
                     Text(model.name).foregroundStyle(EdenTheme.ink).lineLimit(1).minimumScaleFactor(0.8)
-                        .frame(width: 96 * UIFontMetrics.default.scaledValue(for: 1), alignment: .leading)
+                        .frame(width: 96 * EdenType.scaled(1), alignment: .leading)
                     track
                     Text(Money.text(model.cost)).monospacedDigit().foregroundStyle(EdenTheme.ink)
                         .lineLimit(1).fixedSize()
-                        .frame(minWidth: 48 * UIFontMetrics.default.scaledValue(for: 1), alignment: .trailing)
+                        .frame(minWidth: 48 * EdenType.scaled(1), alignment: .trailing)
                 }
             }
         }

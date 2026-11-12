@@ -318,6 +318,20 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(syncs.lists.count, 2, "the list between was synced too")
     }
 
+    /// The app's words grow with Dynamic Type up to AX3 and no further, where RootView stops
+    /// the text size: Font.eden read the phone's setting past it, so at AX4 and AX5 its words
+    /// were drawn bigger than the app's own text styles, and cut.
+    func testTheAppsWordsStopGrowingAtAX3() {
+        XCTAssertEqual(EdenType.scaled(17, at: .large), 17, accuracy: 0.01)
+        let ax2 = EdenType.scaled(17, at: .accessibilityLarge)
+        let ax3 = EdenType.scaled(17, at: .accessibilityExtraLarge)
+        XCTAssertGreaterThan(ax2, 17)
+        XCTAssertGreaterThan(ax3, ax2)
+        XCTAssertEqual(EdenType.scaled(17, at: .accessibilityExtraExtraLarge), ax3, accuracy: 0.01)
+        XCTAssertEqual(EdenType.scaled(17, at: .accessibilityExtraExtraExtraLarge), ax3, accuracy: 0.01)
+        XCTAssertEqual(EdenType.largest, .accessibilityExtraLarge)
+    }
+
     @MainActor
     func testStopFromTheListEndsItsTurn() async {
         let store = EdenCodeStore()

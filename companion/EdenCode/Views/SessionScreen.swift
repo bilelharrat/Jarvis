@@ -820,7 +820,7 @@ struct LiveBubble: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: LiveMarkdown.paragraphGap(fontSize: UIFontMetrics.default.scaledValue(for: 16))) {
+            VStack(alignment: .leading, spacing: LiveMarkdown.paragraphGap(fontSize: EdenType.scaled(16))) {
                 ForEach(blocks) { block in
                     LiveParagraph(block: block).equatable()
                 }
