@@ -280,6 +280,9 @@ struct ChangesBar: View {
     var body: some View {
         let busy = model.busy
         let none = model.files.isEmpty
+        // Create PR opens one from the session's branch, its commits too: it stays on once
+        // everything is committed (Commit, then Create PR), off only where there's no git.
+        let noBranch = model.changes.map { !$0.git } ?? true
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 8))
             : AnyLayout(BarRow(ratios: [1, 1, 1.32], spacing: 8, least: 50))
@@ -321,8 +324,8 @@ struct ChangesBar: View {
                 .background(EdenTheme.ink, in: .capsule)
             }
             .buttonStyle(PressScale(scale: 0.97))
-            .disabled(busy || none)
-            .opacity(busy || none ? 0.5 : 1)
+            .disabled(busy || noBranch)
+            .opacity(busy || noBranch ? 0.5 : 1)
             .accessibilityLabel("Create PR")
             .accessibilityHint("Drafts a pull request on your Mac and opens it")
         }

@@ -208,6 +208,13 @@ final class ChangesUITests: EdenUITestCase {
         commit.tap()
         XCTAssertTrue(element("Committed 3f2a9c1: Share a chat's photo once its upload is done").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No changes in this view."].waitForExistence(timeout: 5))
+        // Then Create PR: the branch's commits open one (it stayed off once nothing was left
+        // uncommitted, so Commit, then Create PR, couldn't be done on the phone).
+        XCTAssertFalse(app.buttons["Commit"].isEnabled, "nothing left to commit")
+        let create = app.buttons["Create PR"]
+        XCTAssertTrue(create.isEnabled, "Create PR after a commit")
+        create.tap()
+        XCTAssertTrue(element("Opened a draft pull request.").waitForExistence(timeout: 8))
     }
 
     func testCreatePROpensADraftPullRequest() throws {
