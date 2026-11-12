@@ -145,7 +145,8 @@ struct SearchFoundList: View {
         ForEach(Array(results.shown.enumerated()), id: \.element) { index, group in
             let all = everything || open.contains(group)
             let total = results.count(group)
-            FoundHeader(title: group.title, group: group, first: index == 0 && why == nil, count: total,
+            // (A project's whole list has no Show all, nor a Show less that can't show less.)
+            FoundHeader(title: group.title, group: group, first: index == 0 && why == nil, count: everything ? 0 : total,
                         busy: results.pending.contains(group), open: all) {
                 toggle(group, words: search.words, open: open)
             }

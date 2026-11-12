@@ -168,6 +168,9 @@ final class SearchUITests: EdenUITestCase {
         }
         XCTAssertFalse(labelled(startingWith: "Session: Chat list redesign").exists, "another project's session is listed")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show all'")).firstMatch.exists)
+        // (Nor a Show less: the whole list is already there.)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show fewer'")).firstMatch.exists,
+                       "Show less on a project's whole list")
         shot("search-08-project")
         chip.tap()
         XCTAssertFalse(chip.waitForExistence(timeout: 2))
