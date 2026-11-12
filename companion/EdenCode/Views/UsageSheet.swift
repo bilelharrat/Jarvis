@@ -364,6 +364,9 @@ struct UsageSessionRow: View, Equatable {
 /// Next to Settings on the home: today's cost on glass ("$4.51"), or, once a limit passes
 /// 80 %, the limit in orange ("86% used"). It opens Usage.
 struct UsageButton: View {
+    /// The gauge alone (the largest text sizes, where the home's header has no room for the
+    /// words beside the Inbox and the Queue: VoiceOver still says them).
+    var compact = false
     @Environment(EdenCodeStore.self) private var store
     /// The gauge's box, 18 pt as the mockup draws it, growing with the words.
     @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = 18
@@ -377,11 +380,13 @@ struct UsageButton: View {
                             style: StrokeStyle(lineWidth: glyph / 12, lineCap: .round, lineJoin: .round))
                     .frame(width: glyph, height: glyph)
                     .accessibilityHidden(true)
-                Text(said.text).font(.eden(size: 15, weight: .semibold)).monospacedDigit().lineLimit(1)
+                if !compact {
+                    Text(said.text).font(.eden(size: 15, weight: .semibold)).monospacedDigit().lineLimit(1)
+                }
             }
             .foregroundStyle(said.warn ? EdenTheme.needsInk : EdenTheme.ink)
-            .padding(.leading, 13).padding(.trailing, 15)
-            .frame(minHeight: 44)
+            .padding(.leading, compact ? 12 : 13).padding(.trailing, compact ? 12 : 15)
+            .frame(minWidth: 44, minHeight: 44)
             .background {
                 if said.warn { Capsule().fill(EdenTheme.orange.opacity(0.16)) }
             }

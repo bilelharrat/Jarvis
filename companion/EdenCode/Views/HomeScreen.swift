@@ -39,12 +39,14 @@ struct HomeScreen: View {
 /// buttons into one piece of glass).
 struct HomeHeader: View {
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = BodyCount.tick("HomeHeader")
         HStack(spacing: 10) {
             GCircleButton(glyph: GearGlyph(), label: "Settings") { store.show(.settings) }
-            UsageButton()
+            // (At the largest text sizes the gauge alone: the cost beside it cut the counters.)
+            UsageButton(compact: typeSize.isAccessibilitySize)
             Spacer(minLength: 0)
             HStack(spacing: 2) {
                 counter("Inbox", symbol: "tray", count: store.home.attention.count, orange: true) { store.show(.inbox) }
@@ -52,6 +54,7 @@ struct HomeHeader: View {
             }
             .padding(.horizontal, 6)
             .gGlass(Capsule(), interactive: true)
+            .fixedSize()
         }
         .padding(.horizontal, 16)
     }
@@ -117,8 +120,9 @@ struct HomeList: View {
                     // (One word: at the largest text sizes it gets smaller, never broken in two.)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .padding(.horizontal, 4)
+                    // (The heading is the word: VoiceOver's frame round it, 4 pt in from the groups.)
                     .accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 4)
                     .listRowInsets(EdgeInsets())
                 HomeSearchField()
                     .padding(.top, 8)
