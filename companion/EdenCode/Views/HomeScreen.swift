@@ -29,6 +29,10 @@ struct HomeScreen: View {
             .background { EdenBackground() }
             .background { SystemBackSwipe(depth: store.path.count) { [weak store] in store?.path.count == 1 } }
             .toolbar(.hidden, for: .navigationBar)
+            // (Under the full-screen search the list isn't there for VoiceOver: it read the
+            // sessions behind the search's own. Set here, inside the stack: on the stack it
+            // didn't reach the list.)
+            .accessibilityHidden(store.searching)
     }
 }
 
