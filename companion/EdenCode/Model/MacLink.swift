@@ -44,6 +44,11 @@ enum MacLink: Equatable, Sendable {
     /// All is well (a green dot, the muted words); otherwise the line is orange.
     var calm: Bool { self == .direct || self == .relay || self == .connecting }
 
+    /// Whether the connection's banner ("Can’t reach your Mac", Try again) heads the list of
+    /// sessions: not on the iPhone while the Mac sleeps, where the wake card at the foot says
+    /// it, with its own Try again. phone: the iPhone's layout (the iPad's sidebar keeps it).
+    func bannerShows(phone: Bool) -> Bool { !(phone && self == .asleep) }
+
     /// What the store knows, as the line says it. relayed: the last request went through the
     /// relay (MacRouter). asleep: the Mac said it was going to sleep, and hasn't answered since.
     static func from(issue: EdenCodeProblem.Kind?, switchedOff: Bool, loaded: Bool, relayed: Bool, asleep: Bool) -> MacLink {

@@ -178,6 +178,59 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(MacLink.asleep.line(mac: "MacBook Air"), "Reconnecting… MacBook Air is asleep")
         XCTAssertTrue(MacLink.relay.calm)
         XCTAssertFalse(MacLink.asleep.calm)
+        // While it sleeps, the iPhone's wake card says it: the banner over the list steps aside
+        // (the iPad's sidebar, with no wake card, keeps it).
+        XCTAssertFalse(MacLink.asleep.bannerShows(phone: true))
+        XCTAssertTrue(MacLink.asleep.bannerShows(phone: false))
+        XCTAssertTrue(MacLink.unreachable.bannerShows(phone: true))
+        XCTAssertTrue(MacLink.offline.bannerShows(phone: true))
+    }
+
+    /// A paired Mac's quiet pushes, as the app delegate hands them to the store: its sleep
+    /// turns the line to "asleep" once requests fail (and stays known when the app opens
+    /// again), another Mac's sleep isn't this one's, and its wake ends it and tells the owner
+    /// who asked ("Tell me when it's back").
+    @MainActor
+    func testAPairedMacsSleepAndWakePushesTurnTheLine() throws {
+        let fp = String(repeating: "5e", count: 32), other = String(repeating: "7a", count: 32)
+        let mac = Pairing(baseURL: try XCTUnwrap(URL(string: "https://127.0.0.1:9")), token: "t", macName: "MacBook Air",
+                          pairedAt: Date(), fingerprint: fp)
+        let unreachable = EdenCodeProblem(.unreachable, "Can’t reach your Mac", "", .retry)
+        func forget() {
+            for id in [fp, other] {
+                MacSleepNotes.set(id, asleep: false)
+                MacSleepNotes.tell(id, false)
+            }
+        }
+        forget()
+        MacSleepNotes.tell(fp, true)  // (the owner asked on the wake card before)
+        let store = EdenCodeStore()
+        store.select(mac)
+        defer {
+            store.select(nil)
+            forget()
+        }
+        XCTAssertFalse(store.demo)
+        XCTAssertTrue(store.tellWhenBack)
+        store.issue = unreachable
+        XCTAssertEqual(store.link, .unreachable)
+
+        store.heard(sleepNotice: ["aps": ["content-available": 1], "jarvis": ["kind": "code_mac_sleep", "fp": other]])
+        XCTAssertEqual(store.link, .unreachable, "another Mac's sleep turned this one's line")
+        store.heard(sleepNotice: ["aps": ["content-available": 1], "jarvis": ["kind": "code_mac_sleep", "fp": fp.uppercased()]])
+        XCTAssertEqual(store.link, .asleep)
+        XCTAssertEqual(store.link.line(mac: mac.macLabel), "Reconnecting… MacBook Air is asleep")
+
+        let again = EdenCodeStore()  // (the app opened afresh while the Mac sleeps)
+        again.select(mac)
+        XCTAssertEqual(again.link, .asleep, "a sleep heard before isn't kept for the Mac")
+        again.select(nil)
+
+        store.heard(sleepNotice: ["jarvis": ["kind": "code_mac_awake", "fp": fp]])
+        XCTAssertEqual(store.link, .unreachable, "still asleep after the Mac said it woke")
+        XCTAssertFalse(store.tellWhenBack, "the wake card still waits to tell")
+        XCTAssertFalse(MacSleepNotes.wantsTold(fp), "the wake wasn't told (asked once, told once)")
+        XCTAssertFalse(MacSleepNotes.asleep(fp))
     }
 
     func testAMacsSleepIsKeptPerMacUntilItWakesOrAnswers() throws {

@@ -97,14 +97,18 @@ struct SessionDrawer: View {
             // (a session in both) kept their VoiceOver words from before (iOS 27).
             if store.search.active {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
+                    if store.link.bannerShows(phone: phone) {
+                        StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
+                    }
                     SearchResultsView()
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 20)
             } else {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
+                    if store.link.bannerShows(phone: phone) {
+                        StoreProblemBanner().padding(.horizontal, 2).padding(.bottom, 6)
+                    }
                     sessions
                 }
                 .padding(.horizontal, 10)
@@ -324,7 +328,9 @@ struct DrawerRow: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink).lineLimit(1)
                     if showsStatus {
-                        Text(word).font(.eden(size: 13)).foregroundStyle(paused ? EdenTheme.muted : GStatus.ink(status)).lineLimit(1)
+                        // (the paused words wrap at large text sizes rather than lose their end)
+                        Text(word).font(.eden(size: 13)).foregroundStyle(paused ? EdenTheme.muted : GStatus.ink(status))
+                            .lineLimit(paused ? 3 : 1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
