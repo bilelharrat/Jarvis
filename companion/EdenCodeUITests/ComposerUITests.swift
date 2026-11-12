@@ -216,14 +216,18 @@ final class ComposerUITests: EdenUITestCase {
         pause(1.5)
         shot("composer-07-big-approval")
         XCTAssertEqual(try findings(.textClipped), [])
-        // (The audit doesn't see a word cut to "…": measured. The link takes two lines rather
-        // than "Always for this com…"; Deny and Allow keep one height.)
+        // (The audit doesn't see a word cut to "…": measured. The link wraps rather than end in
+        // "Always for this com…" (no line limit); at the app's cap, AX3, it fits on one line
+        // short of the card's width, where a line cut short would take all of it (the card's
+        // 14 pt sides). Deny and Allow keep one height.)
         let always = app.buttons["Always for this command"]
-        XCTAssertGreaterThan(always.frame.height, 60, "the link was cut to one line: \(always.frame)")
+        let card = app.descendants(matching: .any)["approval-card"]
+        XCTAssertGreaterThanOrEqual(always.frame.height, 44)
+        XCTAssertTrue(always.frame.height > 60 || always.frame.width < card.frame.width - 28 - 4,
+                      "the link was cut short: \(always.frame), the card \(card.frame)")
         XCTAssertEqual(app.buttons["Deny"].frame.height, app.buttons["Allow, with Face ID"].frame.height, accuracy: 1)
         // The card and the box both fit, one over the other (at first the card's link ran over
         // its buttons and the box): the card's words scroll inside it, the command among them.
-        let card = app.descendants(matching: .any)["approval-card"]
         XCTAssertLessThanOrEqual(card.frame.maxY, field.frame.minY, "the card runs into the input box: \(card.frame), \(field.frame)")
         XCTAssertLessThanOrEqual(app.buttons["Deny"].frame.maxY, always.frame.minY + 1, "the link runs over Deny")
         XCTAssertTrue(element("wrangler d1 migrations apply eden --remote").exists, "the command")
