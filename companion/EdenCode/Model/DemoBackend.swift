@@ -95,6 +95,21 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             PhoneView.Job(id: "b6", name: "xcodebuild test", kind: "local_bash", last: "Bash")],
     ]
 
+    /// The demo's plans, as a Mac sends a session's to-dos: "VoiceOver labels" works through a
+    /// long one, 5 of 18 done (more than three steps: it opens folded, PlanCard).
+    static let plans: [Int: [PhoneView.Todo]] = [
+        7: [("Read SettingsView.swift", true), ("List the buttons with no label", true),
+            ("Label the Account section", true), ("Label the Models section", true),
+            ("Start the VoiceOver audit", true), ("Label the Notifications section", false),
+            ("Label the Appearance section", false), ("Label the Usage sheet", false),
+            ("Label Pair another Mac", false), ("Label Sign out", false),
+            ("Read each row’s words as one", false), ("Check the order VoiceOver reads them in", false),
+            ("Run the accessibility audit in light mode", false), ("Run it again in dark mode", false),
+            ("Fix what the audit finds", false), ("Check the largest text size", false),
+            ("Run the unit tests", false), ("Write up what changed", false)]
+            .map { PhoneView.Todo(text: $0.0, done: $0.1) },
+    ]
+
     /// The G mockups' sessions (GDrawer.dc.html, and the iPhone redesign's 01-home): one waits
     /// on the owner, two work (each with its step and its time), the rest are done today,
     /// yesterday and earlier. Sessions started from the new-session bar come first.
@@ -328,6 +343,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         v.entries += lock.withLock { sent[id] ?? [] }
         let stopped = lock.withLock { stoppedJobs }
         v.background = (Self.jobs[id] ?? []).filter { !stopped.contains($0.id) }
+        v.todos = Self.plans[id] ?? []
         applyPicks(&v)
         v.next = v.entries.last?.i ?? 0
         v.v = version

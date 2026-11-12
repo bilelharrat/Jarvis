@@ -375,7 +375,7 @@ struct SessionScreen: View {
         // rims grow for nothing: GlassRims.)
         LiveReply(model: model, inner: inner, top: SessionModel.spaceBeforeLiveReply(after: rows.last?.value.kind), layerRims: true)
         if let copy = model.view.copy { copyBar(copy).padding(.top, 18) }
-        if !model.view.todos.isEmpty { todoList(model.view.todos).padding(.top, 18) }
+        if !model.view.todos.isEmpty { plan(model.view.todos).padding(.top, 18) }
     }
 
     /// The iPad's rows (and every width's before the chat): steps in their panel, "N files
@@ -407,7 +407,7 @@ struct SessionScreen: View {
             .accessibilityLabel("\(filesChanged) files changed. See the changes")
         }
         if let copy = model.view.copy { copyBar(copy) }
-        if !model.view.todos.isEmpty { todoList(model.view.todos) }
+        if !model.view.todos.isEmpty { plan(model.view.todos) }
         if model.working {
             HStack(spacing: 10) {
                 Spinner(size: 14)
@@ -485,18 +485,9 @@ struct SessionScreen: View {
         .gGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private func todoList(_ todos: [PhoneView.Todo]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Plan").font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.muted)
-            ForEach(todos, id: \.self) { todo in
-                Label(todo.text, systemImage: todo.done ? "checkmark.circle.fill" : "circle")
-                    .font(.eden(size: 14))
-                    .foregroundStyle(todo.done ? EdenTheme.muted : EdenTheme.ink)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .gGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    /// The plan, folded or open as the owner left it in this session (PlanCard).
+    private func plan(_ todos: [PhoneView.Todo]) -> some View {
+        PlanCard(todos: todos, name: PlanFolds.name(mac: store.current.map(MacStore.key) ?? "", session: id), folds: folds)
     }
 
     // MARK: - The bottom: a card that waits, or the input bar

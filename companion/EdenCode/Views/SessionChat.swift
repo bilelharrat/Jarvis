@@ -46,12 +46,18 @@ final class TurnFolds {
     func isOpen(_ id: String) -> Bool { open.contains(id) }
 
     func toggle(_ id: String) {
+        hold {
+            if open.contains(id) { open.remove(id) } else { open.insert(id) }
+        }
+    }
+
+    /// Something in the list opens or shuts below where the finger is (a turn's steps, the
+    /// plan: PlanCard): the list keeps its top still meanwhile, so what was tapped stays put.
+    func hold(animation: Animation? = .snappy(duration: 0.25), _ change: () -> Void) {
         holds += 1
         let mine = holds
         holding = true
-        withAnimation(.snappy(duration: 0.25)) {
-            if open.contains(id) { open.remove(id) } else { open.insert(id) }
-        }
+        withAnimation(animation, change)
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             guard let self, self.holds == mine else { return }
