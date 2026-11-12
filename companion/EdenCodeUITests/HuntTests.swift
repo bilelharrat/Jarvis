@@ -103,9 +103,15 @@ final class HuntTests: EdenUITestCase {
         for screen in ["session:5", "session:6", "home", "changes:5", "inbox", "queue", "settings", "newtask", "search"] {
             launch(screen)
             pause(2.5)
-            try app.performAccessibilityAudit { issue in
-                found.append("\(screen): \(issue.compactDescription) · \(issue.element?.label ?? "-") \(issue.element.map { "\($0.frame)" } ?? "")")
-                return true  // (written down, not failed: this walk only looks)
+            do {
+                try app.performAccessibilityAudit { issue in
+                    found.append("\(screen): \(issue.compactDescription) · \(issue.element?.label ?? "-") \(issue.element.map { "\($0.frame)" } ?? "")")
+                    return true  // (written down, not failed: this walk only looks)
+                }
+            } catch {
+                // (The audit has its own time limit, which a busy Mac can pass on a long screen:
+                // written down as that screen's line, and the walk goes on.)
+                found.append("\(screen): the audit didn't finish: \(error.localizedDescription)")
             }
             app.terminate()
         }
