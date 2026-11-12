@@ -98,30 +98,57 @@ final class HuntTests: EdenUITestCase {
         shot("hunt-33-big-changes")
     }
 
+    /// The screens the audit walks: each launch's screen and its extra arguments.
+    static let auditScreens: [(name: String, open: String, extra: [String])] = [
+        ("session:5", "session:5", []), ("session:6", "session:6", []), ("home", "home", []),
+        ("changes:5", "changes:5", []), ("inbox", "inbox", []), ("queue", "queue", []),
+        ("settings", "settings", []), ("usage", "usage", []), ("newtask", "newtask", []),
+        ("search", "search", []), ("search passkey", "search", ["-EDENCODESearch", "passkey"]),
+    ]
+
+    /// Apple's audit on each screen, light and then dark (-EDENCODEDark): every finding, under a
+    /// count for each screen. With EDEN_SHOTS, each screen's picture and element tree go beside
+    /// it, and each finding's long description (the audit names no element for most contrast
+    /// findings; the picture and the tree show which words they are).
     func testAccessibilityAudit() throws {
-        var found: [String] = []
-        for screen in ["session:5", "session:6", "home", "changes:5", "inbox", "queue", "settings", "newtask", "search"] {
-            launch(screen)
-            pause(2.5)
-            do {
-                try app.performAccessibilityAudit { issue in
-                    found.append("\(screen): \(issue.compactDescription) · \(issue.element?.label ?? "-") \(issue.element.map { "\($0.frame)" } ?? "")")
-                    return true  // (written down, not failed: this walk only looks)
+        var found: [String] = [], details: [String] = [], counts: [String] = []
+        let folder = ProcessInfo.processInfo.environment["EDEN_SHOTS"].flatMap { $0.isEmpty ? nil : $0 }
+        for dark in [false, true] {
+            for screen in Self.auditScreens {
+                let name = (dark ? "dark " : "") + screen.name
+                let file = "audit-" + name.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: " ", with: "-")
+                launch(screen.open, screen.extra + (dark ? ["-EDENCODEDark", "YES"] : []))
+                pause(2.5)
+                if let folder {
+                    shot(file)
+                    try? app.debugDescription.write(toFile: folder + "/\(file).tree.txt", atomically: true, encoding: .utf8)
                 }
-            } catch {
-                // (The audit has its own time limit, which a busy Mac can pass on a long screen:
-                // written down as that screen's line, and the walk goes on.)
-                found.append("\(screen): the audit didn't finish: \(error.localizedDescription)")
+                var here = 0
+                do {
+                    try app.performAccessibilityAudit { issue in
+                        here += 1
+                        let element = issue.element.map { "\($0.label) \($0.frame)" } ?? "-"
+                        found.append("\(name): \(issue.compactDescription) · \(element)")
+                        details.append("\(name): \(issue.compactDescription) · \(element)\n    \(issue.detailedDescription)")
+                        return true  // (written down, not failed: this walk only looks)
+                    }
+                } catch {
+                    // (The audit has its own time limit, which a busy Mac can pass on a long screen:
+                    // written down as that screen's line, and the walk goes on.)
+                    found.append("\(name): the audit didn't finish: \(error.localizedDescription)")
+                }
+                counts.append("\(name): \(here)")
+                app.terminate()
             }
-            app.terminate()
         }
-        let text = found.joined(separator: "\n")
+        let text = (["\(found.count) findings"] + counts + [""] + found).joined(separator: "\n")
         let attachment = XCTAttachment(string: text)
         attachment.name = "accessibility-audit"
         attachment.lifetime = .keepAlways
         add(attachment)
-        if let folder = ProcessInfo.processInfo.environment["EDEN_SHOTS"] {
+        if let folder {
             try? text.write(toFile: folder + "/accessibility-audit.txt", atomically: true, encoding: .utf8)
+            try? details.joined(separator: "\n").write(toFile: folder + "/accessibility-audit-details.txt", atomically: true, encoding: .utf8)
         }
         print("AUDIT:\n" + text)
     }

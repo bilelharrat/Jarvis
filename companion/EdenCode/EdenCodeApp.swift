@@ -39,6 +39,9 @@ struct EdenCodeApp: App {
                     // relay is on or off for it.
                     if phase == .active { Task { await MacRouter.shared.reload() } }
                 }
+                #if DEBUG
+                .preferredColorScheme(EdenDebug.dark ? .dark : nil)
+                #endif
         }
     }
 }
