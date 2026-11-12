@@ -47,7 +47,7 @@ struct ModelLabel: View {
         var line = Text(text.model)
         if !text.effort.isEmpty { line = Text("\(line)\(dot)\(Text(text.effort))") }
         if !text.mode.isEmpty {
-            let mode = Text(text.mode).foregroundStyle(text.risky ? EdenTheme.orange : ComposerInk.ink2(dark))
+            let mode = Text(text.mode).foregroundStyle(text.risky ? EdenTheme.needsInk : ComposerInk.ink2(dark))
             line = Text("\(line)\(dot)\(mode)")
         }
         return line
@@ -219,7 +219,7 @@ struct SessionSettingsSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: bypass ? "exclamationmark.shield" : CodeModes.symbol(item.id))
                     .font(.eden(size: 18))
-                    .foregroundStyle(bypass ? EdenTheme.orange : EdenTheme.accent)
+                    .foregroundStyle(bypass ? EdenTheme.needsInk : EdenTheme.accent)
                     .frame(width: 26)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

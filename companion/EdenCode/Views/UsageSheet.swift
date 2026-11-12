@@ -80,6 +80,7 @@ struct UsageTodayCard: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Today").font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.muted)
+                .accessibilityHidden(true)  // (The amount says it: "Today, $4.51".)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) { amount; capWords }
                 VStack(alignment: .leading, spacing: 2) { amount; capWords }
@@ -92,6 +93,11 @@ struct UsageTodayCard: View, Equatable {
                         bar(model)
                     }
                 }
+                // (One element for VoiceOver, model by model: each line alone was a 17 pt
+                // element, under the 44 pt Apple's audit asks of one.)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(usage.models.map { "\($0.name), \(Money.text($0.cost))" }.joined(separator: ". "))
+                .accessibilityAddTraits(.isStaticText)
             }
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
@@ -104,6 +110,8 @@ struct UsageTodayCard: View, Equatable {
             .font(.eden(size: 40, weight: .bold)).tracking(-0.3).monospacedDigit()
             .foregroundStyle(EdenTheme.ink)
             .lineLimit(1).minimumScaleFactor(0.7)
+            // (A label with a word: "$4.51" alone was "not human-readable" to Apple's audit.)
+            .accessibilityLabel("Today, \(Money.text(usage.today))")
             .accessibilityIdentifier("usage.today")
     }
 
@@ -118,7 +126,7 @@ struct UsageTodayCard: View, Equatable {
         let share = UsageText.bar(model.cost, of: usage.models)
         let track = GeometryReader { geo in
             UnevenRoundedRectangle(topLeadingRadius: 1, bottomLeadingRadius: 1, bottomTrailingRadius: 3, topTrailingRadius: 3)
-                .fill(EdenTheme.accent)
+                .fill(EdenTheme.accentFill)
                 .frame(width: max(3, geo.size.width * share), height: 6)
                 .frame(maxHeight: .infinity, alignment: .center)
         }
@@ -145,8 +153,6 @@ struct UsageTodayCard: View, Equatable {
             }
         }
         .font(.eden(size: 14))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(model.name), \(Money.text(model.cost))")
     }
 }
 
@@ -232,11 +238,11 @@ struct UsageLimitRow: View {
             .foregroundStyle(EdenTheme.ink)
             if let fill = UsageText.fill(window) {
                 Capsule()
-                    .fill(warn ? EdenTheme.orange.opacity(0.18) : EdenTheme.accent.opacity(scheme == .dark ? 0.24 : 0.15))
+                    .fill(warn ? EdenTheme.orange.opacity(0.18) : EdenTheme.accentFill.opacity(scheme == .dark ? 0.24 : 0.15))
                     .frame(height: 6)
                     .overlay(alignment: .leading) {
                         GeometryReader { geo in
-                            Capsule().fill(warn ? EdenTheme.orange : EdenTheme.accent)
+                            Capsule().fill(warn ? EdenTheme.orange : EdenTheme.accentFill)
                                 .frame(width: geo.size.width * fill / 100)
                         }
                     }
@@ -518,7 +524,7 @@ struct WakeCard: View {
             HStack(spacing: 10) {
                 Image(systemName: "moon.fill")
                     .font(.eden(size: 15))
-                    .foregroundStyle(EdenTheme.orange)
+                    .foregroundStyle(EdenTheme.needsInk)
                     .frame(width: 30, height: 30)
                     .background(EdenTheme.orange.opacity(0.16), in: .rect(cornerRadius: 9, style: .continuous))
                     .accessibilityHidden(true)
@@ -547,7 +553,7 @@ struct WakeCard: View {
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 44).padding(.horizontal, 10)
-                    .background(EdenTheme.accent.opacity(store.tellWhenBack ? 0.7 : 1), in: .capsule)
+                    .background(EdenTheme.accentFill, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(PressScale(scale: 0.97))

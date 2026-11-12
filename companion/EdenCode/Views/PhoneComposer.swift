@@ -159,7 +159,7 @@ struct PhoneComposer: View {
     private var mic: some View {
         Button(action: onDictate) {
             MicGlyph().stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 15, height: 15)
-                .foregroundStyle(dictating ? ComposerInk.accent(dark) : ComposerInk.ink(dark))
+                .foregroundStyle(dictating ? ComposerInk.accentInk(dark) : ComposerInk.ink(dark))
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(dictating ? ComposerInk.accent(dark).opacity(0.13) : .clear))
                 .frame(width: 44, height: 44)

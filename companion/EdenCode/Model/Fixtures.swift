@@ -23,6 +23,9 @@ enum EdenDebug {
     static var typed: String? { defaults.string(forKey: "EDENCODETyped") }
     static var composerOpen: Bool { defaults.bool(forKey: "EDENCODEComposerOpen") }
     static var focus: Bool { defaults.bool(forKey: "EDENCODEFocus") }
+    /// -EDENCODEDark YES: the app drawn dark whatever the phone's setting (the accessibility
+    /// audit's dark pass: XCUIDevice's appearance doesn't reach the app on the iOS 27 simulator).
+    static var dark: Bool { defaults.bool(forKey: "EDENCODEDark") }
     /// -EDENCODEModels YES: the model list open over the input bar (for screenshots).
     static var models: Bool { defaults.bool(forKey: "EDENCODEModels") }
     /// -EDENCODESearch <words>: typed into the drawer's search (with -EDENCODEOpen drawer).

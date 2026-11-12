@@ -91,7 +91,7 @@ struct HomeBadge: View {
             .foregroundStyle(orange ? .white : EdenTheme.muted)
             .padding(.horizontal, 6)
             .frame(minWidth: height, minHeight: height)
-            .background(orange ? EdenTheme.orange : EdenTheme.fill, in: .capsule)
+            .background(orange ? EdenTheme.orangeFill : EdenTheme.fill, in: .capsule)
             .accessibilityHidden(true)
     }
 }
@@ -265,7 +265,7 @@ struct HomeRowGlass: View {
     var body: some View {
         ZStack {
             (dark ? Color(UIColor(hex: 0x2A2F45, alpha: 0.46)) : Color.white.opacity(0.5))
-            if lit { EdenTheme.accent.opacity(0.09) }
+            if lit { EdenTheme.accentFill.opacity(0.09) }
         }
     }
 }

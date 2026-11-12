@@ -147,7 +147,8 @@ struct LineCounts: View {
     var added: Int
     var removed: Int
     var size: CGFloat = 13
-    var weight: Font.Weight = .medium
+    /// (Semibold: thin digits, "−1", read as too faint to Apple's audit at medium.)
+    var weight: Font.Weight = .semibold
 
     var body: some View {
         HStack(spacing: 4) {
@@ -516,7 +517,7 @@ struct CommitSheet: View {
                 } label: {
                     Text(model.busy ? "Committing…" : "Commit").frame(maxWidth: stacked ? .infinity : nil)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
                 .controlSize(.large)
                 .accessibilityIdentifier("commit-now")
                 .disabled(draft.empty || model.busy)

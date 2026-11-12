@@ -111,7 +111,7 @@ struct AskCard: View {
                     }
                     .font(.eden(size: 16, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(EdenTheme.accent, in: .capsule)
+                    .background(EdenTheme.accentFill, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(PressScale(scale: 0.97))
@@ -280,6 +280,8 @@ struct CompactAskCard: View {
         .buttonStyle(.plain)
         .padding(.vertical, -4)
         .accessibilityElement(children: .ignore)
+        // (Its own words replace the button's, and with them went "button" for VoiceOver.)
+        .accessibilityAddTraits(card.command.isEmpty ? [] : .isButton)
         .accessibilityLabel(card.command.isEmpty ? card.line : "\(card.line). Command: \(card.command)")
         .accessibilityHint(card.command.isEmpty ? "" : whole ? "Shows the command's first line" : "Shows the whole command")
         .contextMenu {
@@ -311,7 +313,7 @@ struct CompactAskCard: View {
                     }
                     .font(.eden(size: 16, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 46, maxHeight: .infinity)
-                    .background(EdenTheme.accent, in: .capsule)
+                    .background(EdenTheme.accentFill, in: .capsule)
                     .contentShape(.capsule)
                 }
                 .buttonStyle(PressScale(scale: 0.97))

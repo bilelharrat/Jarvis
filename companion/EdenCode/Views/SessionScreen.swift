@@ -478,7 +478,7 @@ struct SessionScreen: View {
             }
             Spacer()
             Button("Discard") { if SwipeGuard.allowsTap() { confirmCopy = "discard" } }.buttonStyle(.glass).disabled(copy.busy)
-            Button("Land") { if SwipeGuard.allowsTap() { confirmCopy = "land" } }.buttonStyle(.glassProminent).disabled(copy.busy)
+            Button("Land") { if SwipeGuard.allowsTap() { confirmCopy = "land" } }.buttonStyle(.glassProminent).tint(EdenTheme.accentFill).disabled(copy.busy)
         }
         .font(.eden(size: 13, weight: .semibold))
         .padding(12)
@@ -537,10 +537,11 @@ struct SessionScreen: View {
             jobsBar(room: room)
             if let card {
                 // (At the largest text sizes the card's words scroll inside it past a share of
-                // the screen, so the card, the box and some transcript all fit.)
+                // the screen, so the card, the box and some transcript all fit. 28 %: a usual
+                // command shows whole under its line; at 24 % it sat one scroll below it.)
                 Group {
                     if card.compact {
-                        CompactAskCard(card: card, topMost: max(110, room * 0.24), onAnswered: { answered.insert(card.id) })
+                        CompactAskCard(card: card, topMost: max(110, room * 0.28), onAnswered: { answered.insert(card.id) })
                     } else {
                         // (A question, a plan, one only the Mac may allow: the full card.)
                         AskCard(card: card, most: max(220, room * 0.5), onAnswered: { answered.insert(card.id) })
@@ -1015,7 +1016,7 @@ struct UserBubble: View {
             .padding(.vertical, 10)
             .background {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(EdenTheme.accent.opacity(0.88))
+                    .fill(EdenTheme.accentFill.opacity(0.88))
                     .overlay {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .fill(LinearGradient(stops: [.init(color: .white.opacity(0.25), location: 0), .init(color: .white.opacity(0), location: 0.55)],
@@ -1026,7 +1027,7 @@ struct UserBubble: View {
                             .strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.45), location: 0), .init(color: .clear, location: 0.12)],
                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1)
                     }
-                    .shadow(color: EdenTheme.accent.opacity(0.25), radius: 8, y: 6)
+                    .shadow(color: EdenTheme.accentFill.opacity(0.25), radius: 8, y: 6)
             }
             .textSelection(.enabled)
             .accessibilityLabel("You: \(text)")
@@ -1065,7 +1066,7 @@ struct StepsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(steps) { step in
-                (Text(step.stepFailed ? "✗" : "✓").foregroundStyle(step.stepFailed ? EdenTheme.red : EdenTheme.green)
+                (Text(step.stepFailed ? "✗" : "✓").fontWeight(.semibold).foregroundStyle(step.stepFailed ? EdenTheme.failInk : EdenTheme.checkGreen)
                  + Text(" " + step.stepLine.replacingOccurrences(of: "…", with: "")).foregroundStyle(EdenTheme.ink2))
                     .font(.eden(size: 14))
                     .lineLimit(2)

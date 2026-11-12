@@ -38,7 +38,7 @@ struct MacWindowView: View {
                         .environment(\.colorScheme, .dark)
                     HStack {
                         Button("Try Again") { self.problem = nil; url = nil; reload += 1 }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
                         Button("Use the iPad Layout") { store.useMacWindow = false }
                             .buttonStyle(.bordered)
                     }
@@ -89,7 +89,7 @@ struct MacWindowView: View {
             } label: {
                 Label("Unlock with Face ID", systemImage: "faceid").padding(.horizontal, 8)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await unlock() }

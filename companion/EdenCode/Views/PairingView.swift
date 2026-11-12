@@ -61,7 +61,7 @@ struct PairingView: View {
                                 .font(.eden(size: 17, weight: .semibold))
                                 .frame(maxWidth: .infinity, minHeight: 50)
                         }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
                         .accessibilityHint("Scans the code in Eden Code › On your phone on your Mac")
                         Text("On your Mac, open Eden Code › On your phone (or Settings › iPhone › Pair the Eden Code app) and scan its code. Or type it below.")
                             .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted).multilineTextAlignment(.center)
@@ -110,7 +110,7 @@ struct PairingView: View {
                     .font(.eden(size: 17, weight: .semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.glassProminent).tint(EdenTheme.accentFill)
                 .disabled(working || address.trimmed.isEmpty || (probed != nil && code.count != 6))
                 if first {
                     // For App Review and anyone without a Mac yet: sample sessions, clearly a demo,
@@ -153,7 +153,7 @@ struct PairingView: View {
     private func step(_ n: Int, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text("\(n)").font(.eden(size: 13, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 22, height: 22).background(EdenTheme.accent, in: .circle)
+                .frame(width: 22, height: 22).background(EdenTheme.accentFill, in: .circle)
             Text(text).font(.eden(size: 14)).foregroundStyle(EdenTheme.ink2)
         }
     }

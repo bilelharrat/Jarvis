@@ -163,7 +163,7 @@ struct NewTaskBar: View {
             Button { Task { await dictation.toggle() } } label: {
                 Image(systemName: "mic")
                     .font(.eden(size: 15, weight: .medium))
-                    .foregroundStyle(dictation.listening ? ComposerInk.accent(dark) : ComposerInk.ink(dark))
+                    .foregroundStyle(dictation.listening ? ComposerInk.accentInk(dark) : ComposerInk.ink(dark))
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(dictation.listening ? ComposerInk.accent(dark).opacity(0.13) : .clear))
                     .frame(width: 44, height: 44)
@@ -414,8 +414,8 @@ struct ProjectChip: View {
             .padding(.trailing, 10)
             .padding(.vertical, 4)
             .frame(minHeight: 30)
-            .background(Capsule().fill(EdenTheme.accent.opacity(0.11)))
-            .overlay(Capsule().strokeBorder(EdenTheme.accent.opacity(0.3), lineWidth: 0.5))
+            .background(Capsule().fill(EdenTheme.accentFill.opacity(0.11)))
+            .overlay(Capsule().strokeBorder(EdenTheme.accentFill.opacity(0.3), lineWidth: 0.5))
             .frame(minHeight: 44)
             .contentShape(.rect)
         }

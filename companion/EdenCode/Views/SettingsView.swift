@@ -27,21 +27,27 @@ struct SettingsView: View {
                     }
                     .swipeActions { Button("Unpair", role: .destructive) { removing = mac } }
                 }
-                Button { store.showPairing = true } label: { Label("Pair another Mac", systemImage: "plus") }
+                Button { store.showPairing = true } label: { Label("Pair another Mac", systemImage: "plus").foregroundStyle(EdenTheme.accent) }
             } header: {
-                Text("Macs")
+                heading("Macs")
             } footer: {
+                // (On the wallpaper itself: iOS's own grey for these is too faint there.)
                 Text("Away from home, Eden Code reaches your Mac through Eden’s encrypted relay when this iPhone is signed in to your Eden account in the Eden app, or over Tailscale.")
+                    .foregroundStyle(EdenTheme.muted)
             }
-            Section("Reading aloud") {
+            Section {
                 Toggle("Read replies aloud as they come", isOn: $store.speakReplies)
+            } header: {
+                heading("Reading aloud")
             }
-            Section("Lock Screen") {
+            Section {
                 Toggle("Live Activities for running sessions", isOn: $store.liveActivitiesOn)
+            } header: {
+                heading("Lock Screen")
             }
             // (On the iPhone it's the Usage page's, from its button on the home: the iPad keeps it here.)
             if let usage = store.usage, store.split {
-                Section("Usage") {
+                Section(header: heading("Usage")) {
                     LabeledContent("Today", value: Money.text(usage.today))
                     if usage.dayCap > 0 { LabeledContent("Daily cap", value: Money.text(usage.dayCap)) }
                     LabeledContent("Last 7 days", value: Money.text(usage.week))
@@ -51,7 +57,9 @@ struct SettingsView: View {
                 }
             }
             Section {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+                LabeledContent("Version") {
+                    Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0").foregroundStyle(EdenTheme.muted)
+                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -64,5 +72,10 @@ struct SettingsView: View {
         } message: {
             Text("Eden Code on this iPhone forgets it. Remove the device on the Mac too, in Settings › iPhone & Watch.")
         }
+    }
+
+    /// A section's heading, on the wallpaper itself: iOS's own grey for these is too faint there.
+    private func heading(_ words: String) -> some View {
+        Text(words).foregroundStyle(EdenTheme.muted)
     }
 }

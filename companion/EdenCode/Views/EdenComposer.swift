@@ -178,7 +178,7 @@ struct EdenComposer: View {
     private func round(label: String, pressed: Bool, action: @escaping () -> Void, @ViewBuilder glyph: () -> some View) -> some View {
         Button(action: action) {
             glyph()
-                .foregroundStyle(pressed ? ComposerInk.accent(dark) : ComposerInk.ink(dark))
+                .foregroundStyle(pressed ? ComposerInk.accentInk(dark) : ComposerInk.ink(dark))
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(pressed ? ComposerInk.accent(dark).opacity(0.13) : .clear))
         }
@@ -429,14 +429,17 @@ struct ModelPicker: View {
     }
 }
 
-/// Eden chat's colour tokens (app.css :root and [data-theme=dark]).
+/// Eden chat's colour tokens (app.css :root and [data-theme=dark]), deepened (light) or lifted
+/// (dark) where words on the iPhone's glass need 4.5:1 (ContrastTests).
 enum ComposerInk {
-    static func accent(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x2696EA : 0x0B87D6)) }
-    static func accentInk(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x70BEF8 : 0x0468AE)) }
+    /// Under white words and icons (Send, Start), and tints; words and icons take accentInk.
+    static func accent(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x1C74B8 : 0x0A6FB0)) }
+    static func accentInk(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x7CC4F8 : 0x045B99)) }
     static func glow(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x40B0F0 : 0x38A8E8)) }
     static func ink(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0xF5F5F7 : 0x1D1D1F)) }
-    static func ink2(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0xB2B2B8 : 0x58585E)) }
-    static func subtle(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x66666C : 0xA2A2A8)) }
+    static func ink2(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0xBDBDC2 : 0x55555B)) }
+    /// The placeholder: lighter than ink2, still 4.5:1.
+    static func subtle(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0xB4B4B9 : 0x5C5C62)) }
     static func surface(_ dark: Bool) -> Color { Color(UIColor(hex: dark ? 0x1C1C1F : 0xFFFFFF)) }
 }
 

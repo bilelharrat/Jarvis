@@ -1,3 +1,4 @@
+import ObjectiveC
 import XCTest
 
 /// A walk through the iPhone's screens on the demo, taking pictures (EDEN_SHOTS) for a person
@@ -96,32 +97,151 @@ final class HuntTests: EdenUITestCase {
         launch("changes:5", big)
         pause(2)
         shot("hunt-33-big-changes")
+        app.terminate()
+        launch("search", big + ["-EDENCODESearch", "passkey"])
+        pause(2.5)
+        shot("hunt-34-big-search")
+        app.terminate()
+        launch("usage", big)
+        pause(2)
+        shot("hunt-35-big-usage")
     }
 
-    func testAccessibilityAudit() throws {
-        var found: [String] = []
-        for screen in ["session:5", "session:6", "home", "changes:5", "inbox", "queue", "settings", "newtask", "search"] {
-            launch(screen)
-            pause(2.5)
-            do {
-                try app.performAccessibilityAudit { issue in
-                    found.append("\(screen): \(issue.compactDescription) · \(issue.element?.label ?? "-") \(issue.element.map { "\($0.frame)" } ?? "")")
-                    return true  // (written down, not failed: this walk only looks)
-                }
-            } catch {
-                // (The audit has its own time limit, which a busy Mac can pass on a long screen:
-                // written down as that screen's line, and the walk goes on.)
-                found.append("\(screen): the audit didn't finish: \(error.localizedDescription)")
+    /// The screens the audit walks: each launch's screen, its extra arguments, and a tap or two
+    /// from there.
+    static let auditScreens: [(name: String, open: String, extra: [String], then: ((XCUIApplication) -> Void)?)] = [
+        ("session:5", "session:5", [], nil), ("session:6", "session:6", [], nil), ("home", "home", [], nil),
+        ("changes:5", "changes:5", [], nil),
+        ("changes:5 file", "changes:5", [], { app in
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'share.js in '")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
+            row.tap()
+            XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        }),
+        ("inbox", "inbox", [], nil), ("queue", "queue", [], nil), ("settings", "settings", [], nil),
+        ("usage", "usage", [], nil), ("newtask", "newtask", [], nil), ("search", "search", [], nil),
+        ("search passkey", "search", ["-EDENCODESearch", "passkey"], nil),
+    ]
+
+    /// Each element on the screen by the id Apple's audit names it with: most findings come with no
+    /// element (SwiftUI's own nodes), only that id (private keys; nothing found without them).
+    static func elementsByID(_ app: XCUIApplication) -> [String: (label: String, frame: CGRect)] {
+        var found: [String: (label: String, frame: CGRect)] = [:]
+        func walk(_ snapshot: XCUIElementSnapshot) {
+            let object = snapshot as AnyObject
+            if Self.has(object, "accessibilityElement"), let id = object.value(forKey: "accessibilityElement") {
+                found[String(describing: id)] = (snapshot.label, snapshot.frame)
             }
-            app.terminate()
+            snapshot.children.forEach(walk)
         }
-        let text = found.joined(separator: "\n")
+        if let root = try? app.snapshot() { walk(root) }
+        return found
+    }
+
+    /// Whether the element with these words and this frame is covered where it sits (under the
+    /// keyboard, a bar or a sheet): not hittable at its own point.
+    static func covered(_ app: XCUIApplication, _ label: String, _ frame: CGRect) -> Bool {
+        let same = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        guard let element = same.first(where: { abs($0.frame.minX - frame.minX) < 0.5 && abs($0.frame.minY - frame.minY) < 0.5 }) else { return false }
+        return !element.isHittable
+    }
+
+    /// Whether the object holds `key` (an accessor or its "_key" variable, as KVC reads it).
+    static func has(_ object: AnyObject, _ key: String) -> Bool {
+        if object.responds(to: NSSelectorFromString(key)) { return true }
+        var cls: AnyClass? = object_getClass(object)
+        while let c = cls {
+            var count: UInt32 = 0
+            if let ivars = class_copyIvarList(c, &count) {
+                defer { free(ivars) }
+                for i in 0..<Int(count) where [key, "_" + key].contains(String(cString: ivar_getName(ivars[i])!)) { return true }
+            }
+            cls = class_getSuperclass(c)
+        }
+        return false
+    }
+
+    static func id(of issue: XCUIAccessibilityAuditIssue) -> String {
+        let object = issue as AnyObject
+        return Self.has(object, "axElement") ? String(describing: object.value(forKey: "axElement") ?? "-") : "-"
+    }
+
+    static func named(_ issue: XCUIAccessibilityAuditIssue, in elements: [String: (label: String, frame: CGRect)]) -> String {
+        elements[id(of: issue)].map { "'\($0.label)' \($0.frame)" } ?? "-"
+    }
+
+    /// Apple's audit on each screen, light and then dark (-EDENCODEDark): every finding, under a
+    /// count for each screen. With EDEN_SHOTS, each screen's picture and element tree go beside
+    /// it, and each finding's long description (the audit names no element for most contrast
+    /// findings; the picture and the tree show which words they are).
+    func testAccessibilityAudit() throws {
+        var found: [String] = [], details: [String] = [], counts: [String] = [], system: [String] = [], covered: [String] = []
+        let folder = ProcessInfo.processInfo.environment["EDEN_SHOTS"].flatMap { $0.isEmpty ? nil : $0 }
+        // (EDEN_AUDIT_ONLY="home,dark home": just those, while fixing them.)
+        let only = ProcessInfo.processInfo.environment["EDEN_AUDIT_ONLY"].map { Set($0.components(separatedBy: ",")) }
+        for dark in [false, true] {
+            for screen in Self.auditScreens where only?.contains((dark ? "dark " : "") + screen.name) ?? true {
+                let name = (dark ? "dark " : "") + screen.name
+                let file = "audit-" + name.replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: " ", with: "-")
+                launch(screen.open, screen.extra + (dark ? ["-EDENCODEDark", "YES"] : []))
+                screen.then?(app)
+                pause(2.5)
+                if let folder {
+                    shot(file)
+                    try? app.debugDescription.write(toFile: folder + "/\(file).tree.txt", atomically: true, encoding: .utf8)
+                }
+                var here = 0, coveredHere = 0
+                // (The keyboard's suggestion bar is iOS's, not the app's: its three empty cells
+                // have no description whatever the field asks for. Counted apart.)
+                let keyboard = [app.otherElements["SystemInputAssistantView"], app.keyboards.firstMatch]
+                    .filter(\.exists).map { $0.frame.insetBy(dx: -1, dy: -1) }
+                var issues: [(kind: String, long: String, label: String?, frame: CGRect?)] = []
+                do {
+                    // (Contrast first, on its own: the other checks draw the screen again at other
+                    // text sizes, and its elements come back with new ids.)
+                    for kinds in [XCUIAccessibilityAuditType.contrast, XCUIAccessibilityAuditType.all.subtracting(.contrast)] {
+                        let named = Self.elementsByID(app)
+                        try app.performAccessibilityAudit(for: kinds) { issue in
+                            let element = issue.element.map { ($0.label, $0.frame) } ?? named[Self.id(of: issue)]
+                            issues.append((issue.compactDescription, issue.detailedDescription, element?.0, element?.1))
+                            return true  // (written down, not failed: this walk only looks)
+                        }
+                    }
+                } catch {
+                    // (The audit has its own time limit, which a busy Mac can pass on a long screen:
+                    // written down as that screen's line, and the walk goes on.)
+                    found.append("\(name): the audit didn't finish: \(error.localizedDescription)")
+                }
+                for issue in issues {
+                    let element = issue.label.map { "'\($0)' \(issue.frame ?? .zero)" } ?? "-"
+                    if let frame = issue.frame, keyboard.contains(where: { $0.contains(frame) }) {
+                        system.append("\(name): \(issue.kind) · \(frame)")
+                    } else if let label = issue.label, let frame = issue.frame, Self.covered(app, label, frame) {
+                        // (Under the keyboard, a bar or a sheet: no one reads it there, and Apple's
+                        // audit measures what covers it. Listed apart.)
+                        coveredHere += 1
+                        covered.append("\(name): \(issue.kind) · \(element)")
+                    } else {
+                        here += 1
+                        found.append("\(name): \(issue.kind) · \(element)")
+                        details.append("\(name): \(issue.kind) · \(element)\n    \(issue.long)")
+                    }
+                }
+                counts.append("\(name): \(here)" + (coveredHere > 0 ? " (and \(coveredHere) covered)" : ""))
+                app.terminate()
+            }
+        }
+        let text = (["\(found.count) findings"] + counts + [""] + found
+                    + (covered.isEmpty ? [] : ["", "Covered, under the keyboard, a bar or a sheet (not hittable there): \(covered.count)"] + covered)
+                    + (system.isEmpty ? [] : ["", "The keyboard's own (iOS's, not the app's): \(system.count)"] + system))
+            .joined(separator: "\n")
         let attachment = XCTAttachment(string: text)
         attachment.name = "accessibility-audit"
         attachment.lifetime = .keepAlways
         add(attachment)
-        if let folder = ProcessInfo.processInfo.environment["EDEN_SHOTS"] {
+        if let folder {
             try? text.write(toFile: folder + "/accessibility-audit.txt", atomically: true, encoding: .utf8)
+            try? details.joined(separator: "\n").write(toFile: folder + "/accessibility-audit-details.txt", atomically: true, encoding: .utf8)
         }
         print("AUDIT:\n" + text)
     }

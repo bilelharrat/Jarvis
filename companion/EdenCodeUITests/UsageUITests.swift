@@ -25,7 +25,7 @@ final class UsageUITests: EdenUITestCase {
         usageButton.tap()
         XCTAssertTrue(app.staticTexts["usage.today"].waitForExistence(timeout: 10), "Usage didn't open")
         pause(1)
-        XCTAssertEqual(app.staticTexts["usage.today"].label, "$4.51")
+        XCTAssertEqual(app.staticTexts["usage.today"].label, "Today, $4.51")
         for words in ["of your $20.00 daily cap", "At API prices. Claude’s share is covered by your plan.", "Claude plan",
                       "Updated a minute ago", "Sessions today"] {
             XCTAssertTrue(app.staticTexts[words].exists, "no “\(words)”")
