@@ -127,7 +127,7 @@ enum MacStore {
         // account device (Eden Code on a cloud server). The same pinned TLS end to end.
         if let device = payload.device, let base = payload.candidates.first {
             guard AccountKeychain.load() != nil else {
-                throw JarvisError.unreachable("This machine is reached through your Eden account. Sign in to Eden Secretary on this iPad first, then scan again.")
+                throw JarvisError.unreachable("This machine is reached through your Eden account. Sign in to your Eden account in the Eden app first, then scan again.")
             }
             var pairing = try await throughRelay(base: base, fingerprint: payload.fingerprint, device: device) {
                 try await attempt(base, payload.fingerprint, payload.code, deviceName)

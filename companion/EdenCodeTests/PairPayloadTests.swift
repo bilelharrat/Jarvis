@@ -83,6 +83,21 @@ final class PairPayloadTests: XCTestCase {
         XCTAssertNil(odd?.tailscale)
     }
 
+    /// Digits Swift counts as numbers but Int(_:) can't read (superscripts, fractions, other
+    /// scripts' digits): a link from any web page or QR code with one in its ip crashed the app.
+    func testAnAddressWithDigitsIntCantReadIsDroppedNotACrash() throws {
+        let good = "v=1&code=123456&host=mac.local&port=8765&fp=\(fp)"
+        for ip in ["1.2.3.%C2%B2", "10.0.0.%C2%BD", "%D9%A1.%D9%A2.%D9%A3.%D9%A4", "1.2.3.%EF%BC%94"] {
+            let payload = try XCTUnwrap(parse("edencode://pair?\(good)&ip=\(ip)"), ip)
+            XCTAssertNil(payload.ip, ip)
+        }
+        XCTAssertNil(PairPayload.ipv4("1.2.3.²"))
+        XCTAssertNil(PairPayload.ipv4("1..3.4"))
+        XCTAssertEqual(PairPayload.ipv4("192.168.1.20"), "192.168.1.20")
+        XCTAssertEqual(PairPayload.ipv4("0.0.0.255"), "0.0.0.255")
+        XCTAssertNil(PairPayload.ipv4("0.0.0.256"))
+    }
+
     func testTheCompanionsOwnQRCodePairsToo() throws {
         let payload = try XCTUnwrap(parse("jarvis-pair://studio.local:8766?code=654321&fp=\(fp)&name=Studio"))
         XCTAssertEqual(payload.code, "654321")

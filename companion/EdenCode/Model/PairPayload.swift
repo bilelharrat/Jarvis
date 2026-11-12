@@ -112,7 +112,11 @@ struct PairPayload: Equatable, Sendable {
 
     static func ipv4(_ text: String) -> String? {
         let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4, parts.allSatisfy({ !$0.isEmpty && $0.count <= 3 && $0.allSatisfy(\.isNumber) && Int($0)! <= 255 })
+        // ASCII digits only: "²", "½" or "٣" are numbers to Swift but not to Int(_:), and a
+        // pairing link carrying one (from any web page or QR code) crashed the app here.
+        guard parts.count == 4, parts.allSatisfy({ part in
+            part.count <= 3 && part.allSatisfy({ $0.isASCII && $0.isNumber }) && (Int(part).map { $0 <= 255 } ?? false)
+        })
         else { return nil }
         return text
     }
