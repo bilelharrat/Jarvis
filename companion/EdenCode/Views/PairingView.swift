@@ -191,7 +191,9 @@ struct PairingView: View {
             } catch {
                 working = false
                 pairingWith = nil
-                print("Eden Code pairing by QR failed: \(error)")
+                #if DEBUG
+                print("Eden Code pairing by QR failed: \(error)")  // (never in a Release build's log)
+                #endif
                 problem = Self.scanProblem(error)
             }
         }
@@ -243,7 +245,9 @@ struct PairingView: View {
                 if !first { dismiss() }
             } catch {
                 code = ""
+                #if DEBUG
                 print("Eden Code pairing failed: \(error)")
+                #endif
                 problem = EdenCodeProblem.describe(error)
             }
         }
