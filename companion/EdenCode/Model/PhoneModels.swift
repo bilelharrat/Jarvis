@@ -96,14 +96,19 @@ struct PhoneCard: Identifiable, Equatable, Sendable, Decodable {
     }
 
     private enum Key: String, CodingKey {
-        case tool, copy, summary
+        case tool, copy, summary, question
         case macOnly = "mac_only"
         case faceID = "face_id"
     }
 
+    /// What a card asks when the Mac sends no question (the companion's own words name the
+    /// Eden Secretary app, which this one never shows).
+    static let noQuestion = "Eden Code needs your OK."
+
     init(from decoder: Decoder) throws {
         approval = try Approval(from: decoder)
         let c = try decoder.container(keyedBy: Key.self)
+        if (c.text(.question)?.trimmed ?? "").isEmpty { approval.question = Self.noQuestion }
         macOnly = c.flag(.macOnly) ?? false
         tool = c.text(.tool) ?? ""
         faceID = c.flag(.faceID) ?? (tool == "Bash")

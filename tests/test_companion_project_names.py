@@ -115,3 +115,41 @@ def test_swift_detector_catches_the_old_wording():
     assert not OLD_WORD_IN_STRING.search('static let approval = "JARVIS_APPROVAL"')
     assert not OLD_WORD_IN_STRING.search('defaults.string(forKey: "JARVISTestServer")')
     assert not OLD_WORD_IN_STRING.search('forHTTPHeaderField: "X-Jarvis-Install"')
+
+
+# Eden Code (its own App Store app) never shows the companion's name either: the Eden Secretary
+# app shares its code (companion/Shared), so Eden Code's own folders and Info.plists are checked.
+EDEN_CODE_FOLDERS = ("EdenCode", "EdenCodeWidgets", "EdenCodeNotify", "EdenCodeCommon")
+SECRETARY_IN_STRING = re.compile(r'"[^"\n]*(Eden Secretary|Secretary)[^"\n]*"')
+
+
+def _eden_code_secretary_leftovers():
+    leftovers = []
+    for folder in EDEN_CODE_FOLDERS:
+        for path in sorted((COMPANION / folder).rglob("*.swift")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                code = line.split("//", 1)[0] if not line.lstrip().startswith("//") else ""
+                # (Problem.swift swaps the shared words for Eden Code's: the name is what it replaces.)
+                if "replacingOccurrences(of:" in code:
+                    continue
+                if SECRETARY_IN_STRING.search(code) or OLD_WORD_IN_STRING.search(code):
+                    leftovers.append(f"{path.relative_to(COMPANION)}:{number}: {line.strip()}")
+    return leftovers
+
+
+def test_no_eden_secretary_wording_in_eden_code_swift_strings():
+    leftovers = _eden_code_secretary_leftovers()
+    assert not leftovers, "Eden Code's own text names the companion app:\n" + "\n".join(leftovers)
+
+
+@pytest.mark.parametrize("target", ["EdenCode", "EdenCodeWidgets", "EdenCodeNotify"])
+def test_eden_code_targets_show_only_eden_code(target):
+    info = _project()["targets"][target]["info"]["properties"]
+    assert info["CFBundleDisplayName"] == "Eden Code"
+    leftovers = [f"{key}: {value}" for key, value in _visible_values(info) if "Secretary" in value or OLD_NAME.search(value)]
+    assert not leftovers, f"{target} shows another app's name: {leftovers}"
+
+
+def test_secretary_detector_catches_the_companions_name():
+    assert SECRETARY_IN_STRING.search('throw JarvisError.unreachable("Sign in to Eden Secretary on this iPad first")')
+    assert not SECRETARY_IN_STRING.search("// the Eden Secretary app shares this code")
