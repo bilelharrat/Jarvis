@@ -74,6 +74,54 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(kinds(talk), ["user", "reply", "reply"])
     }
 
+    // 2026-11-12: an answer showed while it streamed in, then went. The session went on working
+    // after it with no new message from the owner (a background job's note woke it), so the
+    // answer was no longer the turn's last words and folded into the work line.
+    func testAnAnswerThatEndedATurnStaysWhenWorkGoesOnAfterIt() throws {
+        let entries = [
+            PhoneEntry(i: 1, role: .user, text: "Is it done?", at: at(0)),
+            PhoneEntry(i: 2, role: .tool, text: "Running git status", at: at(5)),
+            PhoneEntry(i: 3, role: .assistant, text: "Almost: the tests are running.", at: at(9)),
+            PhoneEntry(i: 4, role: .note, text: "Proof · tests ran", at: at(10)),
+            // (no message from the owner: a background job finished and woke the session)
+            PhoneEntry(i: 5, role: .tool, text: "Reading the job's report", at: at(60)),
+            PhoneEntry(i: 6, role: .assistant, text: "The job finished.", at: at(70)),
+            PhoneEntry(i: 7, role: .note, text: "Proof · nothing changed", at: at(71)),
+        ]
+        let receipts = [
+            PhoneReceipt(i: 4, text: "Proof · tests ran", risk: "low", why: "", fileCount: 0, rows: [], seconds: 9, after: 3),
+            PhoneReceipt(i: 7, text: "Proof · nothing changed", risk: "low", why: "", fileCount: 0, rows: [], seconds: 11, after: 6),
+        ]
+        let rows = SessionModel.chat(entries, receipts: receipts, working: false)
+        XCTAssertEqual(kinds(rows), ["user", "work 1", "reply", "receipt", "work 1", "reply", "receipt"])
+        XCTAssertEqual(rows.compactMap { if case .reply(let e) = $0.kind { e.i } else { nil } }, [3, 6])
+        XCTAssertEqual(try work(rows, 1).items.map(\.i), [5])
+        // While the second turn works, the first one's answer still shows.
+        let working = SessionModel.chat(Array(entries.prefix(5)), receipts: [receipts[0]], working: true)
+        XCTAssertEqual(kinds(working), ["user", "work 1", "reply", "receipt", "live"])
+    }
+
+    // With no receipt to say where a turn ended (an older Mac, or none written), words that
+    // answer the owner still never fold: long words, a question, or a reply's options.
+    func testAnAnswerToTheOwnerNeverFoldsEvenWithoutAReceipt() throws {
+        let long = String(repeating: "This is what changed and why. ", count: 12)
+        let entries = [
+            PhoneEntry(i: 1, role: .user, text: "Fix it", at: at(0)),
+            PhoneEntry(i: 2, role: .assistant, text: "Looking.", at: at(1)),
+            PhoneEntry(i: 3, role: .tool, text: "Reading a.swift", at: at(2)),
+            PhoneEntry(i: 4, role: .assistant, text: long, at: at(3)),
+            PhoneEntry(i: 5, role: .tool, text: "Editing a.swift", at: at(4)),
+            PhoneEntry(i: 6, role: .assistant, text: "Should I also update the tests?", at: at(5)),
+            PhoneEntry(i: 7, role: .tool, text: "Running the tests", at: at(6)),
+            PhoneEntry(i: 8, role: .assistant, text: "Done.", at: at(7)),
+        ]
+        let rows = SessionModel.chat(entries, receipts: [], working: false)
+        XCTAssertEqual(rows.compactMap { if case .reply(let e) = $0.kind { e.i } else { nil } }, [4, 6, 8])
+        XCTAssertEqual(try work(rows).items.map(\.i), [2, 3, 5, 7])  // the short narration still folds
+        XCTAssertTrue(SessionModel.answers(PhoneEntry(i: 9, role: .assistant, text: "Reply options: [Yes] [No]")))
+        XCTAssertFalse(SessionModel.answers(PhoneEntry(i: 10, role: .assistant, text: "Reading a.swift…")))
+    }
+
     func testAFailureNeverPutRightIsSaidOnTheLine() throws {
         let failed = [
             PhoneEntry(i: 1, role: .user, text: "Test it"),
