@@ -2,8 +2,9 @@ import PhotosUI
 import SwiftUI
 
 /// One session, filling the screen (G1, GChat.dc.html): the soft wallpaper; three floating
-/// glass controls (☰ opens the drawer; the title pill with the session's name and one
-/// coloured word, "Working · askeden"; ✎ starts a new session); the owner's words in blue,
+/// glass controls (on the iPhone ‹ back to the list, with how many other sessions wait on the
+/// owner, 01-home A-2; the title pill with the session's name and one coloured word,
+/// "Working · askeden"; ✎ starts a new session); the owner's words in blue,
 /// Eden's replies in frosted bubbles, steps in one glass panel of ✓ lines, "N files changed ›"
 /// (the Changes screen), one live status line; Eden chat's input bar at the bottom. A card
 /// that waits on the owner takes the input bar's place (G4, GAsk.dc.html) until answered, or
@@ -114,7 +115,7 @@ struct SessionScreen: View {
     private var header: some View {
         HStack(spacing: 10) {
             if !store.split {
-                GCircleButton(glyph: MenuGlyph(), label: "Your sessions") { Keyboard.dismiss(); store.drawerOpen = true }
+                BackToSessions(others: store.home.needsYouCount(besides: id)) { Keyboard.dismiss(); store.goHome() }
             }
             titlePill
                 .frame(minWidth: store.split ? 180 : nil)
@@ -157,7 +158,7 @@ struct SessionScreen: View {
                 Button(role: .destructive) { Task { await model?.stop() } } label: { Label("Stop", systemImage: "stop.fill") }
             }
             if !store.split {
-                Button { Keyboard.dismiss(); store.drawerOpen = true } label: { Label("Your sessions", systemImage: "list.bullet") }
+                Button { Keyboard.dismiss(); store.goHome() } label: { Label("Your sessions", systemImage: "list.bullet") }
             }
         } label: {
             VStack(spacing: 0) {

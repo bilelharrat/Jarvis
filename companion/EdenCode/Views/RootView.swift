@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// The G design (the owner's choice, 2026-10-16; GChat, GDrawer, GNew, GAsk mockups): no tab
-/// bar. One session fills the screen (or "What should we build?" when none is open); ☰ or a
-/// swipe from the left edge slides the sessions drawer over it; the Inbox, the Queue and
-/// Settings open from the drawer as sheets; pairing shows until a Mac is paired.
+/// No tab bar. The iPhone opens on its list of sessions and pushes a session over it (the
+/// redesign's 1 A, 2026-11-11: GHome); the iPad at full width keeps the G design's split
+/// (IPadHome, or the Mac's own window). Pairing shows until a Mac is paired.
 struct RootView: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -44,15 +43,24 @@ struct RootView: View {
 /// The demo's strip over every screen: it's sample data, nothing reaches a Mac, and the way out.
 struct DemoBar: View {
     @Environment(EdenCodeStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    static let said = "Sample sessions. Nothing reaches a Mac."
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "play.rectangle.on.rectangle").accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Demo").font(.eden(size: 13, weight: .bold))
-                Text("Sample sessions. Nothing reaches a Mac.").font(.eden(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                // (At the largest text sizes the strip says "Demo" alone: its second line was
+                // cut there, "Sample se…", and wrapped it would take a third of the screen.
+                // VoiceOver still reads it.)
+                if !typeSize.isAccessibilitySize {
+                    Text(Self.said).font(.eden(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Demo. \(Self.said)")
             Spacer(minLength: 6)
             Button("Exit demo") { store.endDemo() }
                 .font(.eden(size: 13, weight: .semibold))
@@ -68,8 +76,10 @@ struct DemoBar: View {
     }
 }
 
-/// How far the drawer is open (0 shut, 1 open): the screen under it slides 300 pt right and
-/// softens, as GDrawer.dc.html draws it.
+/// How far the drawer was open. The iPhone's drawer went with the redesign's 1 A (2026-11-11:
+/// the list of sessions is home); nothing sets these now, so what reads them (the session's
+/// bars, the iPad's new-session screen, the input bar) stays as it is. They go once the other
+/// redesign lanes, which edit those screens, are in.
 private struct DrawerProgressKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -79,15 +89,11 @@ private struct DrawerShowingKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Changes on every frame of a drag: read it only in DrawerShift (anything that reads it
-    /// is drawn again on each frame).
     var drawerProgress: CGFloat {
         get { self[DrawerProgressKey.self] }
         set { self[DrawerProgressKey.self] = newValue }
     }
 
-    /// The drawer shows at all (progress above 0): true as soon as a finger starts pulling it,
-    /// false once it's shut. It changes twice a swipe, not on every frame.
     var drawerShowing: Bool {
         get { self[DrawerShowingKey.self] }
         set { self[DrawerShowingKey.self] = newValue }
@@ -95,10 +101,11 @@ extension EnvironmentValues {
 }
 
 /// A swipe across the screen is never also a tap on what it started on. SwiftUI's buttons act
-/// on any touch that ends inside them, and the drawer's swipe runs beside them (simultaneous,
-/// so the lists still scroll): swiping the drawer shut from a row opened that row's session
+/// on any touch that ends inside them, and the drawer's swipe ran beside them (simultaneous,
+/// so the lists still scrolled): swiping the drawer shut from a row opened that row's session
 /// too (2026-11-11), and one that started on a card's Allow would have allowed it. A mostly
-/// sideways move says so here; the buttons a swipe can start on ask before they act.
+/// sideways move says so here; the buttons a swipe can start on ask before they act. (With
+/// the drawer gone from the iPhone nothing reports a swipe now, so every tap is a tap.)
 @MainActor
 enum SwipeGuard {
     /// A finger is moving sideways across the screen now.
@@ -146,9 +153,7 @@ enum SwipeGuard {
     }
 }
 
-/// The screen's content (not its wallpaper) moving aside for the drawer. It reads the drawer's
-/// progress itself, so a finger's drag re-runs only this, never the screen it moves (the
-/// transcript, the header, the input bar).
+/// The screen's content moving aside for the drawer: inert now (drawerProgress stays 0).
 struct DrawerShift: ViewModifier {
     @Environment(\.drawerProgress) private var progress
 
@@ -162,111 +167,46 @@ struct DrawerShift: ViewModifier {
 }
 
 extension View {
-    /// The screen's content (not its wallpaper) moving aside for the drawer (DrawerShift).
+    /// The screen's content moving aside for the drawer (DrawerShift): inert now.
     func movesForDrawer() -> some View {
         modifier(DrawerShift())
     }
 }
 
-/// The session (or the new one), the drawer over it, and what opens over both.
+/// The iPhone's layout (and an iPad window as narrow as one), the redesign's 1 A (2026-11-11,
+/// the owner's pick): the list of sessions is home (HomeScreen), a session is pushed over it
+/// (the system's back swipe from the left edge, or ‹, takes it off again) and its changes over
+/// that. Search covers the list; the Inbox, the Queue and Settings open as sheets. The drawer
+/// and its edge drag are gone.
 struct GHome: View {
     @Environment(EdenCodeStore.self) private var store
-    /// The finger's travel while it drags the drawer open or shut.
-    @State private var drag: CGFloat = 0
-    /// What the finger on the screen is doing, decided once per touch: only a mostly-horizontal
-    /// one moves the drawer; a vertical one is the transcript's to scroll.
-    @State private var axis: Axis?
-    /// The drawer is there only while it shows (its spinners and rows cost nothing shut); this
-    /// keeps it while it slides shut.
-    @State private var drawerLingers = false
-    /// Counts the drawer coming out and going: a slide shut that was overtaken (out and shut
-    /// again within its 0.8 s) leaves the drawer to the newer one.
-    @State private var drawerMoves = 0
 
-    static let drawerWidth: CGFloat = 320
+    /// (What DrawerShift moved the screen by, a whole drawer open.)
     static let push: CGFloat = 300
-
-    private var progress: CGFloat {
-        min(1, max(0, (store.drawerOpen ? 1 : 0) + drag / Self.drawerWidth))
-    }
 
     var body: some View {
         @Bindable var store = store
-        let progress = progress
-        ZStack(alignment: .leading) {
+        ZStack {
             EdenBackground()
             NavigationStack(path: $store.path) {
-                Group {
-                    if let id = store.openSession {
-                        SessionScreen(id: id).id(id)
-                    } else {
-                        NewSessionScreen()
+                HomeScreen()
+                    .navigationDestination(for: EdenCodeStore.Route.self) { route in
+                        switch route {
+                        case .session(let id): SessionScreen(id: id).id(id)
+                        case .changes(let id): ChangesScreen(id: id)
+                        }
                     }
-                }
-                .navigationDestination(for: EdenCodeStore.Route.self) { route in
-                    switch route {
-                    case .changes(let id): ChangesScreen(id: id)
-                    }
-                }
             }
-            .environment(\.drawerProgress, progress)
-            .environment(\.drawerShowing, progress > 0)
-
-            if progress > 0 {
-                Color.black.opacity(0.08 * progress)
-                    .ignoresSafeArea()
-                    .contentShape(.rect)
-                    .onTapGesture { store.drawerOpen = false }
-                    .accessibilityLabel("Close your sessions")
-                    .accessibilityAddTraits(.isButton)
+            if store.searching {
+                SearchScreen()
+                    .transition(.opacity)
+                    .zIndex(1)
             }
-
-            if progress > 0 || drawerLingers {
-                SessionDrawer()
-                    .frame(width: Self.drawerWidth)
-                    .offset(x: -(Self.drawerWidth + 50) * (1 - progress))
-                    .accessibilityHidden(progress == 0)
-                    // (Opened with ☰ it slides in from where it sat shut, as it did when it was
-                    // always there; it leaves only once it has slid shut.)
-                    .transition(.asymmetric(insertion: .offset(x: -(Self.drawerWidth + 50)), removal: .identity))
-            }
-
-            if !store.drawerOpen && store.path.isEmpty {
-                // The left edge: a swipe opens the drawer.
-                Color.clear
-                    .frame(width: 14)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(.rect)
-                    .highPriorityGesture(opening)
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
-            }
-
             ApprovalOverlay()
+                .zIndex(2)
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.88), value: store.drawerOpen)
-        // A mostly-horizontal swipe anywhere on the session opens the drawer, and one to the left
-        // (or a tap on the dimmed screen) shuts it; simultaneous, so the transcript still scrolls.
-        .simultaneousGesture(pan)
-        .onChange(of: store.drawerOpen) { _, open in
-            drag = 0
-            axis = nil
-            if open { Keyboard.dismiss() }
-        }
-        .onChange(of: progress > 0) { _, showing in
-            drawerMoves += 1
-            if showing {
-                drawerLingers = true
-            } else {
-                // Once the spring has put it away (and it wasn't pulled out, or shut again,
-                // meanwhile: that one's own wait decides).
-                let move = drawerMoves
-                Task {
-                    try? await Task.sleep(for: .milliseconds(800))
-                    if drawerMoves == move && self.progress == 0 { drawerLingers = false }
-                }
-            }
-        }
+        .animation(.easeOut(duration: 0.2), value: store.searching)
+        .onAppear { store.showingCompact() }
         .sheet(item: $store.panel) { panel in
             PanelSheet(panel: panel)
         }
@@ -275,58 +215,6 @@ struct GHome: View {
                 ArtifactPane(shown: shown)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { store.artifact = nil } } }
             }
-        }
-    }
-
-    private var opening: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged {
-                if drag == 0 { Keyboard.dismiss() }  // (as the finger starts pulling it open)
-                SwipeGuard.moved()
-                drag = max(0, min(Self.drawerWidth, $0.translation.width))
-            }
-            .onEnded {
-                SwipeGuard.ended()
-                settle($0)
-            }
-    }
-
-    /// The whole screen's swipe: follows the finger, and on release the speed decides (a flick
-    /// settles the way it was thrown even from a short pull) with the same spring as the button.
-    private var pan: some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                // Any sideways swipe, for the drawer or not, isn't a tap on what it began on.
-                // (Each move once it is one, so a long swipe never goes stale under the finger.)
-                let sideways = SwipeGuard.isSideways(value.translation)
-                if sideways || SwipeGuard.swiping { SwipeGuard.moved() }
-                if axis == nil {
-                    let dx = value.translation.width
-                    // Right opens, left shuts; the other way, or anything steeper than about
-                    // 27 degrees, isn't for the drawer. (No pull while a pushed page is open.)
-                    let wanted = store.drawerOpen ? dx < 0 : (dx > 0 && store.path.isEmpty && store.panel == nil)
-                    axis = wanted && sideways ? .horizontal : .vertical
-                    if axis == .horizontal && !store.drawerOpen { Keyboard.dismiss() }
-                }
-                guard axis == .horizontal else { return }
-                let dx = value.translation.width
-                drag = store.drawerOpen ? max(-Self.drawerWidth, min(0, dx)) : max(0, min(Self.drawerWidth, dx))
-            }
-            .onEnded { value in
-                defer { axis = nil }
-                SwipeGuard.ended()
-                guard axis == .horizontal else { return }
-                settle(value)
-            }
-    }
-
-    private func settle(_ value: DragGesture.Value) {
-        let opens = store.drawerOpen
-            ? !(value.translation.width < -80 || value.predictedEndTranslation.width < -160)
-            : (value.translation.width > 80 || value.predictedEndTranslation.width > 180)
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
-            drag = 0
-            store.drawerOpen = opens
         }
     }
 }
@@ -341,7 +229,7 @@ enum Keyboard {
     }
 }
 
-/// The Inbox, the Queue or Settings, opened from the drawer, with Done.
+/// The Inbox, the Queue or Settings, with Done.
 struct PanelSheet: View {
     var panel: EdenCodeStore.Panel
     @Environment(EdenCodeStore.self) private var store

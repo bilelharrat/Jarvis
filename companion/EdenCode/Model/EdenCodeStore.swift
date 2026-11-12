@@ -6,9 +6,10 @@ import UIKit
 /// wait, the pin, options, usage, the to-do column), and where the app should go next (a
 /// push, a handoff, a Live Activity tapped). One per app.
 ///
-/// Navigation is the G design's (2026-10-16): no tab bar. One session fills the screen (or the
-/// new-session screen when none is open); the drawer from the left lists every session; the
-/// Inbox, the Queue and Settings open over it as sheets from the drawer.
+/// Navigation: no tab bar. On the iPhone (a compact width; the redesign's 1 A, 2026-11-11) the
+/// app opens on its list of sessions, and a session (then its changes) is pushed over it. The
+/// iPad's full width keeps the G design's split: the sessions beside the open session (or the
+/// new-session screen) and a pane. The Inbox, the Queue and Settings open as sheets.
 @MainActor
 @Observable
 final class EdenCodeStore {
@@ -18,8 +19,10 @@ final class EdenCodeStore {
         var id: String { rawValue }
     }
 
-    /// What pushes onto the session: its changes (the receipt, keep/undo, comments).
+    /// What the iPhone pushes over its list: a session, and its changes (the receipt,
+    /// keep/undo, comments).
     enum Route: Hashable {
+        case session(Int)
         case changes(Int)
     }
 
@@ -72,15 +75,37 @@ final class EdenCodeStore {
     var switchedOff = false
     var loaded = false
 
-    /// The session on screen; nil shows the new-session screen (G3).
+    /// The session on screen (the iPhone's pushed one; the iPad's middle column, where nil
+    /// shows the new-session screen).
     var openSession: Int?
-    var path: [Route] = []
-    /// The sessions drawer (G2).
-    var drawerOpen = false
+    /// The iPhone's stack over its list: what's open there. A pop (the back button, the edge
+    /// swipe) closes the session. The iPad's split doesn't use it.
+    var path: [Route] = [] {
+        didSet { if !split { openSession = Self.session(in: path) } }
+    }
     /// True on an iPad's full width (a regular size class): the sessions stay in a sidebar,
-    /// the session in the middle, and a pane beside it, as on the Mac. The drawer, ☰ and the
-    /// pushed Changes page are the iPhone's.
+    /// the session in the middle, and a pane beside it, as on the Mac. The list as home, the
+    /// back button and the pushed Changes page are the iPhone's.
     var split = false
+    /// Whether the app opens on a session: the iPad's split, which always shows one. The
+    /// iPhone opens on its list, what needs the owner first (1 A), never on a session by itself.
+    var landsOnSession = UIDevice.current.userInterfaceIdiom == .pad
+    /// The iPhone's search, over its list (the home lane's part 2 builds the screen out).
+    var searching = false
+    /// The search opened by the mic in its field: it listens at once.
+    var searchListens = false
+    /// Asks the home's new-session bar to take the keyboard (✎ in a session: 9 B has no
+    /// new-session screen of its own). A count, so each ask is new.
+    var newTaskFocus = 0
+    /// A session just started from the home's bar: its row is lit for a moment.
+    var freshSession: Int?
+    /// Requests to the Mac go through the encrypted relay now (the home's Mac line says so).
+    var relayed = false
+    /// What the home's new-session bar starts: the project, the copy, the model, its effort.
+    let newTask = NewTask()
+    /// Sessions archived from this iPhone: off its list even where the Mac's list doesn't say
+    /// (a Mac from before the archive route takes the window's own command instead).
+    @ObservationIgnored private var archivedHere: Set<Int> = []
     /// The iPad's pane beside the session (nil: none).
     var pane: Pane?
     /// The iPad's pane choices now: the fixed ones, and the artifact's once one is open.
@@ -181,6 +206,7 @@ final class EdenCodeStore {
         current = pairing
         MacStore.currentID = pairing.map(MacStore.key)
         forgetSessions()
+        archivedHere = []
         backend = pairing.map { LiveBackend(api: $0.api) }
         // The relay (askeden.com, when signed in to the Eden account on this iPhone) is for
         // the Mac in use.
@@ -196,6 +222,7 @@ final class EdenCodeStore {
         problem = nil
         issue = nil
         switchedOff = false
+        relayed = false
         path = []
         openSession = nil
         landed = false
@@ -252,7 +279,12 @@ final class EdenCodeStore {
     func refreshHome() async {
         guard let backend else { return }
         do {
-            let found = try await backend.home()
+            var found = try await backend.home()
+            if !archivedHere.isEmpty {
+                for index in found.sessions.indices where archivedHere.contains(found.sessions[index].id) {
+                    found.sessions[index].archived = true
+                }
+            }
             home = found
             loaded = true
             land()
@@ -260,7 +292,12 @@ final class EdenCodeStore {
             issue = nil
             switchedOff = false
             openPinIfNew(found.pinned)
-            if demo { return }
+            if demo {
+                relayed = true  // (the demo's Mac is a sample one "through the relay", as the mockups show it)
+                return
+            }
+            let relaying = await MacRouter.shared.isRelaying
+            if relaying != relayed { relayed = relaying }
             await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api)
             WidgetSnapshotStore.save(home: found, mac: current?.macLabel ?? "")
             let count = found.needsYouCount
@@ -349,25 +386,64 @@ final class EdenCodeStore {
         open(session: pinned.id)
     }
 
-    /// The first screen: the session that needs the owner, else the newest; the new-session
-    /// screen when there are none. Once only, and never over a session the owner opened.
+    /// The first screen on the iPad: the session that needs the owner, else the newest; the
+    /// new-session screen when there are none. Once only, and never over a session the owner
+    /// opened. (The iPhone opens on its list: landsOnSession.)
     func land() {
         guard !landed else { return }
         landed = true
+        guard landsOnSession else { return }
         if openSession == nil, let id = home.landingID { openSession = id }
+    }
+
+    /// The session a stack shows: its last session, or the one whose changes are on top.
+    static func session(in path: [Route]) -> Int? {
+        for route in path.reversed() {
+            switch route {
+            case .session(let id), .changes(let id): return id
+            }
+        }
+        return nil
     }
 
     func open(session id: Int) {
         landed = true
-        openSession = id
-        path = []
-        drawerOpen = false
         panel = nil
+        searching = false
+        if split {
+            openSession = id
+            path = []
+        } else {
+            path = [.session(id)]
+        }
     }
 
     func openChanges(_ id: Int) {
         open(session: id)
-        if split { pane = .changes } else { path = [.changes(id)] }
+        if split { pane = .changes } else { path = [.session(id), .changes(id)] }
+    }
+
+    /// The iPhone's list (the back button, a link to it).
+    func goHome() {
+        landed = true
+        searching = false
+        path = []
+    }
+
+    /// The iPhone's layout came on screen (a compact width): its stack says what's open. An
+    /// iPad narrowed into it keeps the session it had open, pushed over the list.
+    func showingCompact() {
+        if path.isEmpty, let id = openSession {
+            path = [.session(id)]
+        } else {
+            openSession = Self.session(in: path)
+        }
+    }
+
+    /// The search over the iPhone's list; listening at once when its mic was tapped.
+    func openSearch(listening: Bool = false) {
+        searchListens = listening
+        searching = true
     }
 
     /// An artifact's card tapped: its pane beside the session on the iPad, a sheet on the iPhone.
@@ -386,18 +462,24 @@ final class EdenCodeStore {
         self.pane = self.pane == pane ? nil : pane
     }
 
-    /// ✎: the new-session screen.
+    /// ✎: a new session. The iPad's new-session screen; on the iPhone, its list with the
+    /// new-session bar ready to type in (9 B: there is no screen of its own).
     func startNew() {
         landed = true
-        openSession = nil
-        path = []
-        drawerOpen = false
         panel = nil
+        searching = false
+        if split {
+            openSession = nil
+            path = []
+        } else {
+            path = []
+            newTaskFocus += 1
+        }
     }
 
-    /// The Inbox, the Queue or Settings, from the drawer.
+    /// The Inbox, the Queue or Settings.
     func show(_ panel: Panel) {
-        drawerOpen = false
+        searching = false
         self.panel = panel
     }
 
@@ -449,7 +531,7 @@ final class EdenCodeStore {
 
     /// edencode://session/5, edencode://changes/5, edencode://inbox, edencode://queue,
     /// edencode://settings, edencode://new, edencode://pair?… (openPairing); anything else
-    /// opens the drawer.
+    /// opens the list of sessions.
     func open(url: URL) {
         guard url.scheme?.lowercased() == "edencode" else {
             if let destination = Destination(url: url), case .codeSession(let id) = destination { open(session: id) }
@@ -464,7 +546,7 @@ final class EdenCodeStore {
         case "queue": show(.queue)
         case "settings": show(.settings)
         case "new": startNew()
-        default: panel = nil; path = []; drawerOpen = true
+        default: panel = nil; goHome()
         }
     }
 
@@ -486,6 +568,39 @@ final class EdenCodeStore {
             note(error)
             return false
         }
+    }
+
+    /// A row swiped left: Stop (its turn ends, as Stop in the session).
+    func stop(session id: Int) async {
+        do {
+            _ = try await backend?.stop(id: id)
+        } catch {
+            note(error)
+        }
+        await refreshHome()
+    }
+
+    /// A row swiped left: Archive. It leaves the list at once, and comes back (with why) if the
+    /// Mac didn't take it.
+    @discardableResult
+    func archive(session id: Int) async -> Bool {
+        guard let index = home.sessions.firstIndex(where: { $0.id == id }) else { return false }
+        home.sessions[index].archived = true
+        archivedHere.insert(id)
+        var ok = false
+        do {
+            ok = try await backend?.archive(id: id, archived: true).ok ?? false
+            if !ok { problem = "Your Mac didn’t archive it. Try again on your Mac." }
+        } catch {
+            note(error)
+        }
+        if !ok {
+            archivedHere.remove(id)
+            if let back = home.sessions.firstIndex(where: { $0.id == id }) { home.sessions[back].archived = false }
+            return false
+        }
+        await refreshHome()
+        return true
     }
 
     func startTodo(_ card: PhoneTodoCard) async -> String? {
@@ -520,19 +635,29 @@ final class EdenCodeStore {
         issue = nil
         switchedOff = false
         loaded = true
+        relayed = true  // (its sample Mac answers "through the relay", as the mockups show it)
         path = []
         openSession = nil
         panel = nil
-        drawerOpen = false
+        searching = false
+        archivedHere = []
         landed = false
         land()
     }
+
+    #if DEBUG
+    /// For tests: a backend of their own in place of a Mac (nothing saved, nothing sent).
+    func use(testBackend: any CodeBackend) {
+        backend = testBackend
+        loaded = true
+    }
+    #endif
 
     /// Back to the pairing screen (or the Macs this iPhone really is paired with).
     func endDemo() {
         demo = false
         panel = nil
-        drawerOpen = false
+        searching = false
         sheetCard = nil
         macs = MacStore.load()
         select(MacStore.current(in: macs))

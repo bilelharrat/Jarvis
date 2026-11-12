@@ -9,18 +9,17 @@ final class HuntTests: EdenUITestCase {
         XCTAssertTrue(element("Running tests").waitForExistence(timeout: 10))
         shot("hunt-01-session5")
 
-        // The drawer, by a swipe from the left edge, then shut by one to the left.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
-        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
-        // (The drawer's Inbox: "New session" is also the header's ✎.)
-        let drawer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Inbox")).firstMatch
-        XCTAssertTrue(drawer.waitForExistence(timeout: 5), "the drawer didn't open")
-        shot("hunt-02-drawer")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)))
-        // (This swipe starts on a row: it shuts the drawer and opens nothing, SwipeUITests.)
+        // The list, by ‹ (the drawer became the list, 2026-11-11; its edge swipe is
+        // HomeUITests'), and the session again from its row.
+        app.buttons["Sessions, 1 needs you"].tap()
+        let list = app.buttons["Inbox, 2"]
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "‹ didn't go back to the list")
         pause(1)
-        shot("hunt-03-drawer-shut")
+        shot("hunt-02-list")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Fix share-sheet crash,")).firstMatch.tap()
+        XCTAssertTrue(element("Running tests").waitForExistence(timeout: 5))
+        pause(1)
+        shot("hunt-03-session-again")
 
         // A follow-up while it works.
         let field = app.textFields["Message Eden Code"]
@@ -84,9 +83,9 @@ final class HuntTests: EdenUITestCase {
         pause(2)
         shot("hunt-31-big-session")
         app.terminate()
-        launch("drawer:5", big)
+        launch("home", big)
         pause(2)
-        shot("hunt-32-big-drawer")
+        shot("hunt-32-big-list")
         app.terminate()
         launch("changes:5", big)
         pause(2)
@@ -95,7 +94,7 @@ final class HuntTests: EdenUITestCase {
 
     func testAccessibilityAudit() throws {
         var found: [String] = []
-        for screen in ["session:5", "session:6", "drawer:5", "changes:5", "inbox", "queue", "settings", "new"] {
+        for screen in ["session:5", "session:6", "home", "changes:5", "inbox", "queue", "settings", "newtask", "search"] {
             launch(screen)
             pause(2.5)
             try app.performAccessibilityAudit { issue in

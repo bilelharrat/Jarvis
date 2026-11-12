@@ -269,9 +269,9 @@ final class PhoneAPITests: XCTestCase {
             PhoneSummary(id: 2, title: "Chat list redesign", project: "messenger", status: .done, updatedAt: at(1)),
             PhoneSummary(id: 3, title: "Passkey sign-in", project: "askeden", status: .working, updatedAt: at(2)),  // a card waits
             PhoneSummary(id: 4, title: "No-zoom lock", project: "askeden", status: .done, updatedAt: at(20)),     // yesterday 19:00
-            PhoneSummary(id: 5, title: "README refresh", project: "jarvis", status: .done, updatedAt: at(80)),
-            PhoneSummary(id: 6, title: "Old but running", project: "jarvis", status: .working, updatedAt: at(100)),
-            PhoneSummary(id: 7, title: "No time", project: "jarvis", status: .done),
+            PhoneSummary(id: 5, title: "README refresh", project: "model router", status: .done, updatedAt: at(80)),
+            PhoneSummary(id: 6, title: "Old but running", project: "model router", status: .working, updatedAt: at(100)),
+            PhoneSummary(id: 7, title: "No time", project: "model router", status: .done),
         ], attention: [card("c", task: 3)])
         let groups = home.drawerGroups(now: now, calendar: calendar)
         XCTAssertEqual(groups.map(\.title), ["Today", "Yesterday", "Earlier"])
@@ -279,7 +279,7 @@ final class PhoneAPITests: XCTestCase {
         XCTAssertEqual(groups[1].sessions.map(\.id), [4])
         XCTAssertEqual(groups[2].sessions.map(\.id), [5, 7])
         // The search matches the title or the project; empty groups go.
-        XCTAssertEqual(home.drawerGroups(query: "  JARVIS ", now: now, calendar: calendar).map(\.title), ["Today", "Earlier"])
+        XCTAssertEqual(home.drawerGroups(query: "  MODEL ROUTER ", now: now, calendar: calendar).map(\.title), ["Today", "Earlier"])
         XCTAssertEqual(home.drawerGroups(query: "share", now: now, calendar: calendar).flatMap(\.sessions).map(\.id), [1])
         XCTAssertTrue(home.drawerGroups(query: "nothing like it", now: now, calendar: calendar).isEmpty)
         XCTAssertTrue(PhoneHome().drawerGroups().isEmpty)
@@ -333,9 +333,13 @@ final class PhoneAPITests: XCTestCase {
         XCTAssertTrue(AskCard.why(card("e", task: 1, macOnly: true)).contains("Touch ID on your Mac"))
     }
 
+    /// The iPad's split: it opens on what needs the owner (else the newest), never over a
+    /// session the owner opened; links and cards open their session.
     @MainActor
     func testNavigationWithoutTabs() {
         let store = EdenCodeStore()
+        store.landsOnSession = true
+        store.split = true
         store.home = PhoneHome(sessions: [PhoneSummary(id: 4, title: "a", project: "p", status: .done),
                                           PhoneSummary(id: 6, title: "b", project: "p", status: .needsYou)])
         store.land()
@@ -344,11 +348,9 @@ final class PhoneAPITests: XCTestCase {
         store.land()
         XCTAssertEqual(store.openSession, 4)  // never over the owner's choice
 
-        store.drawerOpen = true
         store.openChanges(5)
         XCTAssertEqual(store.openSession, 5)
-        XCTAssertEqual(store.path, [.changes(5)])
-        XCTAssertFalse(store.drawerOpen)
+        XCTAssertEqual(store.pane, .changes)
 
         store.startNew()
         XCTAssertNil(store.openSession)
@@ -363,12 +365,8 @@ final class PhoneAPITests: XCTestCase {
         store.open(url: URL(string: "edencode://session/7")!)
         XCTAssertEqual(store.openSession, 7)
         XCTAssertNil(store.panel)
-        store.open(url: URL(string: "edencode://changes/8")!)
-        XCTAssertEqual(store.path, [.changes(8)])
         store.open(url: URL(string: "edencode://new")!)
         XCTAssertNil(store.openSession)
-        store.open(url: URL(string: "edencode://sessions")!)
-        XCTAssertTrue(store.drawerOpen)
 
         // A card opens inside its session; one without a session shows on its own.
         store.panel = .inbox
@@ -378,6 +376,70 @@ final class PhoneAPITests: XCTestCase {
         XCTAssertNil(store.sheetCard)
         store.show(card: card("c2", task: nil))
         XCTAssertEqual(store.sheetCard?.id, "c2")
+    }
+
+    /// The iPhone (the redesign's 1 A, 2026-11-11): it opens on its list of sessions, never on
+    /// a session by itself; a session is pushed over the list and a pop closes it; its changes
+    /// go over the session; ✎ goes back to the list and asks the new-session bar for the
+    /// keyboard; links and cards push their session; anything else is the list.
+    @MainActor
+    func testTheIPhoneOpensOnItsListAndPushesASession() {
+        let store = EdenCodeStore()
+        store.landsOnSession = false
+        store.home = PhoneHome(sessions: [PhoneSummary(id: 4, title: "a", project: "p", status: .done),
+                                          PhoneSummary(id: 6, title: "b", project: "p", status: .needsYou)])
+        store.land()
+        XCTAssertNil(store.openSession, "the iPhone opened on a session")
+        XCTAssertEqual(store.path, [])
+
+        store.open(session: 6)
+        XCTAssertEqual(store.path, [.session(6)])
+        XCTAssertEqual(store.openSession, 6)
+        store.showChanges(6)
+        XCTAssertEqual(store.path, [.session(6), .changes(6)])
+        store.path.removeLast()  // ‹ from the changes
+        XCTAssertEqual(store.openSession, 6)
+        store.path.removeLast()  // the edge swipe back to the list
+        XCTAssertNil(store.openSession)
+
+        store.openChanges(5)
+        XCTAssertEqual(store.path, [.session(5), .changes(5)])
+        XCTAssertEqual(store.openSession, 5)
+        let asked = store.newTaskFocus
+        store.startNew()
+        XCTAssertEqual(store.path, [])
+        XCTAssertNil(store.openSession)
+        XCTAssertEqual(store.newTaskFocus, asked + 1, "the bar wasn't asked for the keyboard")
+
+        store.open(url: URL(string: "edencode://session/7")!)
+        XCTAssertEqual(store.path, [.session(7)])
+        store.open(url: URL(string: "edencode://changes/8")!)
+        XCTAssertEqual(store.path, [.session(8), .changes(8)])
+        store.open(url: URL(string: "edencode://sessions")!)
+        XCTAssertEqual(store.path, [])
+        store.show(card: card("c1", task: 6))
+        XCTAssertEqual(store.path, [.session(6)])
+        store.goHome()
+        XCTAssertNil(store.openSession)
+
+        // The search covers the list; a result opened closes it.
+        store.openSearch()
+        XCTAssertTrue(store.searching)
+        XCTAssertFalse(store.searchListens)
+        store.open(session: 4)
+        XCTAssertFalse(store.searching)
+        store.openSearch(listening: true)
+        XCTAssertTrue(store.searchListens)
+
+        // An iPad narrowed into the iPhone's layout keeps the session it had open, pushed.
+        let pad = EdenCodeStore()
+        pad.split = true
+        pad.open(session: 9)
+        XCTAssertEqual(pad.path, [])
+        pad.split = false
+        pad.showingCompact()
+        XCTAssertEqual(pad.path, [.session(9)])
+        XCTAssertEqual(pad.openSession, 9)
     }
 
     /// The iPad's split: "See the changes" opens the pane beside the session, never a pushed
@@ -460,7 +522,7 @@ actor Recorder: CodeBackend {
     func termResize(term: String, cols: Int, rows: Int) async throws {}
     func termClose(term: String) async throws {}
 
-    func home() async throws -> PhoneHome { PhoneHome() }
+    func home() async throws -> PhoneHome { homeNow }
     func options() async throws -> PhoneOptions { PhoneOptions() }
 
     /// A session's entries, answered as a Mac does: 200 at a time from after; with tail (unless
@@ -510,6 +572,14 @@ actor Recorder: CodeBackend {
     func setMode(id: Int, mode: String) async throws -> PhoneOK { calls.append("mode \(mode)"); return PhoneOK(ok: true) }
     func setModel(id: Int, ref: String) async throws -> PhoneOK { calls.append("model \(ref)"); return PhoneOK(ok: true) }
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK { PhoneOK(ok: true, id: 1) }
+    /// What the archive answers (a Mac that didn't take it says no).
+    var archives = true
+    var homeNow = PhoneHome()
+    func setArchives(_ yes: Bool, home: PhoneHome) {
+        archives = yes
+        homeNow = home
+    }
+    func archive(id: Int, archived: Bool) async throws -> PhoneOK { calls.append("archive \(id) \(archived)"); return PhoneOK(ok: archives) }
     func land(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
     func discard(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
     func unpin() async throws -> PhoneOK { PhoneOK(ok: true) }

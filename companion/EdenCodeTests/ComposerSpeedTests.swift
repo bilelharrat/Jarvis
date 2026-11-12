@@ -55,6 +55,44 @@ final class ComposerSpeedTests: XCTestCase {
         XCTAssertLessThanOrEqual(counts["EdenComposer", default: 0], 2, "the input bar redrew for keys")
     }
 
+    /// Typing a new task on the iPhone's list (the redesign's 9 B): the field redraws, never
+    /// the list or its rows, and the bar around the field once (the first letter brings Start).
+    func testTypingANewTaskOnTheListRedrawsOnlyItsField() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        let field = try await show(NavigationStack { HomeScreen() }.environment(store))
+        let (counts, times) = try await type(Self.forty, into: field)
+        report("home", counts, times)
+        XCTAssertEqual(Self.text(of: field), Self.forty)
+        XCTAssertEqual(counts["HomeScreen", default: 0], 0, "the home screen redrew for keys")
+        XCTAssertEqual(counts["HomeList", default: 0], 0, "the list redrew for keys")
+        XCTAssertEqual(counts["HomeRow", default: 0], 0, "the list's rows redrew for keys")
+        XCTAssertEqual(counts["HomeHeader", default: 0], 0, "the header redrew for keys")
+        XCTAssertLessThanOrEqual(counts["NewTaskBar", default: 0], 2, "the new-session bar redrew for keys")
+    }
+
+    /// The home poll (every 5 s) mostly brings the same sessions: the list's rows stay as they
+    /// are (a working one's time counts up by itself, drawn by the system).
+    func testTheHomePollLeavesTheListsRowsAlone() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        _ = try await show(NavigationStack { HomeScreen() }.environment(store))
+        BodyCount.reset()
+        BodyCount.on = true
+        var times: [Timing] = []
+        for _ in 0..<5 {
+            let timing = Timing.start()
+            await store.refreshAll()
+            window?.layoutIfNeeded()
+            times.append(timing.stop())
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        BodyCount.on = false
+        report("home-poll", BodyCount.counts, times)
+        XCTAssertEqual(BodyCount.count("HomeRow"), 0, "rows redrew for a poll that brought nothing new")
+        XCTAssertEqual(BodyCount.count("NewTaskField"), 0, "the new task's field redrew for a poll")
+    }
+
     /// The draft says blank exactly when `trimmed.isEmpty` did, and only the first letter and
     /// the last one going tell the bar (what it reads); every other key tells only the field.
     func testTheDraftTellsTheBarOnlyWhenItTurnsBlankOrNot() {

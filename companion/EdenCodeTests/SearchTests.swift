@@ -46,7 +46,7 @@ final class SearchTests: XCTestCase {
     private let home = PhoneHome(sessions: [
         PhoneSummary(id: 5, title: "Fix share-sheet crash", project: "askeden", status: .working, updatedAt: Date()),
         PhoneSummary(id: 4, title: "Chat list redesign", project: "eden messenger", status: .done, updatedAt: Date().addingTimeInterval(-600)),
-        PhoneSummary(id: 9, title: "README refresh", project: "jarvis", status: .done, updatedAt: Date().addingTimeInterval(-6000)),
+        PhoneSummary(id: 9, title: "README refresh", project: "model router", status: .done, updatedAt: Date().addingTimeInterval(-6000)),
     ])
 
     private func make(_ mac: FakeMac?, pause: Duration = .milliseconds(60)) -> SessionSearch {
