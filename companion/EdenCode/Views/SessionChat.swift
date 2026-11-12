@@ -221,11 +221,11 @@ private struct WorkWords: View {
                 if spinner { Spinner(size: 14).padding(.trailing, 3) }
                 Text(lead).font(.eden(size: 14, weight: .medium)).foregroundStyle(EdenTheme.ink2)
                 if let rest {
-                    Text("·").font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
+                    Text("·").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
                     Text(rest).font(.eden(size: 14)).foregroundStyle(restInk)
                 }
                 if let failed {
-                    Text("·").font(.eden(size: 14)).foregroundStyle(EdenTheme.chevron)
+                    Text("·").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
                     Text(failed).font(.eden(size: 14)).foregroundStyle(EdenTheme.failInk)
                 }
                 chevron.padding(.leading, 3)
@@ -249,7 +249,7 @@ private struct WorkWords: View {
 
     /// The same words as one text that wraps (Dynamic Type's largest sizes).
     private var wrapped: Text {
-        let dot = Text(" · ").foregroundStyle(EdenTheme.chevron)
+        let dot = Text(" · ").foregroundStyle(EdenTheme.muted)
         var text = Text(lead).fontWeight(.medium).foregroundStyle(EdenTheme.ink2)
         if let rest { text = Text("\(text)\(dot)\(Text(rest).foregroundStyle(restInk))") }
         if let failed { text = Text("\(text)\(dot)\(Text(failed).foregroundStyle(EdenTheme.failInk))") }
@@ -320,7 +320,7 @@ struct WorkList: View {
                     Spinner(size: 13)
                 } else {
                     Text(failed ? "✗" : "✓")
-                        .font(.eden(size: 13))
+                        .font(.eden(size: 13, weight: .semibold))
                         .foregroundStyle(failed ? EdenTheme.failInk : EdenTheme.checkGreen)
                 }
             }
@@ -454,7 +454,7 @@ struct ReceiptLine: View {
             HStack(spacing: 5) {
                 Text(parts.mark).fontWeight(.semibold).foregroundStyle(parts.markInk)
                 ForEach(Array(parts.words.enumerated()), id: \.offset) { index, word in
-                    if index > 0 { Text("·").foregroundStyle(EdenTheme.chevron) }
+                    if index > 0 { Text("·").foregroundStyle(EdenTheme.muted) }
                     Text(word.text).foregroundStyle(word.ink)
                 }
             }
@@ -474,7 +474,7 @@ struct ReceiptLine: View {
     private func wrapped(_ parts: Parts) -> Text {
         var text = Text(parts.mark).fontWeight(.semibold).foregroundStyle(parts.markInk)
         for (index, word) in parts.words.enumerated() {
-            let dot = Text(index == 0 ? " " : " · ").foregroundStyle(EdenTheme.chevron)
+            let dot = Text(index == 0 ? " " : " · ").foregroundStyle(EdenTheme.muted)
             text = Text("\(text)\(dot)\(Text(word.text).foregroundStyle(word.ink))")
         }
         return text

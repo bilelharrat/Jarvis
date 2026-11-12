@@ -86,6 +86,8 @@ final class ContrastTests: XCTestCase {
         var words: [(String, Color)] = [
             ("ink", EdenTheme.ink), ("ink2", EdenTheme.ink2), ("muted", EdenTheme.muted), ("accent", EdenTheme.accent),
             ("checkGreen", EdenTheme.checkGreen), ("needsInk", EdenTheme.needsInk), ("failInk", EdenTheme.failInk),
+            // (A diff's counts, "+60 −6", sit on the wallpaper too.)
+            ("addedInk", EdenTheme.addedInk), ("removedInk", EdenTheme.removedInk),
         ]
         for status in [CodeStatus.working, .needsYou, .done, .failed, .idle, .resting, .unknown] {
             words.append(("GStatus.ink(\(status))", GStatus.ink(status)))

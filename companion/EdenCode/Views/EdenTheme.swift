@@ -35,9 +35,9 @@ enum EdenTheme {
     static let cardRim = Color(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.85, darkAlpha: 0.16)
     static let divider = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.08)
     static let addedBG = Color(light: 0xE6F6EA, dark: 0x1E3A26)
-    static let addedInk = Color(light: 0x1B5E2C, dark: 0x8FE3A4)
+    static let addedInk = Color(light: 0x185427, dark: 0x8FE3A4)
     static let removedBG = Color(light: 0xFDECEC, dark: 0x45201F)
-    static let removedInk = Color(light: 0x9B1C1C, dark: 0xFFA6A0)
+    static let removedInk = Color(light: 0x901A1A, dark: 0xFFB4AE)
 
     static func dot(_ status: CodeStatus) -> Color {
         switch status {

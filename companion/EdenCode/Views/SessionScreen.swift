@@ -1065,7 +1065,7 @@ struct StepsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(steps) { step in
-                (Text(step.stepFailed ? "✗" : "✓").foregroundStyle(step.stepFailed ? EdenTheme.failInk : EdenTheme.checkGreen)
+                (Text(step.stepFailed ? "✗" : "✓").fontWeight(.semibold).foregroundStyle(step.stepFailed ? EdenTheme.failInk : EdenTheme.checkGreen)
                  + Text(" " + step.stepLine.replacingOccurrences(of: "…", with: "")).foregroundStyle(EdenTheme.ink2))
                     .font(.eden(size: 14))
                     .lineLimit(2)

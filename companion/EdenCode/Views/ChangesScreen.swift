@@ -230,6 +230,7 @@ struct ReceiptCard: View {
                 ForEach(receipt.rows, id: \.self) { row in
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(row.mark == .good ? "✓" : row.mark == .bad ? "✗" : "•")
+                            .fontWeight(.semibold)  // (Thin marks read as too faint to Apple's audit.)
                             .foregroundStyle(row.mark == .good ? EdenTheme.checkGreen : row.mark == .bad ? EdenTheme.failInk : EdenTheme.needsInk)
                         Text(row.text).foregroundStyle(EdenTheme.ink).lineLimit(2)
                     }
