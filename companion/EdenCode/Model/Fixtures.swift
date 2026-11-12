@@ -35,5 +35,8 @@ enum EdenDebug {
     static var pageDelay: Int { defaults.integer(forKey: "EDENCODEPageDelay") }
     /// -EDENCODELiveTurn YES: "Resume after restart" (session:11) is still working on its second turn.
     static var liveTurn: Bool { defaults.bool(forKey: "EDENCODELiveTurn") }
+    /// -EDENCODEBigDiff YES: the demo's changes add a 4,000-line file of 40 changes (a big
+    /// diff, read on the phone: lazy rows, a page at a time).
+    static var bigDiff: Bool { defaults.bool(forKey: "EDENCODEBigDiff") }
 }
 #endif

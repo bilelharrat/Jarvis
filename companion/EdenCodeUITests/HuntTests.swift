@@ -35,9 +35,9 @@ final class HuntTests: EdenUITestCase {
         pause(1.5)
         shot("hunt-05-sent-while-working")
 
-        // The changes (the first turn's files chip: "2 files +20 −4 ›", which went up with its
+        // The changes (the first turn's files chip: "4 files +60 −6 ›", which went up with its
         // turn: back to it first), and back by a swipe from the edge.
-        let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "2 files changed")).firstMatch
+        let chip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "4 files changed")).firstMatch
         for _ in 0..<5 where !(chip.exists && chip.frame.minY > app.frame.height * 0.25 && chip.frame.maxY < app.frame.height * 0.7) {
             app.swipeDown(velocity: .slow)
             pause(0.8)

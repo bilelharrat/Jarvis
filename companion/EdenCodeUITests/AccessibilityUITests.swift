@@ -32,6 +32,75 @@ final class AccessibilityUITests: EdenUITestCase {
         }
     }
 
+    /// A file's own screen (the iPhone's Changes, 2026-11-11): back, Read aloud, the swipe
+    /// hint, Keep, Undo, Kept and the folds are 44 pt targets (the lines are code lines, as above).
+    func testTheFileScreensTargetsAreBigEnough() throws {
+        launch("changes:5")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'share.js in '")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        pause(1.5)
+        let found = try findings(.hitRegion).filter {
+            !$0.contains(": Added ") && !$0.contains(": Removed ") && !$0.contains(": Line ")
+        }
+        XCTAssertEqual(found, [], found.joined(separator: "; "))
+    }
+
+    /// A file's own screen at the largest text size: the title, its state, the hint and the
+    /// bar keep their words whole.
+    func testTheFileScreenKeepsItsWordsAtTheLargestTextSizes() throws {
+        launch("changes:5", biggest)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'share.js in '")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        shot("big-changes-list")
+        row.tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        pause(1.5)
+        shot("big-file-screen")
+        // The card starts under the header, which grew with the words (it sat behind it).
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'share.js,'")).firstMatch
+        let top = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'web/chat/share.js, '")).firstMatch
+        XCTAssertTrue(top.exists, "the card's first line")
+        XCTAssertGreaterThanOrEqual(top.frame.minY, title.frame.maxY, "the card's first line is behind the header")
+        // A line's comment sheet opens tall and scrolls: its words and Send stay whole. (Before
+        // the audit: it may draw the app again at another size, back on the list.)
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Line 39: '")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
+        let send = app.buttons["Send to session"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        pause(1)
+        shot("big-comment-sheet")
+        XCTAssertTrue(send.isHittable, "Send to session is off the sheet")
+        // One above the other, each the sheet's width: side by side they broke "Can-cel".
+        let cancel = app.buttons["Cancel"]
+        XCTAssertGreaterThan(cancel.frame.width, app.frame.width * 0.75, "Cancel's words broke beside Send")
+        XCTAssertGreaterThan(send.frame.width, app.frame.width * 0.75, "Send to session's words broke beside Cancel")
+        XCTAssertLessThan(cancel.frame.maxY, send.frame.minY + 1, "the two buttons stand one above the other")
+        cancel.tap()
+        XCTAssertTrue(app.buttons["Back to the files"].waitForExistence(timeout: 5))
+        pause(1)
+        XCTAssertEqual(try findings(.textClipped), [])
+    }
+
+    /// The commit sheet at the largest text size: Cancel and Commit stand one above the other,
+    /// each the sheet's width, their words whole.
+    func testTheCommitSheetKeepsItsWordsAtTheLargestTextSizes() throws {
+        launch("changes:5", biggest)
+        let commit = app.buttons["Commit"]
+        XCTAssertTrue(commit.waitForExistence(timeout: 10))
+        commit.tap()
+        let now = app.buttons["commit-now"]
+        XCTAssertTrue(now.waitForExistence(timeout: 5))
+        pause(1)
+        shot("big-commit-sheet")
+        let cancel = app.buttons["Cancel"]
+        XCTAssertGreaterThan(cancel.frame.width, app.frame.width * 0.75, "Cancel's words broke beside Commit")
+        XCTAssertGreaterThan(now.frame.width, app.frame.width * 0.75, "Commit's words broke beside Cancel")
+        XCTAssertLessThan(cancel.frame.maxY, now.frame.minY + 1, "the two buttons stand one above the other")
+    }
+
     /// At the largest text size the two-button rows grow for their words, and Changes' title
     /// stays one word (the audit doesn't see a word cut to "Not n…", so this measures: the rows
     /// were a fixed 50 pt, the title broke into "Chan / ges").
@@ -45,12 +114,17 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertEqual(try findings(.textClipped), [])
         app.terminate()
 
+        // The iPhone's Changes (2026-11-11 redesign): Discard, Commit and Create PR stand one
+        // above the other at these sizes, each the screen's width, so no word is cut.
         launch("changes:5", biggest)
-        let open = app.buttons["Open pull request"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        let create = app.buttons["Create PR"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
         pause(1.5)
         shot("big-changes-5")
-        XCTAssertGreaterThan(open.frame.height, 60, "Open pull request was cut to fit 50 pt")
+        let bar = ["Discard", "Commit", "Create PR"].map { app.buttons[$0].frame }
+        XCTAssertGreaterThan(bar[0].width, app.frame.width * 0.8, "the bar stands in a column")
+        XCTAssertLessThan(bar[0].maxY, bar[1].minY + 1)
+        XCTAssertLessThan(bar[1].maxY, bar[2].minY + 1)
         let title = app.staticTexts["Changes"]
         XCTAssertLessThan(title.frame.height, 90, "the title broke inside the word")
         XCTAssertEqual(try findings(.textClipped), [])

@@ -1,9 +1,25 @@
 import SwiftUI
 
-/// What a session changed (PhoneChanges mockup): Turn or Session, the turn's receipt, each
-/// file's hunks with Keep, Undo and a comment on a line (a tap on the line), Read aloud,
-/// and Undo all / Open pull request at the bottom.
+/// What a session changed. On the iPhone (compact width) a list of the changed files, then each
+/// file on its own screen (the 2026-11-11 redesign, 6A: ChangesFilesScreen); on an iPad at full
+/// width the stack of file cards it always had (ChangesStack), unchanged.
 struct ChangesScreen: View {
+    let id: Int
+    @Environment(\.horizontalSizeClass) private var width
+
+    var body: some View {
+        if width == .regular {
+            ChangesStack(id: id)
+        } else {
+            ChangesFilesScreen(id: id)
+        }
+    }
+}
+
+/// What a session changed (PhoneChanges mockup), as the iPad shows it: Turn or Session, the
+/// turn's receipt, each file's hunks with Keep, Undo and a comment on a line (a tap on the
+/// line), Read aloud, and Undo all / Open pull request at the bottom.
+struct ChangesStack: View {
     let id: Int
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -76,7 +92,7 @@ struct ChangesScreen: View {
         }
         .task(id: view) { await load() }
         .sheet(item: $commenting) { target in
-            CommentSheet(target: target) { text in
+            CommentSheet(path: target.path, line: target.line) { text in
                 Task { await comment(target, text) }
             }
             .presentationDetents([.height(260)])
@@ -191,9 +207,11 @@ struct ChangesScreen: View {
     }
 }
 
-/// The turn's proof: risk, and a grid of what was checked.
+/// The turn's proof: risk, and a grid of what was checked; on the iPhone (meta) also what the
+/// turn took, cost and ran on ("6 min · $0.38 · Opus 5.5").
 struct ReceiptCard: View {
     var receipt: PhoneReceipt
+    var meta = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -220,6 +238,12 @@ struct ReceiptCard: View {
             }
             if !receipt.why.isEmpty && receipt.risk != "low" {
                 Text("Why: \(receipt.why)").font(.eden(size: 12)).foregroundStyle(EdenTheme.muted)
+            }
+            if meta && !receipt.meta.isEmpty {
+                Text(receipt.meta)
+                    .font(.eden(size: 12).monospacedDigit())
+                    .foregroundStyle(EdenTheme.muted)
+                    .padding(.top, 2)
             }
         }
         .padding(14)
@@ -387,34 +411,60 @@ struct DiffLine: View {
     }
 }
 
+/// A comment on one line. Only the field watches the words as they're typed (a key redraws
+/// the field alone, never the sheet: DraftText); the sheet hears only whether there are any.
 struct CommentSheet: View {
-    var target: ChangesScreen.CommentTarget
+    var path: String
+    var line: PhoneChanges.Line
     var send: (String) -> Void
-    @State private var text = ""
+    @State private var draft = DraftText()
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
+        let _ = BodyCount.tick("CommentSheet")
+        // On the iPhone at the accessibility sizes the two buttons stand one above the other,
+        // each the sheet's width: side by side they broke their words ("Can-cel"). (The iPad's
+        // sheet is as it was.)
+        let stacked = typeSize.isAccessibilitySize && width == .compact
+        let buttons = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout())
         VStack(alignment: .leading, spacing: 12) {
-            Text("\((target.path as NSString).lastPathComponent):\(target.line.number)").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
-            DiffLine(line: target.line).clipShape(.rect(cornerRadius: 8))
-            TextField("What should change here?", text: $text, axis: .vertical)
-                .lineLimit(2...4)
-                .focused($focused)
-                .padding(12)
-                .background(EdenTheme.fill, in: .rect(cornerRadius: 14))
-            HStack {
-                Button("Cancel") { dismiss() }.buttonStyle(.glass)
-                Spacer()
-                Button("Send to session") {
-                    send(text.trimmed)
+            Text("\((path as NSString).lastPathComponent):\(line.number)").font(.eden(size: 13, design: .monospaced)).foregroundStyle(EdenTheme.muted)
+            DiffLine(line: line).clipShape(.rect(cornerRadius: 8))
+            CommentField(draft: draft)
+            buttons {
+                Button { dismiss() } label: {
+                    Text("Cancel").frame(maxWidth: stacked ? .infinity : nil)
+                }
+                .buttonStyle(.glass)
+                if !stacked { Spacer() }
+                Button {
+                    send(draft.text.trimmed)
                     dismiss()
+                } label: {
+                    Text("Send to session").frame(maxWidth: stacked ? .infinity : nil)
                 }
                 .buttonStyle(.glassProminent)
-                .disabled(text.trimmed.isEmpty)
+                .disabled(draft.empty)
             }
         }
         .padding(20)
-        .onAppear { focused = true }
+    }
+}
+
+/// The comment's field, focused as the sheet opens.
+struct CommentField: View {
+    @Bindable var draft: DraftText
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let _ = BodyCount.tick("CommentField")
+        TextField("What should change here?", text: $draft.text, axis: .vertical)
+            .lineLimit(2...4)
+            .focused($focused)
+            .padding(12)
+            .background(EdenTheme.fill, in: .rect(cornerRadius: 14))
+            .onAppear { focused = true }
     }
 }
