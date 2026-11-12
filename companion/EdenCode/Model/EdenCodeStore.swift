@@ -476,12 +476,20 @@ final class EdenCodeStore {
     // MARK: - Doing
 
     /// Answers a card (Face ID first for a risky yes, as the Mac asks Touch ID). False when
-    /// the owner didn't confirm or the Mac didn't take it.
+    /// the owner didn't confirm or the Mac didn't take it. reason: what Face ID says where it
+    /// asks (an "always" says its scope: "Don't ask again for wrangler d1 commands in askeden").
     @discardableResult
-    func answer(_ card: PhoneCard, _ choice: ApprovalChoice, feedback: String? = nil) async -> Bool {
-        if card.macOnly && !choice.isNegative { return false }
+    func answer(_ card: PhoneCard, _ choice: ApprovalChoice, feedback: String? = nil, reason: String? = nil) async -> Bool {
+        if card.macOnly && !choice.isNegative && choice.id != card.noChoice.id { return false }
         if card.needsFaceID(choice) {
-            guard await OwnerCheck.confirm("Allow this on your Mac") else { return false }
+            #if DEBUG
+            let skip = EdenDebug.skipUnlock  // (UI tests: the simulator's passcode isn't ours)
+            #else
+            let skip = false
+            #endif
+            if !skip {
+                guard await OwnerCheck.confirm(reason ?? "Allow this on your Mac") else { return false }
+            }
         }
         do {
             let ok = try await backend?.answer(card: card.id, choice: choice.id, feedback: feedback)

@@ -419,6 +419,20 @@ final class SessionModel {
         }
     }
 
+    /// The effort it thinks at from its next step (the input box's sheet): the Mac window's
+    /// own effort action (companion_code "effort", task_effort), as the iPad's Commands pane
+    /// sends it.
+    func setEffort(_ effort: String) async {
+        guard !effort.isEmpty, effort != view.effort else { return }
+        do {
+            let result = try await backend.action("effort", session: id, ["effort": .string(effort)], timeout: 15)
+            said = result.said.isEmpty ? nil : result.said
+            if result.ok { view.effort = effort } else if result.said.isEmpty { problem = "Your Mac didn’t change the effort." }
+        } catch {
+            problem = EdenCodeProblem.describe(error)
+        }
+    }
+
     func land() async { await copyAction { try await self.backend.land(id: self.id) } }
     func discard() async { await copyAction { try await self.backend.discard(id: self.id) } }
 
