@@ -185,7 +185,16 @@ final class EdenCodeStore {
     @ObservationIgnored private var sessionModels: [Int: SessionModel] = [:]
     @ObservationIgnored private var sessionOrder: [Int] = []
     static let sessionsKept = 8
-    private var liveActivities: EdenLiveActivities { .shared }
+    /// The Live Activities kept in step with the list (EdenLiveActivities.sync), off the
+    /// refresh: the sync asks the Mac for each live session's state (up to 10 s over the
+    /// relay), and the list, a new task's lit row, Archive, Stop and a Lock Screen answer all
+    /// waited for it. One at a time: a refresh while one runs leaves its list for one more.
+    @ObservationIgnored private var liveSyncing: Task<Void, Never>?
+    @ObservationIgnored private var liveSyncNext: [PhoneSummary]?
+    /// What the sync does (the tests put their own).
+    @ObservationIgnored var syncLive: @MainActor (EdenCodeStore, [PhoneSummary]) async -> Void = { store, sessions in
+        await EdenLiveActivities.shared.sync(sessions, enabled: store.liveActivitiesOn, api: store.current?.api, backend: store.backend)
+    }
     private var lastPinOpened: Double {
         get { UserDefaults.standard.double(forKey: "edencode.lastPin") }
         set { UserDefaults.standard.set(newValue, forKey: "edencode.lastPin") }
@@ -329,12 +338,25 @@ final class EdenCodeStore {
                 return
             }
             await answered()
-            await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api, backend: backend)
+            syncLiveActivities(found.sessions)
             WidgetSnapshotStore.save(home: found, mac: current?.macLabel ?? "")
             badge(found.needsYouCount)
         } catch {
             loaded = true
             note(error)
+        }
+    }
+
+    /// The Live Activities for this list, without the refresh waiting (liveSyncing).
+    private func syncLiveActivities(_ sessions: [PhoneSummary]) {
+        liveSyncNext = sessions
+        guard liveSyncing == nil else { return }
+        liveSyncing = Task { [weak self] in
+            while let self, let sessions = self.liveSyncNext {
+                self.liveSyncNext = nil
+                await self.syncLive(self, sessions)
+            }
+            self?.liveSyncing = nil
         }
     }
 

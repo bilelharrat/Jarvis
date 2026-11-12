@@ -271,6 +271,53 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(store.home.homeSections().flatMap(\.sessions).map(\.id), [3])
     }
 
+    /// The Live Activities' sync asks the Mac for each live session's state (up to 10 s over the
+    /// relay): the list doesn't wait for it, and refreshes while one runs leave one more sync,
+    /// with the newest list, for after it.
+    @MainActor
+    func testTheListDoesNotWaitForTheLiveActivitiesSync() async throws {
+        @MainActor final class Syncs {
+            var lists: [[Int]] = []
+            var held: CheckedContinuation<Void, Never>?
+        }
+        let store = EdenCodeStore()
+        let mac = Recorder()
+        let syncs = Syncs()
+        store.use(testBackend: mac)
+        store.syncLive = { _, sessions in
+            syncs.lists.append(sessions.map(\.id))
+            // (the first one held, as a Mac that's slow to answer over the relay)
+            if syncs.lists.count == 1 { await withCheckedContinuation { syncs.held = $0 } }
+        }
+        func home(_ ids: [Int]) -> PhoneHome {
+            PhoneHome(sessions: ids.map { PhoneSummary(id: $0, title: "s\($0)", project: "p", status: .working) })
+        }
+        func until(_ what: String, _ done: () -> Bool) async throws {
+            for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(done(), what)
+        }
+
+        await mac.setArchives(true, home: home([4]))
+        await store.refreshHome()
+        XCTAssertEqual(store.home.sessions.map(\.id), [4])
+        try await until("the first sync to start") { syncs.held != nil }
+
+        // While it's held, two more refreshes: each list is there at once.
+        await mac.setArchives(true, home: home([4, 5]))
+        await store.refreshHome()
+        XCTAssertEqual(store.home.sessions.map(\.id), [4, 5])
+        await mac.setArchives(true, home: home([4, 5, 6]))
+        await store.refreshHome()
+        XCTAssertEqual(store.home.sessions.map(\.id), [4, 5, 6])
+        XCTAssertEqual(syncs.lists, [[4]], "a second sync began while the first ran")
+
+        syncs.held?.resume()
+        try await until("one more sync, with the newest list") { syncs.lists.count == 2 }
+        XCTAssertEqual(syncs.lists, [[4], [4, 5, 6]])
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(syncs.lists.count, 2, "the list between was synced too")
+    }
+
     @MainActor
     func testStopFromTheListEndsItsTurn() async {
         let store = EdenCodeStore()
