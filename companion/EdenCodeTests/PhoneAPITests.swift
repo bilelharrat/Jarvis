@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 @testable import EdenCode
 
@@ -739,6 +740,52 @@ final class SessionSpeedTests: XCTestCase {
         model.start()
         model.stopWatching()  // counted from nothing again
         XCTAssertFalse(model.watching)
+    }
+
+    /// Leaving a session: the long poll waiting on the Mac is let go of at once, and nothing
+    /// more is asked for a screen that's gone.
+    func testLeavingASessionLetsGoOfItsLongPoll() async throws {
+        let mac = Recorder()
+        await mac.setTranscript(entries(1...3), knowsTail: true)
+        let model = SessionModel(id: 5, backend: mac)
+        model.start()
+        try await until { model.loaded }
+        func eventually(_ check: () async -> Bool) async throws {
+            for _ in 0..<300 {
+                if await check() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await eventually { await mac.waits > 0 }
+        let waiting = await mac.waits
+        XCTAssertEqual(waiting, 1, "the long poll isn't waiting on the Mac")
+        model.stopWatching()  // the screen went
+        try await eventually { await mac.waitsLetGo > 0 }
+        let letGo = await mac.waitsLetGo
+        XCTAssertEqual(letGo, 1, "the request on its way wasn't let go of")
+        try await Task.sleep(for: .milliseconds(300))
+        let waits = await mac.waits
+        XCTAssertEqual(waits, 1, "it asked the Mac again after the screen went")
+        XCTAssertFalse(model.watching)
+    }
+
+    /// The session's screen gone from the window (the back button, the edge swipe, another
+    /// session on the iPad): its long poll stops with it.
+    func testTheSessionScreenGoingStopsItsLongPoll() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.open(session: 5)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: SessionScreen(id: 5).environment(store))
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(800))
+        let model = try XCTUnwrap(store.sessionModel(5))
+        XCTAssertTrue(model.watching, "the screen didn't start its long poll")
+        window.rootViewController = nil
+        window.isHidden = true
+        try await until { !model.watching }
+        XCTAssertFalse(model.watching, "the long poll ran on for a screen that's gone")
     }
 
     /// The replies' Markdown, read once (ReplyMarkdown), draws pixel for pixel as

@@ -335,6 +335,22 @@ final class SessionSearch {
         refresh(now: true)
     }
 
+    /// The search went off screen (a result opened, a card, a panel or the list over it): what
+    /// was on its way to the Mac stops, and nothing more is asked. The words stay for the next
+    /// time it opens (Close is what clears them), when they're asked again (resume).
+    func leave() {
+        pending?.cancel()
+        pending = nil
+        if searching { searching = false }
+    }
+
+    /// The search is on screen again: its words are asked again (what came before may be old,
+    /// or cut short when it left).
+    func resume() {
+        guard !query.isEmpty || project != nil else { return }
+        refresh(now: true)
+    }
+
     /// Back to the list: nothing typed, no project.
     func reset() {
         if project != nil { project = nil }

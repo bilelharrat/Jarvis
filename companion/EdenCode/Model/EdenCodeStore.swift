@@ -110,8 +110,14 @@ final class EdenCodeStore {
     /// Whether the app opens on a session: the iPad's split, which always shows one. The
     /// iPhone opens on its list, what needs the owner first (1 A), never on a session by itself.
     var landsOnSession = UIDevice.current.userInterfaceIdiom == .pad
-    /// The iPhone's search, over its list (the home lane's part 2 builds the screen out).
-    var searching = false
+    /// The iPhone's search, over its list (the home lane's part 2 builds the screen out). Put
+    /// away, whatever put it away, its ask on the way to the Mac stops (SessionSearch.leave).
+    var searching = false {
+        didSet {
+            guard searching != oldValue else { return }
+            if searching { search.resume() } else { search.leave() }
+        }
+    }
     /// The search opened by the mic in its field: it listens at once.
     var searchListens = false
     /// Asks the home's new-session bar to take the keyboard (✎ in a session: 9 B has no
