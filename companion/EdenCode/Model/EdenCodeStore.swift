@@ -13,9 +13,9 @@ import UIKit
 @MainActor
 @Observable
 final class EdenCodeStore {
-    /// What opens over the session from the drawer.
+    /// What opens over the session from the drawer (Usage: from its button, on the iPhone).
     enum Panel: String, Identifiable, Hashable {
-        case inbox, queue, settings
+        case inbox, queue, settings, usage
         var id: String { rawValue }
     }
 
@@ -74,6 +74,26 @@ final class EdenCodeStore {
     /// The page's switch is off on the Mac (403 off): what to tell the owner.
     var switchedOff = false
     var loaded = false
+    /// The last request reached the Mac through Eden's relay (MacRouter), not straight (the
+    /// home's Mac line says so).
+    private(set) var relayed = false
+    /// The Mac in use said it was going to sleep and hasn't answered since (MacSleepNotes).
+    private(set) var macAsleep = false
+    /// The owner asked to be told when the Mac in use is back (the wake card's bell).
+    private(set) var tellWhenBack = false
+    /// The demo's connection, as a screenshot or a test wants it shown (-EDENCODEMacLink).
+    var demoLink: MacLink?
+
+    /// How this iPhone reaches the Mac now, for the foot line (MacLink).
+    var link: MacLink {
+        if demo, let demoLink { return demoLink }
+        return MacLink.from(issue: issue?.kind, switchedOff: switchedOff, loaded: loaded, relayed: relayed, asleep: macAsleep)
+    }
+
+    /// The sessions a sleeping Mac holds: the ones that were working when it was last heard.
+    var pausedByAsleep: [PhoneSummary] {
+        link == .asleep ? home.sessions.filter { $0.status == .working } : []
+    }
 
     /// The session on screen (the iPhone's pushed one; the iPad's middle column, where nil
     /// shows the new-session screen).
@@ -99,8 +119,6 @@ final class EdenCodeStore {
     var newTaskFocus = 0
     /// A session just started from the home's bar: its row is lit for a moment.
     var freshSession: Int?
-    /// Requests to the Mac go through the encrypted relay now (the home's Mac line says so).
-    var relayed = false
     /// What the home's new-session bar starts: the project, the copy, the model, its effort.
     let newTask = NewTask()
     /// Sessions archived from this iPhone: off its list even where the Mac's list doesn't say
@@ -223,6 +241,8 @@ final class EdenCodeStore {
         issue = nil
         switchedOff = false
         relayed = false
+        macAsleep = MacSleepNotes.asleep(pairing?.fingerprint)
+        tellWhenBack = MacSleepNotes.wantsTold(pairing?.fingerprint)
         path = []
         openSession = nil
         landed = false
@@ -274,7 +294,7 @@ final class EdenCodeStore {
         async let usage = try? backend?.usage()
         async let todos = try? backend?.todos()
         if let found = await options { self.options = found }
-        if let found = await usage { self.usage = found }
+        if let found = await usage { took(found) }
         if let found = await todos { self.todos = found }
     }
 
@@ -301,8 +321,7 @@ final class EdenCodeStore {
                 #endif
                 return
             }
-            let relaying = await MacRouter.shared.isRelaying
-            if relaying != relayed { relayed = relaying }
+            await answered()
             await liveActivities.sync(found.sessions, enabled: liveActivitiesOn, api: current?.api, backend: backend)
             WidgetSnapshotStore.save(home: found, mac: current?.macLabel ?? "")
             let count = found.needsYouCount
@@ -318,25 +337,91 @@ final class EdenCodeStore {
     }
 
     func refreshUsage() async {
-        if let found = try? await backend?.usage() { usage = found }
+        if let found = try? await backend?.usage() { took(found) }
     }
 
+    /// A usage answer: kept only when it says something new (the home's button and the Usage
+    /// page redraw only then).
+    private func took(_ found: PhoneUsage) {
+        if usage != found { usage = found }
+    }
+
+    /// How often the iPhone's Usage button (today's cost, or a limit past 80 %) asks again.
+    static let usageEvery = 60
+
     /// Every 5 s while the app is in front (docs/eden-code-phone.md), and at once on a push.
-    /// Behind the iPad's Mac window, once a minute (macWindowVisible).
+    /// Behind the iPad's Mac window, once a minute (macWindowVisible). On the iPhone, the usage
+    /// once a minute too, for the home's Usage button.
     func startPolling() {
         polling?.cancel()
         polling = Task { [weak self] in
             var waited = 0
+            var sinceUsage = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 if !self.macWindowVisible || waited >= 60 {
                     await self.refreshHome()
                     waited = 0
                 }
+                if !self.split && !self.demo && self.issue == nil && sinceUsage >= Self.usageEvery {
+                    await self.refreshUsage()
+                    sinceUsage = 0
+                }
                 try? await Task.sleep(for: .seconds(5))
                 waited += 5
+                sinceUsage += 5
             }
         }
+    }
+
+    // MARK: - The Mac's sleep (MacLink, MacSleepNotes)
+
+    /// The Mac answered: it isn't asleep (whatever it said before), and the way it was reached
+    /// (straight or through the relay) is the line's to say.
+    private func answered() async {
+        let relaying = await MacRouter.shared.isRelaying
+        if relayed != relaying { relayed = relaying }
+        if macAsleep { woke(current?.fingerprint) }
+    }
+
+    /// A Mac's push about its sleep (Around's remote notification): it's going to sleep, or it
+    /// woke. Kept for that Mac; the line and the wake card change when it's the one in use.
+    func heard(sleepNotice userInfo: [AnyHashable: Any]) {
+        guard !demo, let notice = MacSleepNotes.notice(userInfo) else { return }
+        let pin = CertificatePin.normalize(notice.fingerprint)
+        let ours = pin != nil && current?.fingerprint.flatMap(CertificatePin.normalize) == pin
+        if notice.asleep {
+            MacSleepNotes.set(notice.fingerprint, asleep: true)
+            if ours { macAsleep = true }
+        } else {
+            woke(notice.fingerprint, ours: ours)
+            if ours { Task { await refreshAll() } }
+        }
+    }
+
+    /// The Mac is back: told to the owner when they asked (the wake card's bell).
+    private func woke(_ fingerprint: String?, ours: Bool = true) {
+        MacSleepNotes.set(fingerprint, asleep: false)
+        if ours { macAsleep = false }
+        guard MacSleepNotes.wantsTold(fingerprint) else { return }
+        MacSleepNotes.tell(fingerprint, false)
+        if ours { tellWhenBack = false }
+        let pin = fingerprint.flatMap(CertificatePin.normalize)
+        let name = macs.first { $0.fingerprint.flatMap(CertificatePin.normalize) == pin }?.macLabel ?? "Your Mac"
+        WakeAlert.post(mac: name)
+    }
+
+    /// "Tell me when it's back": a notification when the Mac in use wakes (its push says so;
+    /// with the app open, the line turns green too). Asks for notifications first if need be.
+    func askToBeToldWhenBack() {
+        if demo {
+            tellWhenBack = true
+            return
+        }
+        guard let fingerprint = current?.fingerprint else { return }
+        MacSleepNotes.tell(fingerprint, true)
+        tellWhenBack = true
+        PushRegistrar.shared.requestPermissionIfNeeded()
     }
 
     func stopPolling() {
@@ -550,6 +635,7 @@ final class EdenCodeStore {
         case "inbox": show(.inbox)
         case "queue": show(.queue)
         case "settings": show(.settings)
+        case "usage": show(.usage)
         case "new": startNew()
         default: panel = nil; goHome()
         }
@@ -639,6 +725,11 @@ final class EdenCodeStore {
         problem = nil
         issue = nil
         switchedOff = false
+        macAsleep = false
+        tellWhenBack = false
+        #if DEBUG
+        demoLink = EdenDebug.macLink  // (-EDENCODEMacLink direct|relay|asleep: the foot line's other states)
+        #endif
         loaded = true
         relayed = true  // (its sample Mac answers "through the relay", as the mockups show it)
         path = []

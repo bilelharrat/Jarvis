@@ -32,7 +32,8 @@ struct QueueView: View {
                         .gGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                 }
-                UsageGlance(usage: store.usage)
+                // (On the iPhone, today's cost and the limits are the Usage page's.)
+                if store.split { UsageGlance(usage: store.usage) }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)

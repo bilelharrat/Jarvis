@@ -45,5 +45,19 @@ enum EdenDebug {
     /// -EDENCODENotifyDemo YES: the demo's ask as a notification (its Lock Screen actions), a
     /// few seconds after launch.
     static var notifyDemo: Bool { defaults.bool(forKey: "EDENCODENotifyDemo") }
+    /// -EDENCODEMacLink direct | relay | asleep: the demo's Mac reached straight (its default is
+    /// through the relay, as 01-home-a has it), through the relay, or asleep (the foot line's
+    /// states and the wake card, mockup 08-usage-connection-a-2).
+    static var macLink: MacLink? {
+        switch defaults.string(forKey: "EDENCODEMacLink") {
+        case "direct": .direct
+        case "relay": .relay
+        case "asleep": .asleep
+        case "unreachable": .unreachable
+        default: nil
+        }
+    }
+    /// -EDENCODEUsageNear YES: the demo's 5-hour limit at 86 %, resetting in 24 min (mockup a-3).
+    static var usageNear: Bool { defaults.bool(forKey: "EDENCODEUsageNear") }
 }
 #endif

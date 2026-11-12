@@ -1350,17 +1350,36 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
     struct Window: Equatable, Hashable, Sendable, Decodable {
         var kind: String
         var percent: Double?
-        private enum Key: String, CodingKey { case kind, percent, utilization }
+        /// allowed, allowed_warning or rejected (used up), as Claude Code last said.
+        var status: String = "allowed"
+        /// When it starts over (nil: not said yet).
+        var resetsAt: Date?
+        /// When Claude Code reported it.
+        var heard: Date?
+        /// It has started over since it was heard (its percent is 0 until the next report).
+        var reset = false
+        private enum Key: String, CodingKey { case kind, percent, utilization, status, heard, reset
+            case resetsAt = "resets_at"
+        }
 
-        init(kind: String, percent: Double?) {
+        init(kind: String, percent: Double?, status: String = "allowed", resetsAt: Date? = nil, heard: Date? = nil,
+             reset: Bool = false) {
             self.kind = kind
             self.percent = percent
+            self.status = status
+            self.resetsAt = resetsAt
+            self.heard = heard
+            self.reset = reset
         }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
             kind = c.text(.kind) ?? ""
             percent = c.number(.percent) ?? c.number(.utilization).map { $0 <= 1 ? $0 * 100 : $0 }
+            status = c.text(.status) ?? "allowed"
+            resetsAt = c.number(.resetsAt).flatMap { $0 > 0 ? LooseDate.epoch($0) : nil }
+            heard = c.number(.heard).flatMap { $0 > 0 ? LooseDate.epoch($0) : nil }
+            reset = c.flag(.reset) ?? false
         }
 
         var label: String {
@@ -1373,20 +1392,98 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
         }
     }
 
+    /// Today's spending on one model (the Usage page's bars).
+    struct ModelCost: Equatable, Hashable, Sendable, Decodable {
+        var name: String
+        var cost: Double
+        private enum Key: String, CodingKey { case name, cost }
+
+        init(name: String, cost: Double) {
+            self.name = name
+            self.cost = cost
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            name = c.text(.name) ?? ""
+            cost = max(0, c.number(.cost) ?? 0)
+        }
+    }
+
+    /// A session that worked today: what its turns today cost, how long they worked (the
+    /// running one so far), its model, and whether it works or waits on the owner now.
+    struct SessionCost: Identifiable, Equatable, Hashable, Sendable, Decodable {
+        var id: Int
+        var title: String
+        var project: String = ""
+        var model: String = ""
+        var cost: Double = 0
+        var seconds: Double = 0
+        var working = false
+        var waiting = false
+        private enum Key: String, CodingKey { case id, title, project, model, cost, seconds, working, waiting }
+
+        init(id: Int, title: String, project: String = "", model: String = "", cost: Double = 0, seconds: Double = 0,
+             working: Bool = false, waiting: Bool = false) {
+            self.id = id
+            self.title = title
+            self.project = project
+            self.model = model
+            self.cost = cost
+            self.seconds = seconds
+            self.working = working
+            self.waiting = waiting
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            guard let id = c.integer(.id) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "session without an id"))
+            }
+            self.id = id
+            project = c.text(.project) ?? ""
+            title = c.text(.title).flatMap { $0.trimmed.isEmpty ? nil : $0 } ?? (project.isEmpty ? "Eden Code" : project)
+            model = c.text(.model) ?? ""
+            cost = max(0, c.number(.cost) ?? 0)
+            seconds = max(0, c.number(.seconds) ?? 0)
+            working = c.flag(.working) ?? false
+            waiting = c.flag(.waiting) ?? false
+        }
+    }
+
     var today: Double = 0
     var dayCap: Double = 0
     var recent: [Day] = []
     var windows: [Window] = []
+    /// Today's spending by model, the most first (a Mac before 2026-11-11 sends none).
+    var byModel: [ModelCost] = []
+    /// The sessions that worked today, the costliest first.
+    var sessions: [SessionCost] = []
+    /// The Mac says each session's cost (one before 2026-11-11 doesn't: its list is empty
+    /// because it can't say, not because none ran).
+    var sessionsKnown = true
+    /// When Claude Code last reported the plan's windows ("Updated a minute ago").
+    var planHeard: Date?
+    /// When this answer came (a working session's time goes on from here).
+    var fetched = Date()
 
-    init(today: Double = 0, dayCap: Double = 0, recent: [Day] = [], windows: [Window] = []) {
+    init(today: Double = 0, dayCap: Double = 0, recent: [Day] = [], windows: [Window] = [], byModel: [ModelCost] = [],
+         sessions: [SessionCost] = [], sessionsKnown: Bool = true, planHeard: Date? = nil, fetched: Date = Date()) {
         self.today = today
         self.dayCap = dayCap
         self.recent = recent
         self.windows = windows
+        self.byModel = byModel
+        self.sessions = sessions
+        self.sessionsKnown = sessionsKnown
+        self.planHeard = planHeard
+        self.fetched = fetched
     }
 
-    private enum Key: String, CodingKey { case today, recent, windows
+    private enum Key: String, CodingKey { case today, recent, windows, sessions
         case dayCap = "day_cap"
+        case byModel = "by_model"
+        case planHeard = "plan_heard"
     }
 
     init(from decoder: Decoder) throws {
@@ -1395,6 +1492,19 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
         dayCap = c.number(.dayCap) ?? 0
         recent = c.list(Day.self, .recent)
         windows = c.list(Window.self, .windows)
+        byModel = c.list(ModelCost.self, .byModel).filter { $0.cost > 0 && !$0.name.isEmpty }
+        sessions = c.list(SessionCost.self, .sessions)
+        sessionsKnown = c.contains(.sessions)
+        planHeard = c.number(.planHeard).flatMap { $0 > 0 ? LooseDate.epoch($0) : nil }
+            ?? windows.compactMap(\.heard).max()
+        fetched = Date()
+    }
+
+    /// Equal when what it says is: a fresh answer with the same numbers redraws nothing.
+    static func == (a: PhoneUsage, b: PhoneUsage) -> Bool {
+        a.today == b.today && a.dayCap == b.dayCap && a.recent == b.recent && a.windows == b.windows
+            && a.byModel == b.byModel && a.sessions == b.sessions && a.sessionsKnown == b.sessionsKnown
+            && a.planHeard == b.planHeard
     }
 
     var fiveHour: Window? { windows.first { $0.kind == "five_hour" } ?? windows.first }
