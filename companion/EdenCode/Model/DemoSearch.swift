@@ -1,8 +1,9 @@
 import Foundation
 
 /// The demo's search: the Mac's answer, made from the demo's own sessions, messages and its
-/// sample project's files (nothing reaches a Mac). As the Mac: sessions whose title, project
-/// or messages have the words, newest first; the messages; the files, lines and symbols.
+/// sample projects' files (nothing reaches a Mac). As the Mac: sessions whose title, project
+/// or messages have the words, newest first; the messages, each with who wrote it; the files,
+/// lines and symbols.
 extension DemoBackend: CodeSearching {
     func search(q: String, project: String?, limit: Int) async throws -> PhoneSearch {
         try await Task.sleep(for: .milliseconds(150))  // (a Mac takes a moment: "Searching…" shows)
@@ -21,14 +22,21 @@ extension DemoBackend: CodeSearching {
             // conversation for the others.)
             let own = Self.ownWords.contains(session.id)
             let said = own ? view(session.id).entries.filter { ($0.role == .user || $0.role == .assistant) && $0.text.lowercased().contains(words) } : []
-            for entry in said { chats.append(PhoneSearch.Chat(session: session.id, title: session.title, snippet: Self.snippet(entry.text, words), at: session.updatedAt)) }
+            for entry in said {
+                // (The owner's message a few minutes before the reply, as in 02-search-a.)
+                let at = entry.at ?? session.updatedAt.map { entry.role == .user ? $0.addingTimeInterval(-180) : $0 }
+                chats.append(PhoneSearch.Chat(session: session.id, title: session.title, snippet: Self.snippet(entry.text, words), at: at,
+                                              role: entry.role == .user ? "user" : "assistant"))
+            }
             if session.title.lowercased().contains(words) || session.project.lowercased().contains(words) || !said.isEmpty {
                 found.append(summary(session, said.first.map { Self.snippet($0.text, words) } ?? ""))
             }
         }
         let place = project ?? "askeden"
-        let files = Self.demoFiles.filter { $0.lowercased().contains(words) }.map { PhoneSearch.File(project: place, path: $0) }
-        var code: [PhoneSearch.Code] = []
+        let paths = Self.askedenFiles + Self.demoFiles
+        let files = paths.filter { $0.lowercased().contains(words) }.map { PhoneSearch.File(project: place, path: $0) }
+        var code: [PhoneSearch.Code] = Self.askedenLines.filter { $0.text.lowercased().contains(words) }
+            .map { PhoneSearch.Code(project: place, path: $0.path, line: $0.line, text: $0.text) }
         for path in Self.demoFiles {
             for (n, line) in Self.demoFile(path).split(separator: "\n", omittingEmptySubsequences: false).enumerated()
             where line.lowercased().contains(words) {
@@ -37,14 +45,49 @@ extension DemoBackend: CodeSearching {
         }
         let symbols = Self.demoSymbols.filter { $0.name.lowercased().contains(words) }
             .map { PhoneSearch.Symbol(project: place, name: $0.name, kind: $0.kind, path: $0.path, line: $0.line) }
+        var complete = true
+        var cut: [String] = []
+        #if DEBUG
+        // A big project's code search: the first answer for these words stops at the Mac's
+        // time limit with the lines found so far, and the next takes its time.
+        if EdenDebug.searchSlowCode > 0 {
+            let first = firstSearch(for: "\(project ?? "")|\(words)")
+            if first {
+                code = Array(code.prefix(2))
+                complete = false
+                cut = ["code"]
+            } else {
+                try await Task.sleep(for: .milliseconds(EdenDebug.searchSlowCode))
+            }
+        }
+        #endif
         return PhoneSearch(q: q, sessions: Array(found.prefix(limit)), chats: Array(chats.prefix(limit)), files: Array(files.prefix(limit)),
-                           code: Array(code.prefix(limit)), symbols: Array(symbols.prefix(limit)))
+                           code: Array(code.prefix(limit)), symbols: Array(symbols.prefix(limit)), complete: complete, cut: cut)
     }
 
     /// The demo sessions whose conversation is their own (DemoBackend.view).
     static let ownWords: Set<Int> = [5, 6, 11]
 
+    /// The askeden project's files the demo's search knows (its passkey sign-in, the
+    /// session "Passkey sign-in" works on), besides the sample shop's (demoFiles).
+    static let askedenFiles = [
+        "worker/src/auth/passkey.ts", "migrations/0042_passkeys.sql", "worker/src/auth/passkey.test.ts", "docs/passkeys.md",
+        "worker/src/auth/store.ts", "web/chat/sign-in.js",
+    ]
+
+    /// Their lines that the demo's code search finds, in the order a git grep gives them.
+    static let askedenLines: [(path: String, line: Int, text: String)] = [
+        ("worker/src/auth/passkey.ts", 18, "export async function verifyPasskey(req) {"),
+        ("web/chat/sign-in.js", 112, "if (canUsePasskeys()) showButton();"),
+        ("worker/src/auth/passkey.ts", 31, "  const passkey = await PasskeyStore.find(req.credentialId);"),
+        ("worker/src/auth/store.ts", 7, "export class PasskeyStore {"),
+        ("migrations/0042_passkeys.sql", 1, "CREATE TABLE passkeys ("),
+        ("worker/src/auth/passkey.test.ts", 4, "test('a passkey signs in', async () => {"),
+    ]
+
     static let demoSymbols: [(name: String, kind: String, path: String, line: Int)] = [
+        ("verifyPasskey", "function", "worker/src/auth/passkey.ts", 18),
+        ("PasskeyStore", "class", "worker/src/auth/store.ts", 7),
         ("renew", "function", "src/checkout/session.ts", 2),
         ("Session", "interface", "src/checkout/session.ts", 1),
         ("CartSheet", "function", "src/ui/CartSheet.tsx", 3),
@@ -55,7 +98,8 @@ extension DemoBackend: CodeSearching {
     /// A message's words around the first match, at most about 120 characters.
     static func snippet(_ text: String, _ words: String) -> String {
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-        guard let hit = flat.lowercased().range(of: words) else { return String(flat.prefix(120)) }
+        // (A short message whole, as the Mac's snippet_around gives it.)
+        guard flat.count > 120, let hit = flat.lowercased().range(of: words) else { return String(flat.prefix(120)) }
         let at = flat.distance(from: flat.startIndex, to: hit.lowerBound)
         var start = flat.index(flat.startIndex, offsetBy: max(0, at - 40))
         // From a word's start (not "…ck. Reading").

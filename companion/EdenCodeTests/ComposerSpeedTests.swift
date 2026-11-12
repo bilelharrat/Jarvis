@@ -132,6 +132,47 @@ final class ComposerSpeedTests: XCTestCase {
         XCTAssertEqual(counts["DrawerRow", default: 0], 0, "the drawer's rows redrew for keys")
     }
 
+    /// Typing in the iPhone's full-screen search (2 A): the keys redraw its field; the screen
+    /// and the results once each when the first letter comes (the recent sessions give way),
+    /// the results once more for "Searching…", and never a row; once the typing pauses, the
+    /// results follow the words and the Mac's answer.
+    func testTypingInTheFullScreenSearchRedrawsOnlyItsField() async throws {
+        let store = EdenCodeStore()
+        store.startDemo()
+        store.search.online = { true }
+        // (A pause no key outlasts, however busy the Mac running the tests is: what's counted
+        // is the keys' own redraws.)
+        store.search.pause = .seconds(10)
+        store.openSearch()
+        let field = try await show(SearchScreen().environment(store))
+        guard let input = field as? UIKeyInput else { throw XCTSkip("not a text input") }
+        BodyCount.reset()
+        BodyCount.on = true
+        var times: [Timing] = []
+        for character in "share sheet" {
+            let timing = Timing.start()
+            input.insertText(String(character))
+            window?.layoutIfNeeded()
+            times.append(timing.stop())
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        let keys = BodyCount.counts
+        BodyCount.on = false
+        report("search", keys, times)
+        XCTAssertEqual(Self.text(of: field), "share sheet")
+        XCTAssertLessThanOrEqual(keys["SearchScreen", default: 0], 2, "the search screen redrew for keys")
+        XCTAssertLessThanOrEqual(keys["SearchFoundList", default: 0], 3, "the results redrew for keys")
+        XCTAssertLessThanOrEqual(keys["FoundRow", default: 0], 2, "result rows redrew for keys")
+        XCTAssertEqual(store.search.words, "s")  // the first letter's, until the typing pauses
+        // The pause (here: the Search key): the demo's answer for the words.
+        store.search.submit()
+        for _ in 0..<100 where store.search.answer?.q != "share sheet" || store.search.searching {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(store.search.words, "share sheet")
+        XCTAssertEqual(store.search.answer?.q, "share sheet")
+    }
+
     /// The floor: a bare SwiftUI text field of the same kind (vertical, up to 6 lines) on its
     /// own, typed into the same way. What the input bar costs above this is its own.
     func testABareTextFieldForComparison() async throws {

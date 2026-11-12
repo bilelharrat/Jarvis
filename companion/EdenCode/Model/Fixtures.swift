@@ -29,6 +29,10 @@ enum EdenDebug {
     static var search: String? { defaults.string(forKey: "EDENCODESearch") }
     /// -EDENCODESearchProject <name>: the search kept to one project.
     static var searchProject: String? { defaults.string(forKey: "EDENCODESearchProject") }
+    /// -EDENCODESearchSlowCode <ms>: the demo's search finds the code slowly, as a big project's
+    /// git grep does: its first answer for new words comes with the code cut short, and the
+    /// one asked for again takes this long ("Searching…" on Code, 02-search-a and a-3).
+    static var searchSlowCode: Int { defaults.integer(forKey: "EDENCODESearchSlowCode") }
     /// -EDENCODEStream YES: the long session (session:99) works on, streaming a reply.
     static var stream: Bool { defaults.bool(forKey: "EDENCODEStream") }
     /// -EDENCODEPageDelay <ms>: a session's first page, and each older one, take this long to come (a relay's).
