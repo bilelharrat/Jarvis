@@ -7,6 +7,10 @@ import SwiftUI
 /// first, in a box of about five rows (at most a quarter of the screen) that scrolls, a Stop on
 /// each. Opened or folded is kept per session. Rows keep their job's id, so a progress note
 /// redraws its own row only. No "Stop all": the Mac has none.
+///
+/// At the largest text sizes (build 15) one job sits on the line and two or more fold: side by
+/// side at AX3 they cut each other's names and Stop to "xco…" and "St…". There every name
+/// wraps instead of ending in "…", and Stop keeps its whole word.
 struct BackgroundJobsBar: View, Equatable {
     let session: Int
     /// Whose session it is (MacStore.key): two Macs, or the demo, can have a session 5 each.
@@ -25,6 +29,11 @@ struct BackgroundJobsBar: View, Equatable {
 
     /// Up to this many sit on the line itself.
     static let few = 2
+    /// At the largest text sizes (accessibility sizes, AX1 to AX3), one: two fold.
+    static let fewLargest = 1
+
+    /// How many sit on the line at this text size.
+    static func few(largest: Bool) -> Int { largest ? fewLargest : few }
 
     init(session: Int, mac: String = "", jobs: [PhoneView.Job], stopping: Set<String> = [], listMost: CGFloat = 220,
          onStop: @escaping (PhoneView.Job) -> Void) {
@@ -45,7 +54,8 @@ struct BackgroundJobsBar: View, Equatable {
     static func countText(_ count: Int) -> String { "\(count) running in the background" }
 
     private var newestFirst: [PhoneView.Job] { jobs.reversed() }
-    private var folded: Bool { jobs.count > Self.few }
+    private var largest: Bool { typeSize.isAccessibilitySize }
+    private var folded: Bool { jobs.count > Self.few(largest: largest) }
 
     var body: some View {
         if !jobs.isEmpty {
@@ -67,7 +77,8 @@ struct BackgroundJobsBar: View, Equatable {
                                 .frame(maxWidth: .infinity)
                         }
                     }
-                    .frame(height: line)
+                    // (At the largest sizes the one job's name may wrap: the line grows for it.)
+                    .frame(minHeight: line, maxHeight: largest ? nil : line)
                 }
             }
             // The glass behind the rows, not around them: wrapped in it, the line's button took
@@ -96,8 +107,8 @@ struct BackgroundJobsBar: View, Equatable {
                     .font(.eden(size: 13, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(EdenTheme.ink2)
-                    // (Two lines at the largest text sizes, not "4 running in th…".)
-                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    // (As many lines as it needs at the largest text sizes, not "4 running in th…".)
+                    .lineLimit(largest ? nil : 1)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
                 Text("›")
@@ -132,30 +143,37 @@ struct BackgroundJobsBar: View, Equatable {
     }
 }
 
-/// One job: its dot, its name, its progress (the last tool it used; not when two share the
-/// line), and Stop.
+/// One job: its dot, its name, its progress (the last tool it used; not on the line), and
+/// Stop. At the largest text sizes the name and its progress wrap, one under the other, and
+/// Stop never gives up its room.
 struct BackgroundJobRow: View {
     var job: PhoneView.Job
     var stopping: Bool
-    /// Two side by side on the line: no room for its progress.
+    /// On the line (one or two side by side): no room for its progress.
     var side: Bool
     var onStop: (PhoneView.Job) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let largest = typeSize.isAccessibilitySize
         HStack(spacing: 8) {
             Circle().fill(EdenTheme.accentFill).frame(width: 6, height: 6).accessibilityHidden(true)
-            Text(job.name)
-                .font(.eden(size: 13, weight: .medium))
-                .foregroundStyle(EdenTheme.ink2)
-                .lineLimit(1)
-            if !side && !job.last.isEmpty {
-                Text(job.last)
-                    .font(.eden(size: 12))
-                    .foregroundStyle(EdenTheme.muted)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
+            if largest {
+                VStack(alignment: .leading, spacing: 2) {
+                    name.fixedSize(horizontal: false, vertical: true)
+                    if !side && !job.last.isEmpty {
+                        progress.fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                name.lineLimit(1)
+                if !side && !job.last.isEmpty {
+                    progress.lineLimit(1).layoutPriority(-1)
+                }
+                Spacer(minLength: 4)
             }
-            Spacer(minLength: 4)
             Button {
                 guard SwipeGuard.allowsTap() else { return }
                 onStop(job)
@@ -164,6 +182,8 @@ struct BackgroundJobRow: View {
                     .font(.eden(size: 12, weight: .semibold))
                     .foregroundStyle(stopping ? EdenTheme.muted : EdenTheme.ink)
                     .lineLimit(1)
+                    // (Its whole word at every size: the name beside it wraps instead.)
+                    .fixedSize()
                     .padding(.horizontal, 11)
                     .frame(minHeight: 28)
                     .background(EdenTheme.fill, in: .capsule)
@@ -171,12 +191,25 @@ struct BackgroundJobRow: View {
                     .contentShape(.rect)
             }
             .buttonStyle(PressScale(scale: 0.94))
+            .layoutPriority(1)
             .disabled(stopping)
             .accessibilityLabel(stopping ? "Stopping \(job.name)" : "Stop: \(job.name)")
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .accessibilityElement(children: .contain)
+    }
+
+    private var name: some View {
+        Text(job.name)
+            .font(.eden(size: 13, weight: .medium))
+            .foregroundStyle(EdenTheme.ink2)
+    }
+
+    private var progress: some View {
+        Text(job.last)
+            .font(.eden(size: 12))
+            .foregroundStyle(EdenTheme.muted)
     }
 }
 

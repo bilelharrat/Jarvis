@@ -73,10 +73,12 @@ final class PlanUITests: EdenUITestCase {
         XCTAssertEqual(clipped, [])
     }
 
-    /// The audit's cut words in the plan: below `top`, above the bar at the bottom (the jobs on
-    /// its line, then the input box).
+    /// The audit's cut words in the plan: below `top`, above the bar at the bottom (the jobs'
+    /// line, then the input box). (At the largest text sizes the session's two jobs fold into
+    /// one line, build 15: BackgroundJobsUITests holds that line to its own words.)
     private func planClipped(from top: CGFloat) throws -> [String] {
-        let jobs = app.buttons["Stop: VoiceOver audit"]
+        let onTheLine = app.buttons["Stop: VoiceOver audit"], folded = app.buttons["2 running in the background"]
+        let jobs = folded.exists ? folded : onTheLine
         let bottom = jobs.exists ? jobs.frame.minY : app.frame.maxY - 150
         var found: [String] = []
         try app.performAccessibilityAudit(for: .textClipped) { issue in

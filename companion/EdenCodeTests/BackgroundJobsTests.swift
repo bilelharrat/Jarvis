@@ -87,5 +87,9 @@ final class BackgroundJobsTests: XCTestCase {
     func testTheLineWordsAndFolding() {
         XCTAssertEqual(BackgroundJobsBar.countText(14), "14 running in the background")
         XCTAssertEqual(BackgroundJobsBar.few, 2)
+        // At the largest text sizes one sits on the line: two side by side cut their names and
+        // Stop to "xco…" and "St…" (build 14's AX3 screenshots); two fold.
+        XCTAssertEqual(BackgroundJobsBar.few(largest: false), 2)
+        XCTAssertEqual(BackgroundJobsBar.few(largest: true), 1)
     }
 }
