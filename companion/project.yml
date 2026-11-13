@@ -320,7 +320,9 @@ targets:
       # 13 for the App Store (contrast, privacy manifests, push environment, failure states,
       # a quicker transcript): companion/BUILD-13-NOTES.md.
       # 14 for the session's plan folding (a long plan filled the screen): companion/BUILD-14-NOTES.md.
-      CURRENT_PROJECT_VERSION: "14"
+      # 15 for every subscription's limits on the Usage page (Claude's accounts, Codex) and the
+      # background jobs' line at the largest text size: companion/BUILD-15-NOTES.md.
+      CURRENT_PROJECT_VERSION: "15"
       GENERATE_INFOPLIST_FILE: false
       TARGETED_DEVICE_FAMILY: "1,2"
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
@@ -389,7 +391,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.widgets
       INFOPLIST_FILE: EdenCodeWidgets/Info.plist
-      CURRENT_PROJECT_VERSION: "14"  # (an extension's build number is its app's)
+      CURRENT_PROJECT_VERSION: "15"  # (an extension's build number is its app's)
       GENERATE_INFOPLIST_FILE: false
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
       TARGETED_DEVICE_FAMILY: "1,2"
@@ -422,7 +424,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.askeden.jarvis.edencode.notify
       INFOPLIST_FILE: EdenCodeNotify/Info.plist
-      CURRENT_PROJECT_VERSION: "14"  # (an extension's build number is its app's)
+      CURRENT_PROJECT_VERSION: "15"  # (an extension's build number is its app's)
       GENERATE_INFOPLIST_FILE: false
       IPHONEOS_DEPLOYMENT_TARGET: "26.0"
       TARGETED_DEVICE_FAMILY: "1,2"
