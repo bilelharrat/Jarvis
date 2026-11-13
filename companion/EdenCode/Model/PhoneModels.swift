@@ -1457,49 +1457,73 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
         }
     }
 
+    /// One limit of one subscription. Since 2026-11-12 the Mac sends every provider's (Claude's,
+    /// Codex's, …), each with its account, its length and when its numbers were true; a Mac from
+    /// before sends Claude's alone, without them.
     struct Window: Equatable, Hashable, Sendable, Decodable {
         var kind: String
+        /// 0…100, or nil when only its status is known (Claude Code says "allowed" with no
+        /// figure while a limit is under 75 %).
         var percent: Double?
-        /// allowed, allowed_warning or rejected (used up), as Claude Code last said.
+        /// allowed, allowed_warning or rejected (used up), as the provider last said.
         var status: String = "allowed"
         /// When it starts over (nil: not said yet).
         var resetsAt: Date?
-        /// When Claude Code reported it.
+        /// When the provider reported it.
         var heard: Date?
         /// It has started over since it was heard (its percent is 0 until the next report).
         var reset = false
-        private enum Key: String, CodingKey { case kind, percent, utilization, status, heard, reset
+        /// Whose limit it is: "Claude", "Codex", … (none from a Mac before 2026-11-12: Claude).
+        var provider: String = UsageText.claude
+        /// Which of the provider's accounts: an email or a name, as the Mac says it ("" when it
+        /// doesn't).
+        var account: String = ""
+        /// The Mac's own name for it ("5-hour limit", "weekly limit").
+        var macLabel: String = ""
+        /// How long the window is, in minutes (300: five hours; 10,080: a week), when said.
+        var minutes: Int?
+        /// When its numbers were true (as_of; a Mac before 2026-11-12 sends heard alone).
+        var asOf: Date?
+        private enum Key: String, CodingKey { case kind, percent, utilization, status, heard, reset, provider, account, label
             case resetsAt = "resets_at"
+            case minutes = "window_minutes"
+            case asOf = "as_of"
         }
 
         init(kind: String, percent: Double?, status: String = "allowed", resetsAt: Date? = nil, heard: Date? = nil,
-             reset: Bool = false) {
+             reset: Bool = false, provider: String = UsageText.claude, account: String = "", macLabel: String = "",
+             minutes: Int? = nil, asOf: Date? = nil) {
             self.kind = kind
             self.percent = percent
             self.status = status
             self.resetsAt = resetsAt
             self.heard = heard
             self.reset = reset
+            self.provider = provider
+            self.account = account
+            self.macLabel = macLabel
+            self.minutes = minutes
+            self.asOf = asOf
         }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
             kind = c.text(.kind) ?? ""
             percent = c.number(.percent) ?? c.number(.utilization).map { $0 <= 1 ? $0 * 100 : $0 }
+            if let figure = percent, !figure.isFinite { percent = nil }
             status = c.text(.status) ?? "allowed"
             resetsAt = c.number(.resetsAt).flatMap { $0 > 0 ? LooseDate.epoch($0) : nil }
             heard = c.number(.heard).flatMap { $0 > 0 ? LooseDate.epoch($0) : nil }
             reset = c.flag(.reset) ?? false
+            provider = c.text(.provider).map(\.trimmed).flatMap { $0.isEmpty ? nil : $0 } ?? UsageText.claude
+            account = c.text(.account)?.trimmed ?? ""
+            macLabel = c.text(.label)?.trimmed ?? ""
+            minutes = c.integer(.minutes).flatMap { $0 > 0 ? $0 : nil }
+            asOf = c.date(.asOf)
         }
 
-        var label: String {
-            switch kind {
-            case "five_hour": "5-hour limit"
-            case "seven_day", "weekly": "Weekly limit"
-            case "seven_day_opus": "Weekly (Opus)"
-            default: kind.replacingOccurrences(of: "_", with: " ").capitalized
-            }
-        }
+        /// As the page names it ("5-hour limit", "Weekly limit"): UsageText.name.
+        var label: String { UsageText.name(self) }
     }
 
     /// Today's spending on one model (the Usage page's bars).
@@ -1572,7 +1596,9 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
     /// The Mac says each session's cost (one before 2026-11-11 doesn't: its list is empty
     /// because it can't say, not because none ran).
     var sessionsKnown = true
-    /// When Claude Code last reported the plan's windows ("Updated a minute ago").
+    /// When Claude Code last reported the plan's windows. (The page said it, "Updated a minute
+    /// ago", until build 15: now each limit says how old its own numbers are, once they're
+    /// older than 15 minutes: UsageText.asOf.)
     var planHeard: Date?
     /// When this answer came (a working session's time goes on from here).
     var fetched = Date()
@@ -1617,7 +1643,11 @@ struct PhoneUsage: Equatable, Sendable, Decodable {
             && a.planHeard == b.planHeard
     }
 
-    var fiveHour: Window? { windows.first { $0.kind == "five_hour" } ?? windows.first }
+    /// The iPad's Queue tile: Claude's 5-hour limit (its first account's), else any 5-hour one.
+    var fiveHour: Window? {
+        windows.first { $0.kind == "five_hour" && UsageText.isClaude($0.provider) }
+            ?? windows.first { $0.kind == "five_hour" || $0.minutes == 300 } ?? windows.first
+    }
     var week: Double { recent.reduce(0) { $0 + $1.total } }
 }
 

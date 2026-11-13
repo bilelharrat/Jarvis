@@ -51,8 +51,10 @@ struct SettingsView: View {
                     LabeledContent("Today", value: Money.text(usage.today))
                     if usage.dayCap > 0 { LabeledContent("Daily cap", value: Money.text(usage.dayCap)) }
                     LabeledContent("Last 7 days", value: Money.text(usage.week))
-                    ForEach(usage.windows, id: \.self) { window in
-                        LabeledContent(window.label, value: window.percent.map { "\(Int($0.rounded()))%" } ?? "—")
+                    // (Every subscription's limit, each named with its provider and account
+                    // when the Mac sends more than one: "Codex 5-hour limit", 9%.)
+                    ForEach(Array(usage.windows.enumerated()), id: \.offset) { _, window in
+                        LabeledContent(UsageText.fullLabel(window, among: usage.windows), value: UsageText.short(window))
                     }
                 }
             }

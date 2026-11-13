@@ -315,7 +315,7 @@ struct UsageGlance: View {
     var body: some View {
         HStack(spacing: 10) {
             tile("Today", usage.map { Money.text($0.today) + ($0.dayCap > 0 ? " of \(Money.text($0.dayCap))" : "") } ?? "$ —")
-            tile(usage?.fiveHour?.label ?? "5-hour limit", usage?.fiveHour?.percent.map { "\(Int($0.rounded()))%" } ?? "—%")
+            tile(usage?.fiveHour?.label ?? "5-hour limit", usage?.fiveHour.map(UsageText.short) ?? "—%")
         }
     }
 

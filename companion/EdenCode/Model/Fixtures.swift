@@ -73,7 +73,8 @@ enum EdenDebug {
         default: nil
         }
     }
-    /// -EDENCODEUsageNear YES: the demo's 5-hour limit at 86 %, resetting in 24 min (mockup a-3).
+    /// -EDENCODEUsageNear YES: the demo's Claude 5-hour limit (you@example.com's) at 86 %, warned,
+    /// resetting in 24 min (mockup a-3).
     static var usageNear: Bool { defaults.bool(forKey: "EDENCODEUsageNear") }
 }
 #endif

@@ -8,8 +8,9 @@ import SwiftUI
 // MARK: - The Usage page
 
 /// Usage (a page sheet like Inbox, Queue and Settings, with a small title so the day's number
-/// leads): today's cost against the daily cap and what it went to by model, the Claude plan's
-/// limits as meters with when each resets, then each session's cost, model and working time.
+/// leads): today's cost against the daily cap and what it went to by model, every
+/// subscription's limits as meters with when each resets (Claude's, Codex's, …: build 15),
+/// then each session's cost, model and working time.
 struct UsageSheet: View {
     @Environment(EdenCodeStore.self) private var store
 
@@ -22,7 +23,7 @@ struct UsageSheet: View {
                     Text("At API prices. Claude’s share is covered by your plan.")
                         .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
                         .padding(EdgeInsets(top: 8, leading: 6, bottom: 0, trailing: 6))
-                    UsagePlanSection(windows: usage.windows, heard: usage.planHeard).equatable()
+                    UsageLimitsSection(groups: UsageText.groups(usage.windows)).equatable()
                     UsageSessionsSection(sessions: usage.sessions, fetched: usage.fetched, empty: UsageText.noSessions(usage)) { id in
                         store.open(session: id)
                     }
@@ -165,65 +166,85 @@ struct UsageTodayCard: View, Equatable {
     }
 }
 
-/// The Claude plan: one meter per limit, how much is used beside its name, when it resets
-/// under it; "Updated a minute ago" beside the heading.
-struct UsagePlanSection: View, Equatable {
-    var windows: [PhoneUsage.Window]
-    var heard: Date?
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    static func == (a: Self, b: Self) -> Bool { a.windows == b.windows && a.heard == b.heard }
+/// Every subscription's limits (build 15): a heading per provider, Claude's first ("Claude",
+/// "Codex"), over a card of its limits; a provider with more than one account has a card per
+/// account, each named at its top. A Mac from before 2026-11-12 sends Claude's alone, unnamed.
+struct UsageLimitsSection: View, Equatable {
+    var groups: [UsageGroup]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // (at the largest text sizes "Updated…" goes under the heading)
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-            layout {
-                Text("Claude plan").font(.eden(size: 15, weight: .semibold)).foregroundStyle(EdenTheme.muted)
-                    .accessibilityAddTraits(.isHeader)
-                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                if heard != nil {
-                    // (the only words here that age: they alone redraw, once a minute)
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        Text(UsageText.updated(heard, now: context.date) ?? "")
-                            .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
-                            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+            if groups.isEmpty {
+                heading(UsageText.claude)
+                Text("Your plan’s limits show here once a session has run.")
+                    .font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
+                    .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .usageCard()
+            }
+            ForEach(groups) { group in
+                heading(group.provider)
+                VStack(spacing: 10) {
+                    ForEach(group.accounts) { account in
+                        UsageAccountCard(account: account, named: group.byAccount)
                     }
                 }
             }
-            .padding(EdgeInsets(top: 18, leading: 6, bottom: 8, trailing: 6))
-            VStack(alignment: .leading, spacing: 0) {
-                if windows.isEmpty {
-                    Text("Your plan’s limits show here once a session has run.")
-                        .font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 2)
-                }
-                ForEach(Array(windows.enumerated()), id: \.element.kind) { index, window in
-                    if index > 0 { UsageRule().padding(.vertical, 10) }
-                    UsageLimitRow(window: window)
-                }
-            }
-            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .usageCard()
         }
+    }
+
+    /// "Claude", as "Sessions today" is drawn: a heading on the wallpaper (it wraps).
+    private func heading(_ provider: String) -> some View {
+        Text(provider).font(.eden(size: 15, weight: .semibold)).foregroundStyle(EdenTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .padding(EdgeInsets(top: 18, leading: 6, bottom: 8, trailing: 6))
     }
 }
 
-/// One limit: "5-hour limit · 38% used", its meter (orange past 80 %), "Resets in 1 h 39 min,
-/// at 11:20 AM".
+/// One account's limits, in a card: its name at the top when its provider has more than one
+/// ("you@example.com", a heading for VoiceOver; an address breaks where it must rather than
+/// end in "…"), then each limit.
+struct UsageAccountCard: View {
+    var account: UsageGroup.Account
+    var named: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if named {
+                Text(account.name).font(.eden(size: 14, weight: .semibold)).foregroundStyle(EdenTheme.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                UsageRule().padding(.top, 10).padding(.bottom, 10)
+            }
+            // (By place: a Mac can send a kind twice, and the rows hold no state.)
+            ForEach(Array(account.windows.enumerated()), id: \.offset) { index, window in
+                if index > 0 { UsageRule().padding(.vertical, 10) }
+                UsageLimitRow(window: window)
+            }
+        }
+        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .usageCard()
+    }
+}
+
+/// One limit: "5-hour limit · 38% used" (or, with no figure, "Under 75%", "Near the limit",
+/// "Used up"), its meter when there's a figure (orange from 80 % or a warning), "Resets in
+/// 1 h 39 min, at 11:20 AM" and, once its numbers are older than 15 minutes, "As of 2 h ago".
 struct UsageLimitRow: View {
     var window: PhoneUsage.Window
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if window.resetsAt != nil {
-            // (it counts down: this row alone redraws, once a minute, and VoiceOver hears the
-            // countdown as it is now. A minute from now, not from the clock's minute: .everyMinute
-            // dates its first draw at the minute that began, so a reset 24 min away said 25.)
+        if window.resetsAt != nil || window.asOf != nil || window.heard != nil {
+            // (it counts down, and its numbers age: this row alone redraws, once a minute, and
+            // VoiceOver hears them as they are now. A minute from now, not from the clock's
+            // minute: .everyMinute dates its first draw at the minute that began, so a reset
+            // 24 min away said 25.)
             TimelineView(.periodic(from: .now, by: 60)) { context in row(now: context.date) }
         } else {
             row(now: Date())
@@ -232,20 +253,29 @@ struct UsageLimitRow: View {
 
     private func row(now: Date) -> some View {
         let warn = UsageText.warns(window)
-        let name = UsageText.name(window.kind)
+        let name = UsageText.name(window)
         let used = UsageText.used(window)
-        let resets = UsageText.resets(window, now: now)
+        // ("Near the limit" and "Used up" carry the warning in their words: its ink.)
+        let alarm = UsageText.usedWarns(window)
+        let fill = UsageText.fill(window)
+        let note = [UsageText.resets(window, now: now), UsageText.asOf(window, now: now)].compactMap { $0 }
+        let spoken = [UsageText.resets(window, now: now, spoken: true), UsageText.asOf(window, now: now, spoken: true)].compactMap { $0 }
         return VStack(alignment: .leading, spacing: 0) {
             // (at the largest text sizes how much is used goes under the limit's name)
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
             layout {
                 Text(name).font(.eden(size: 15, weight: .medium))
+                    .foregroundStyle(EdenTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                if let used { Text(used).font(.eden(size: 15)).monospacedDigit() }
+                if let used {
+                    Text(used).font(.eden(size: 15, weight: alarm ? .semibold : .regular)).monospacedDigit()
+                        .foregroundStyle(alarm ? EdenTheme.needsInk : EdenTheme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .foregroundStyle(EdenTheme.ink)
-            if let fill = UsageText.fill(window) {
+            if let fill {
                 Capsule()
                     .fill(warn ? EdenTheme.orange.opacity(0.18) : EdenTheme.accentFill.opacity(scheme == .dark ? 0.24 : 0.15))
                     .frame(height: 6)
@@ -259,15 +289,17 @@ struct UsageLimitRow: View {
                     .padding(.top, 7).padding(.bottom, 6)
                     .accessibilityHidden(true)
             }
-            if let resets {
-                Text(resets)
+            if !note.isEmpty {
+                // ("Resets Tue 1:14 PM · As of 2 h ago": one line that wraps.)
+                Text(note.joined(separator: " · "))
                     .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, fill == nil ? 3 : 0)
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([[name, used].compactMap { $0 }.joined(separator: ", "), resets].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityLabel(([[name, used].compactMap { $0 }.joined(separator: ", ")] + spoken).joined(separator: ". "))
     }
 }
 

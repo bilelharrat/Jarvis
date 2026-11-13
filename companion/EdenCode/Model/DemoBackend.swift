@@ -196,24 +196,51 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             defaultEffort: "medium")
     }
 
-    /// The Usage page's numbers (mockup 08-usage-connection-a-1): $4.51 today of a $20 cap, by
-    /// model; the 5-hour limit at 38 % resetting in 1 h 39 min (86 % in 24 min with
-    /// -EDENCODEUsageNear), the weekly at 61 % until Saturday 6:00 AM; five sessions today.
+    /// The demo's two Claude accounts (the Mac names an account by its email once signed in).
+    static let accounts = ["you@example.com", "work@example.com"]
+
+    /// The Usage page's numbers (mockup 08-usage-connection-a-1; every subscription's limits,
+    /// build 15): $4.51 today of a $20 cap, by model. Claude on two accounts: you@example.com's
+    /// 5-hour limit at 38 % resetting in 1 h 39 min (86 % in 24 min with -EDENCODEUsageNear),
+    /// its weekly at 61 % until Saturday 6:00 AM; work@example.com, last heard 2 hours ago ("As
+    /// of 2 h ago"), its 5-hour limit with only a status ("Under 75%"), its weekly at 24 %.
+    /// Codex (one account, its windows named by their length, as Codex sends them): 5-hour
+    /// at 9 %, weekly at 13 % until four days from now at 1:14 PM. Five sessions today.
     var usageNow: PhoneUsage {
         let now = Date()
         var near = false
         #if DEBUG
         near = EdenDebug.usageNear
         #endif
-        let saturday = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 6, minute: 0, weekday: 7),
-                                                 matchingPolicy: .nextTime) ?? now.addingTimeInterval(3 * 86_400)
+        let calendar = Calendar.current
+        let saturday = calendar.nextDate(after: now, matching: DateComponents(hour: 6, minute: 0, weekday: 7),
+                                         matchingPolicy: .nextTime) ?? now.addingTimeInterval(3 * 86_400)
+        func inDays(_ days: Int, _ hour: Int, _ minute: Int) -> Date {
+            let day = calendar.date(byAdding: .day, value: days, to: now) ?? now.addingTimeInterval(Double(days) * 86_400)
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
         let heard = now.addingTimeInterval(-60)
+        let earlier = now.addingTimeInterval(-2 * 3600 - 4 * 60)  // (work's: its last session ended then)
+        let (you, work) = (Self.accounts[0], Self.accounts[1])
         return PhoneUsage(
             today: 4.51, dayCap: 20,
             recent: (1...7).map { PhoneUsage.Day(day: "2026-10-\(9 + $0)", total: Double($0) * 0.9) },
-            windows: [PhoneUsage.Window(kind: "five_hour", percent: near ? 86 : 38,
-                                        resetsAt: now.addingTimeInterval(near ? 24 * 60 : 99 * 60), heard: heard),
-                      PhoneUsage.Window(kind: "seven_day", percent: 61, resetsAt: saturday, heard: heard)],
+            windows: [PhoneUsage.Window(kind: "five_hour", percent: near ? 86 : 38, status: near ? "allowed_warning" : "allowed",
+                                        resetsAt: now.addingTimeInterval(near ? 24 * 60 : 99 * 60), heard: heard,
+                                        account: you, macLabel: "5-hour limit", minutes: 300, asOf: heard),
+                      PhoneUsage.Window(kind: "seven_day", percent: 61, resetsAt: saturday, heard: heard,
+                                        account: you, macLabel: "weekly limit", minutes: 10_080, asOf: heard),
+                      PhoneUsage.Window(kind: "five_hour", percent: nil, status: "allowed",
+                                        resetsAt: now.addingTimeInterval(3 * 3600 + 2 * 60), heard: earlier,
+                                        account: work, macLabel: "5-hour limit", minutes: 300, asOf: earlier),
+                      PhoneUsage.Window(kind: "seven_day", percent: 24, resetsAt: inDays(5, 9, 0), heard: earlier,
+                                        account: work, macLabel: "weekly limit", minutes: 10_080, asOf: earlier),
+                      PhoneUsage.Window(kind: "primary", percent: 9, resetsAt: now.addingTimeInterval(4 * 3600 + 10 * 60),
+                                        provider: "Codex", macLabel: "5-hour limit", minutes: 300,
+                                        asOf: now.addingTimeInterval(-5 * 60)),
+                      PhoneUsage.Window(kind: "secondary", percent: 13, resetsAt: inDays(4, 13, 14),
+                                        provider: "Codex", macLabel: "weekly limit", minutes: 10_080,
+                                        asOf: now.addingTimeInterval(-5 * 60))],
             byModel: [PhoneUsage.ModelCost(name: "Opus 5.5", cost: 2.20), PhoneUsage.ModelCost(name: "Sonnet 5.5", cost: 1.69),
                       PhoneUsage.ModelCost(name: "GPT-6.1 Sol", cost: 0.50), PhoneUsage.ModelCost(name: "Haiku 5", cost: 0.12)],
             // (a working one's time counts on from here: just under the minute shown, so a
