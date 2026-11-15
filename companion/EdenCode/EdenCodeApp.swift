@@ -106,6 +106,10 @@ enum EdenDebugOpen {
         case "usage": store.show(.usage)
         case "new": store.startNew()
         case "pair": store.showPairing = true
+        case "terminal", "terminal-locked":  // terminal:<session>: the iPhone's terminal (unlocked: no Face ID in the simulator)
+            store.open(session: id)
+            if parts.first == "terminal" { store.terminalUnlocked.insert(id) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { store.phoneTerminal = id }
         case "pane":  // pane:<session>:<changes|files|git|commands> (the iPad)
             store.open(session: id)
             store.pane = parts.count > 2 ? EdenCodeStore.Pane(rawValue: parts[2]) : .files

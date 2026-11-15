@@ -139,6 +139,8 @@ final class EdenCodeStore {
     var artifact: ShownArtifact?
     /// Sessions whose terminal Face ID unlocked (once per session, until the app quits).
     var terminalUnlocked: Set<Int> = []
+    /// The iPhone's terminal, full screen over this session (its title's menu › Terminal).
+    var phoneTerminal: Int?
     /// The iPad shows the Mac's own Eden Code window (MacWindowView), or its own layout
     /// (IPadHome) when the owner chose that or the Mac can't serve it. Kept on this device.
     var useMacWindow: Bool = UserDefaults.standard.object(forKey: "edencode.macWindow") as? Bool ?? true {

@@ -887,6 +887,19 @@ final class SessionSpeedTests: XCTestCase {
         XCTAssertEqual(capped.blocks.map(\.text).joined(separator: "\n"), capped.earlier)
     }
 
+    /// The iPhone's shell fills its screen: about 50 columns across a portrait iPhone at the
+    /// phone's size, more in landscape, never under the Mac's minimum of 20 × 5.
+    func testThePhonesTerminalIsSizedToItsScreen() {
+        let portrait = Term.grid(CGSize(width: 393 - 24, height: 600), size: Term.phoneSize)
+        XCTAssertTrue((45...56).contains(portrait.cols), "\(portrait.cols) columns")
+        XCTAssertTrue((30...45).contains(portrait.rows), "\(portrait.rows) rows")
+        let landscape = Term.grid(CGSize(width: 852 - 24, height: 300), size: Term.phoneSize)
+        XCTAssertGreaterThan(landscape.cols, portrait.cols * 2 - 5)
+        XCTAssertEqual(Term.grid(CGSize(width: 10, height: 10), size: Term.phoneSize).cols, 20)
+        XCTAssertEqual(Term.grid(CGSize(width: 10, height: 10), size: Term.phoneSize).rows, 5)
+        XCTAssertLessThan(Term.grid(CGSize(width: 369, height: 600), size: Term.size).cols, portrait.cols)
+    }
+
     /// The blocks stacked are as tall as the one text was (blank lines included).
     func testTerminalBlocksStackToTheHeightOfOneText() {
         let lines = (1...150).map { $0 % 7 == 0 ? "" : "line \($0)" }

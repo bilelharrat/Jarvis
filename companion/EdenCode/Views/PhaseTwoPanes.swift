@@ -12,8 +12,15 @@ import WebKit
 /// What it draws: the shell's text, its colour and cursor codes taken out, its carriage
 /// returns honoured line by line. A full-screen program (vim, top) won't draw right here: use
 /// the Mac for those.
+///
+/// The iPhone (2026-11-15, the owner's ask): the same terminal, full screen over the session
+/// (its title's menu › Terminal), with `dismiss`: Done hides it and leaves the shell running on
+/// the Mac (opening it again carries on), smaller text, and the shell sized to the phone's
+/// width so its lines wrap where the screen ends rather than run off to the side.
 struct TerminalPane: View {
     let sessionID: Int
+    /// Set on the iPhone, where the terminal is a full-screen cover: Done (and closing it) hide it.
+    var dismiss: (() -> Void)? = nil
     @Environment(EdenCodeStore.self) private var store
     @State private var term: String?
     @State private var screen = TerminalText()
@@ -22,7 +29,13 @@ struct TerminalPane: View {
     @State private var problem: String?
     @State private var exited = false
     @State private var reading: Task<Void, Never>?
+    /// The columns and rows last sent to the Mac (the iPhone's, from the screen's size).
+    @State private var sentGrid: [Int] = []
+    @State private var resizing: Task<Void, Never>?
     @FocusState private var typing: Bool
+
+    private var phone: Bool { dismiss != nil }
+    private var size: CGFloat { phone ? Term.phoneSize : Term.size }
 
     var body: some View {
         Group {
@@ -34,7 +47,24 @@ struct TerminalPane: View {
                 console
             }
         }
-        .onDisappear { reading?.cancel() }
+        .overlay(alignment: .topLeading) {
+            if phone && (!store.terminalUnlocked.contains(sessionID) || problem != nil) {
+                doneButton(dark: false).padding(.horizontal, 18).padding(.top, 10)
+            }
+        }
+        .onDisappear { reading?.cancel(); resizing?.cancel() }
+    }
+
+    /// The iPhone's way back to the session (on the console's dark bar, or over the lock).
+    private func doneButton(dark: Bool) -> some View {
+        Button { reading?.cancel(); dismiss?() } label: {
+            Text("Done").font(.system(size: 15, weight: .semibold))
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Color.white.opacity(dark ? 0.12 : 0), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(dark ? Term.ink : EdenTheme.accentFill)
+        .accessibilityHint("Hides the terminal. It keeps running on your Mac.")
     }
 
     private var locked: some View {
@@ -63,6 +93,7 @@ struct TerminalPane: View {
     private var console: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
+                if phone { doneButton(dark: true) }
                 HStack(spacing: 10) {
                     Text("zsh 1").font(.system(size: 15, design: .monospaced))
                     Button { close() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
@@ -72,7 +103,7 @@ struct TerminalPane: View {
                 .padding(.horizontal, 14).padding(.vertical, 7)
                 .background(Color.white.opacity(0.12), in: .capsule)
                 Spacer()
-                Button("Send to Eden Code") { sendToSession() }
+                Button(phone ? "Send to session" : "Send to Eden Code") { sendToSession() }
                     .font(.system(size: 14))
                     .foregroundStyle(screen.text.isEmpty ? Term.dim : Term.ink)
                     .padding(.horizontal, 14).padding(.vertical, 7)
@@ -81,8 +112,9 @@ struct TerminalPane: View {
                     .accessibilityHint("Sends the terminal’s last lines to the session as a message")
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+            .padding(.horizontal, phone ? 12 : 18).padding(.top, 14).padding(.bottom, 8)
 
+            GeometryReader { geo in
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -90,31 +122,36 @@ struct TerminalPane: View {
                         // last block again, not up to 200,000 characters as one text.
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(screen.blocks) { block in
-                                TerminalBlock(text: block.text).equatable()
+                                TerminalBlock(text: block.text, size: size).equatable()
                             }
                         }
                         // The prompt's line, and what's typed right after it, as in a terminal.
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            Text(screen.current).font(Term.font).foregroundStyle(Term.ink).fixedSize()
+                            Text(screen.current).font(Term.font(size)).foregroundStyle(Term.ink).fixedSize()
                             TextField("", text: $line)
-                                .font(Term.font)
+                                .font(Term.font(size))
                                 .foregroundStyle(Term.ink)
                                 .tint(Term.ink)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($typing)
                                 .onSubmit { send(line + "\r"); line = ""; typing = true }
-                                .frame(minWidth: 200)
+                                .frame(minWidth: phone ? 120 : 200)
                                 .accessibilityLabel("Type a command")
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .padding(.horizontal, 22).padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, phone ? 12 : 22).padding(.vertical, 10)
+                    // (At least the screen's width: narrower, a two-way scroll view centred the
+                    // lines, 2026-11-15's iPhone screenshot.)
+                    .frame(minWidth: geo.size.width, alignment: .topLeading)
                 }
-                .defaultScrollAnchor(.top, for: .alignment)  // (a short screen starts at the top, as the Mac's)
+                .defaultScrollAnchor(.topLeading, for: .alignment)  // (a short screen starts at the top left, as the Mac's)
                 .defaultScrollAnchor(.bottom, for: .sizeChanges)  // (new output keeps the prompt in view)
                 .onChange(of: screen.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: geo.size, initial: true) { _, space in fit(space) }
+            .onChange(of: term) { _, _ in fit(geo.size) }
             }
             .contentShape(.rect)
             .onTapGesture { typing = true }
@@ -124,9 +161,10 @@ struct TerminalPane: View {
             keys
         }
         .background(Term.back)
-        .clipShape(.rect(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
-        .padding(10)
+        .clipShape(.rect(cornerRadius: phone ? 0 : 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: phone ? 0 : 22, style: .continuous).strokeBorder(Color.white.opacity(phone ? 0 : 0.08)))
+        .padding(phone ? 0 : 10)
+        .background { if phone { Term.back.ignoresSafeArea() } }  // (full screen: under the clock too)
         .environment(\.colorScheme, .dark)
         .task { if term == nil { await start() } }
     }
@@ -168,6 +206,8 @@ struct TerminalPane: View {
         let lines = screen.text.split(separator: "\n", omittingEmptySubsequences: false).suffix(60).joined(separator: "\n")
         guard !lines.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let backend = store.backend else { return }
         Task { _ = try? await backend.send(id: sessionID, text: "From the terminal:\n```\n\(lines)\n```") }
+        // (The iPhone's terminal covers the session: back to it, to see the message go in.)
+        if phone { reading?.cancel(); dismiss?() }
     }
 
     private func close() {
@@ -175,7 +215,22 @@ struct TerminalPane: View {
         if let term, let backend = store.backend { Task { try? await backend.termClose(term: term) } }
         term = nil
         screen = TerminalText()
-        store.pane = nil
+        if let dismiss { dismiss() } else { store.pane = nil }
+    }
+
+    /// The iPhone's shell sized to its screen (what's left inside the console's padding), once
+    /// the size settles (rotating sends one, not one per frame). The iPad keeps 100 × 32.
+    private func fit(_ space: CGSize) {
+        guard phone, let term, let backend = store.backend, space.width > 0, space.height > 0 else { return }
+        let grid = Term.grid(CGSize(width: space.width - 24, height: space.height - 20), size: size)
+        guard sentGrid != [grid.cols, grid.rows] else { return }
+        resizing?.cancel()
+        resizing = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            sentGrid = [grid.cols, grid.rows]
+            try? await backend.termResize(term: term, cols: grid.cols, rows: grid.rows)
+        }
     }
 
     private func start() async {
@@ -187,7 +242,8 @@ struct TerminalPane: View {
             problem = nil
             reading?.cancel()
             reading = Task { await read(backend, term: opened.term) }
-            try? await backend.termResize(term: opened.term, cols: 100, rows: 32)
+            sentGrid = []
+            if !phone { try? await backend.termResize(term: opened.term, cols: 100, rows: 32) }  // (the iPhone's: fit)
         } catch {
             problem = EdenCodeProblem(error, online: true)?.text ?? error.localizedDescription
         }
@@ -221,10 +277,11 @@ struct TerminalPane: View {
 /// Some of the terminal's lines, as one text (TerminalText.blocks).
 struct TerminalBlock: View, Equatable {
     let text: String
+    var size: CGFloat = Term.size
 
     var body: some View {
         Text(text)
-            .font(Term.font)
+            .font(Term.font(size))
             .foregroundStyle(Term.ink)
             .textSelection(.enabled)
             .fixedSize(horizontal: true, vertical: false)
@@ -339,7 +396,21 @@ enum Term {
                                      startPoint: .top, endPoint: .bottom)
     static let ink = Color(white: 0.9)
     static let dim = Color(white: 0.55)
-    static let font = Font.system(size: 15, design: .monospaced)
+    static let size: CGFloat = 15
+    /// The iPhone's: about 45 columns across a portrait iPhone instead of 36.
+    static let phoneSize: CGFloat = 12
+    static let font = font(size)
+    static func font(_ size: CGFloat) -> Font { .system(size: size, design: .monospaced) }
+
+    /// The shell's columns and rows that fill `space` at `size` (each at least the Mac's own
+    /// minimum: 20 columns, 5 rows), so its lines wrap where the screen ends.
+    static func grid(_ space: CGSize, size: CGFloat) -> (cols: Int, rows: Int) {
+        let mono = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        let cell = ("M" as NSString).size(withAttributes: [.font: mono])
+        let cols = Int((space.width / max(cell.width, 1)).rounded(.down))
+        let rows = Int((space.height / max(mono.lineHeight, 1)).rounded(.down))
+        return (max(20, min(cols, 500)), max(5, min(rows, 300)))
+    }
 }
 
 // MARK: - Artifacts

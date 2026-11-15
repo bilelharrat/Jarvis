@@ -127,6 +127,11 @@ struct SessionScreen: View {
         } message: {
             Text("Your Mac puts up its card; answer it here or there.")
         }
+        .fullScreenCover(isPresented: Binding(get: { store.phoneTerminal == id }, set: { if !$0 { store.phoneTerminal = nil } })) {
+            TerminalPane(sessionID: id, dismiss: { store.phoneTerminal = nil })
+                .environment(store)
+                .background(EdenBackground())
+        }
         .sheet(isPresented: $choosingSettings) {
             if let model {
                 SessionSettingsFor(model: model)
@@ -184,6 +189,10 @@ struct SessionScreen: View {
                     Label(speaker.speaking == "last" ? "Stop reading" : "Read the last reply aloud", systemImage: "speaker.wave.2")
                 }
             }
+            if !store.split {
+                // (The iPad has its Terminal pane; the iPhone opens the same shell full screen.)
+                Button { Keyboard.dismiss(); store.phoneTerminal = id } label: { Label("Terminal", systemImage: "terminal") }
+            }
             if model?.working ?? false {
                 Button(role: .destructive) { Task { await model?.stop() } } label: { Label("Stop", systemImage: "stop.fill") }
             }
@@ -220,6 +229,7 @@ struct SessionScreen: View {
         .modifier(TitlePillGlass(tall: typeSize.isAccessibilitySize))
         .accessibilityLabel("\(title). \(GStatus.word(status))\(project.isEmpty ? "" : ", \(project)")")
         .accessibilityHint("Session actions")
+        .accessibilityIdentifier("session-title")
     }
 
     // MARK: - The transcript

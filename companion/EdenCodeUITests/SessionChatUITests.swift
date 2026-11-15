@@ -97,6 +97,54 @@ final class SessionChatUITests: EdenUITestCase {
     }
 
     /// The audit's cut words between the header and the input bar.
+    // MARK: - The iPhone's terminal (2026-11-15)
+
+    /// The session title's menu has Terminal; it opens full screen, locked until Face ID, and
+    /// Done goes back to the session.
+    func testTheTitleMenuOpensTheTerminalLockedUntilFaceID() throws {
+        launch("session:11")
+        let title = app.buttons["session-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "no session title")
+        title.tap()
+        let terminal = app.buttons["Terminal"]
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5), "no Terminal in the title's menu")
+        terminal.tap()
+        XCTAssertTrue(element("The terminal runs commands on your Mac.").waitForExistence(timeout: 5), "the terminal didn't open locked")
+        XCTAssertTrue(app.buttons["Unlock with Face ID"].exists)
+        shot("terminal-locked")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.textFields["Message Eden Code"].waitForExistence(timeout: 5), "Done didn't go back to the session")
+        XCTAssertFalse(app.buttons["Unlock with Face ID"].exists)
+    }
+
+    /// Unlocked: a command typed at the prompt goes to the Mac's shell and its answer shows;
+    /// Ctrl-C and the other keys are there; Done hides it and opening it again carries on.
+    func testACommandTypedInThePhonesTerminalRunsAndDoneGoesBack() throws {
+        launch("terminal:11")
+        let prompt = app.textFields["Type a command"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10), "the terminal didn't open")
+        XCTAssertTrue(element("demo@mac shop %").waitForExistence(timeout: 5), "no prompt from the Mac")
+        XCTAssertTrue(app.buttons["Control C"].exists && app.buttons["Tab"].exists, "no terminal keys")
+        prompt.tap()
+        let tip = app.buttons["Continue"]
+        if tip.waitForExistence(timeout: 1) { tip.tap() }
+        prompt.typeText("git status\n")
+        XCTAssertTrue(element("(demo: nothing runs)").waitForExistence(timeout: 5), "the command's answer didn't show")
+        XCTAssertTrue(element("git status").exists)
+        shot("terminal-iphone")
+        // The shell is the phone's width: the prompt and the Done are both on screen.
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.isHittable)
+        // The lines start at the left edge, not centred (as they were in the first screenshot).
+        XCTAssertLessThan(element("(demo: nothing runs)").frame.minX, 40, "the terminal's lines aren't at the left")
+        done.tap()
+        let title = app.buttons["session-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Done didn't go back to the session")
+        title.tap()
+        app.buttons["Terminal"].tap()
+        XCTAssertTrue(element("(demo: nothing runs)").waitForExistence(timeout: 5), "opening it again lost what it said")
+    }
+
     private func chatClipped() throws -> [String] {
         let top = app.frame.minY + 130, bottom = app.frame.maxY - 150
         var found: [String] = []
