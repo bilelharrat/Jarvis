@@ -18,6 +18,10 @@ struct SessionScreen: View {
     @State private var draft = ComposerDraft()
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
+    /// Videos and documents, uploading from the moment they're picked (BigFiles).
+    @State private var files = BigFiles()
+    /// A message waits for its files' uploads.
+    @State private var waitingForFiles = false
     @State private var confirmCopy: String?
     /// Cards answered here, hidden before the Mac's next answer drops them.
     @State private var answered: Set<String> = []
@@ -552,7 +556,7 @@ struct SessionScreen: View {
                 showsLabel: card == nil,
                 dictating: dictation.listening,
                 talking: speaker.speaking == "last",
-                attachments: pictures.count,
+                attachments: pictures.count + files.items.count,
                 // (A swipe across the box, to open the drawer, presses none of them: SwipeGuard.)
                 onSend: { if SwipeGuard.allowsTap() { submit(steer: false) } },
                 onSteer: { if SwipeGuard.allowsTap() { submit(steer: true) } },
@@ -563,7 +567,8 @@ struct SessionScreen: View {
                     if let last = model?.entries.last(where: { $0.role == .assistant }) { speaker.toggle(last.text, id: "last") }
                 },
                 onSettings: { if SwipeGuard.allowsTap() { choosingSettings = true } },
-                onPictures: { items in Task { pictures += await Self.load(items) } }
+                onPictures: pick,
+                onFiles: pick
             )
             .padding(.horizontal, 4)
         }
@@ -595,20 +600,7 @@ struct SessionScreen: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
         }
-        if !pictures.isEmpty {
-            HStack(spacing: 6) {
-                Label("\(pictures.count) picture\(pictures.count == 1 ? "" : "s")", systemImage: "photo")
-                // (A 44 pt target on a capsule drawn 30 pt tall.)
-                Button { pictures = [] } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(.rect)
-                }
-                .padding(.vertical, -7)
-                .accessibilityLabel("Remove pictures")
-            }
-            .font(.eden(size: 12, weight: .medium)).foregroundStyle(EdenTheme.ink2)
-            .padding(.leading, 10)
-            .gGlass(Capsule())
-        }
+        AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles)
     }
 
     private func composer(room: CGFloat) -> some View {
@@ -635,15 +627,7 @@ struct SessionScreen: View {
             if let problem = dictation.problem {
                 Text(problem).font(.eden(size: 12)).foregroundStyle(EdenTheme.failInk)
             }
-            if !pictures.isEmpty {
-                HStack {
-                    Label("\(pictures.count) picture\(pictures.count == 1 ? "" : "s")", systemImage: "photo")
-                    Button { pictures = [] } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Remove pictures")
-                }
-                .font(.eden(size: 12, weight: .medium)).foregroundStyle(EdenTheme.ink2)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .gGlass(Capsule())
-            }
+            AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles)
             EdenComposer(
                 draft: draft,
                 working: model?.working ?? false,
@@ -655,7 +639,7 @@ struct SessionScreen: View {
                 models: store.options.models,
                 dictating: dictation.listening,
                 talking: speaker.speaking == "last",
-                attachments: pictures.count,
+                attachments: pictures.count + files.items.count,
                 // (A swipe across the bar, to open the drawer, presses none of them: SwipeGuard.)
                 onSend: { if SwipeGuard.allowsTap() { submit(steer: false) } },
                 onSteer: { if SwipeGuard.allowsTap() { submit(steer: true) } },
@@ -666,14 +650,30 @@ struct SessionScreen: View {
                 },
                 onMode: { mode in Task { await model?.setMode(mode) } },
                 onModel: { chosen in Task { await model?.setModel(chosen) } },
-                onPictures: { items in Task { pictures += await Self.load(items) } }
+                onPictures: pick,
+                onFiles: pick
             )
             .padding(.horizontal, 4)
         }
         .padding(.bottom, -4)
     }
 
+    /// Picked in Photos: pictures inline, as before; videos upload from now (BigFiles).
+    private func pick(_ items: [PhotosPickerItem]) {
+        Task { pictures += await files.take(items, backend: store.backend) }
+    }
+
+    /// Picked in Files: each uploads from now.
+    private func pick(_ urls: [URL]) {
+        files.add(files: urls, room: BigFiles.most - pictures.count - files.items.count, backend: store.backend)
+    }
+
     private func submit(steer: Bool) {
+        // A message waits for its files: the next goes after it (the words stay in the box).
+        if waitingForFiles && (chat ? pendingCard : replyCard) == nil {
+            model?.note("Your message goes once its files are uploaded; send this one after it.")
+            return
+        }
         let message = draft.text
         let attached = pictures
         dictation.stop()
@@ -693,11 +693,35 @@ struct SessionScreen: View {
             }
             return
         }
+        // Videos and documents upload from the moment they're picked: the message goes once
+        // they're on the Mac, with their paths (they stay on the bar until it went).
+        let chosen = files.claim()
+        guard !message.trimmed.isEmpty || !attached.isEmpty || !chosen.isEmpty else { return }
         pictures = []
         following = true
         Task {
-            let sent = await model?.send(message, steer: steer, pictures: attached) ?? false
-            if !sent { draft.text = Self.putBack(message, into: draft.text); pictures = attached + pictures }
+            var paths: [String] = []
+            if !chosen.isEmpty {
+                waitingForFiles = true
+                defer { waitingForFiles = false }
+                do {
+                    paths = try await files.paths(of: chosen)
+                } catch {
+                    files.unclaim(chosen)
+                    draft.text = Self.putBack(message, into: draft.text)
+                    pictures = attached + pictures
+                    files.problem = error.localizedDescription
+                    return
+                }
+            }
+            let sent = await model?.send(message, steer: steer, pictures: attached, files: paths) ?? false
+            if sent {
+                files.sent(chosen)
+            } else {
+                files.unclaim(chosen)
+                draft.text = Self.putBack(message, into: draft.text)
+                pictures = attached + pictures
+            }
         }
     }
 

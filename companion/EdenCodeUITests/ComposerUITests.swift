@@ -38,6 +38,27 @@ final class ComposerUITests: EdenUITestCase {
 
     // MARK: - The card (4 A)
 
+    func testThePlusOffersPhotosAndVideosAndAnyFile() throws {
+        launch("session:99")
+        let plus = app.buttons["Attach photos, videos or files"]
+        XCTAssertTrue(plus.waitForExistence(timeout: 10), "no + in the input bar")
+        plus.tap()
+        let photos = app.buttons["Photos and videos"], files = app.buttons["Files: documents, audio and video"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5), "no Photos and videos")
+        XCTAssertTrue(files.exists, "no Files")
+        pause(1)
+        shot("composer-attach-menu")
+        files.tap()
+        // The system's document picker: any file, from Files, iCloud Drive or another app.
+        let picker = app.otherElements["Browse"].firstMatch
+        let browse = app.buttons["Browse"].firstMatch
+        let shown = picker.waitForExistence(timeout: 10) || browse.waitForExistence(timeout: 2)
+            || app.navigationBars.firstMatch.waitForExistence(timeout: 2)
+        XCTAssertTrue(shown, "the document picker didn't open")
+        pause(1)
+        shot("composer-attach-files")
+    }
+
     func testTheCardSitsOnTheInputBoxWhichStays() throws {
         launch("session:6")
         let allow = app.buttons["Allow, with Face ID"]
@@ -201,7 +222,7 @@ final class ComposerUITests: EdenUITestCase {
         XCTAssertEqual(label.label, "Model, effort and mode: Sonnet 5.5, Medium effort")
         XCTAssertNotNil(boxButton("Read the last reply aloud"), "no Talk at rest")
         XCTAssertNil(boxButton("Stop"))
-        XCTAssertTrue(app.buttons["Add pictures"].exists, "no +")
+        XCTAssertTrue(app.buttons["Attach photos, videos or files"].exists, "no +")
         XCTAssertTrue(app.buttons["Dictate"].exists, "no mic")
         pause(0.8)
         shot("composer-06-rest")

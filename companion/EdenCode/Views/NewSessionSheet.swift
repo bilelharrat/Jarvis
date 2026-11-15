@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// A new session on the iPad (G3, GNew.dc.html): the project pill (which project; an isolated
@@ -17,6 +18,9 @@ struct NewSessionScreen: View {
     @State private var problem: String?
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
+    /// Videos and documents, uploading from the moment they're picked (BigFiles).
+    @State private var files = BigFiles()
+    @State private var waitingForFiles = false
     /// The Mac's default mode is taken once; the owner's pick stays.
     @State private var modePicked = false
 
@@ -164,15 +168,7 @@ struct NewSessionScreen: View {
             if let problem = dictation.problem {
                 Text(problem).font(.eden(size: 12)).foregroundStyle(EdenTheme.failInk)
             }
-            if !pictures.isEmpty {
-                HStack {
-                    Label("\(pictures.count) picture\(pictures.count == 1 ? "" : "s")", systemImage: "photo")
-                    Button { pictures = [] } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Remove pictures")
-                }
-                .font(.eden(size: 12, weight: .medium)).foregroundStyle(EdenTheme.ink2)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .gGlass(Capsule())
-            }
+            AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles)
             EdenComposer(
                 draft: draft,
                 working: starting,
@@ -184,7 +180,7 @@ struct NewSessionScreen: View {
                 models: store.options.models,
                 dictating: dictation.listening,
                 talking: false,
-                attachments: pictures.count,
+                attachments: pictures.count + files.items.count,
                 onSend: start,
                 onSteer: start,
                 onStop: {},
@@ -192,7 +188,8 @@ struct NewSessionScreen: View {
                 onTalk: {},
                 onMode: { mode = $0; modePicked = true },
                 onModel: { model = $0 },
-                onPictures: { items in Task { pictures += await SessionScreen.load(items) } }
+                onPictures: { items in Task { pictures += await files.take(items, backend: store.backend) } },
+                onFiles: { urls in files.add(files: urls, room: BigFiles.most - pictures.count - files.items.count, backend: store.backend) }
             )
             .padding(.horizontal, 4)
             .disabled(starting)
@@ -231,7 +228,8 @@ struct NewSessionScreen: View {
         guard let backend = store.backend, !starting else { return }
         let prompt = draft.text.trimmed
         guard !project.isEmpty else { problem = "Choose a project first."; return }
-        guard !prompt.isEmpty || !pictures.isEmpty else { return }
+        let chosen = files.claim()
+        guard !prompt.isEmpty || !pictures.isEmpty || !chosen.isEmpty else { return }
         starting = true
         problem = nil
         dictation.stop()
@@ -239,15 +237,27 @@ struct NewSessionScreen: View {
         Task {
             defer { starting = false }
             do {
-                let ok = try await backend.newSession(directory: project, prompt: prompt.isEmpty ? "Look at these pictures." : prompt,
-                                                      mode: mode, model: model?.ref, isolated: isolated)
+                // Videos and documents upload from the moment they're picked: it starts once
+                // they're on the Mac, with their paths.
+                var paths: [String] = []
+                if !chosen.isEmpty {
+                    waitingForFiles = true
+                    defer { waitingForFiles = false }
+                    paths = try await files.paths(of: chosen)
+                }
+                // (Every file taken off while it uploaded, and nothing else to start with.)
+                guard !prompt.isEmpty || !attached.isEmpty || !paths.isEmpty else { return }
+                let ok = try await backend.newSession(directory: project, prompt: NewTask.prompt(prompt, pictures: !attached.isEmpty, files: !paths.isEmpty),
+                                                      mode: mode, model: model?.ref, isolated: isolated, effort: nil, files: paths)
                 draft.text = ""
                 pictures = []
+                files.sent(chosen)
                 if let id = ok.id, !attached.isEmpty { _ = try? await backend.send(id: id, text: "", pictures: attached) }
                 await store.refreshHome()
                 if let id = ok.id { store.open(session: id) }
             } catch {
-                problem = EdenCodeProblem.describe(error)
+                files.unclaim(chosen)
+                problem = error is BigFiles.SendProblem ? error.localizedDescription : EdenCodeProblem.describe(error)
             }
         }
     }

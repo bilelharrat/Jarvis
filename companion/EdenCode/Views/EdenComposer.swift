@@ -6,7 +6,7 @@ import SwiftUI
 /// rounded glass bar 8 pt in from the edges, the Eden mark in a 30 pt orb that opens the
 /// drawer (+, the mode pill, the model pill), the text, Dictate, Talk while it's empty, and
 /// the 32 pt send button that turns into Stop while the session works. Its controls do Eden
-/// Code's things: attach pictures, Manual or Accept edits, the model, dictation, send, steer
+/// Code's things: attach pictures, videos and files, Manual or Accept edits, the model, dictation, send, steer
 /// (into the running step) and stop; Talk reads the last reply aloud.
 struct EdenComposer: View {
     /// What's typed. Only the field reads its text; the bar reads `blank`, so a keystroke draws
@@ -30,11 +30,13 @@ struct EdenComposer: View {
     var onTalk: () -> Void
     var onMode: (String) -> Void
     var onModel: (PhoneOptions.Model) -> Void
+    /// Picked in Photos: pictures and videos.
     var onPictures: ([PhotosPickerItem]) -> Void
+    /// Picked in Files: documents, audio, video (AttachMenu).
+    var onFiles: ([URL]) -> Void = { _ in }
 
     @FocusState private var focused: Bool
     @State private var expanded = false
-    @State private var picked: [PhotosPickerItem] = []
     @State private var choosingModel = false
     @Environment(\.colorScheme) private var scheme
     /// The sessions drawer opening over the screen: the keyboard goes (it stayed up over the
@@ -88,11 +90,6 @@ struct EdenComposer: View {
         #endif
         .onChange(of: drawerShowing) { _, open in
             if open { focused = false; choosingModel = false; expanded = false }
-        }
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            onPictures(items)
-            picked = []
         }
     }
 
@@ -190,14 +187,13 @@ struct EdenComposer: View {
 
     private var drawer: some View {
         HStack(spacing: 4) {
-            PhotosPicker(selection: $picked, maxSelectionCount: 6, matching: .images) {
+            AttachMenu(added: attachments, room: BigFiles.most - attachments, onPhotos: onPictures, onFiles: onFiles) {
                 PlusGlyph().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round)).frame(width: 15, height: 15)
                     .foregroundStyle(ComposerInk.ink(dark))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(ComposerInk.ink(dark).opacity(0.11)))
                     .overlay(Circle().strokeBorder(ComposerInk.ink(dark).opacity(0.11), lineWidth: 0.5))
             }
-            .accessibilityLabel(attachments > 0 ? "Add pictures, \(attachments) added" : "Add pictures")
             Menu {
                 ForEach(modes) { mode in
                     Button { onMode(mode.id) } label: {

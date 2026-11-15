@@ -433,15 +433,18 @@ struct JarvisAPI: Sendable {
     // MARK: - Plumbing
 
     /// Any call, for the iPhone's own screens (Eden Code's): a GET, or a POST with a body.
+    /// A status in `accepting` answers its body as a 2xx does (an upload's 409 says where to
+    /// resume in it), for the caller to read.
     func request(
-        _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval, headers: [String: String] = [:]
+        _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval, headers: [String: String] = [:],
+        accepting: Set<Int> = []
     ) async throws -> Data {
-        try await send(path, query: query, body: body, timeout: timeout, headers: headers)
+        try await send(path, query: query, body: body, timeout: timeout, headers: headers, accepting: accepting)
     }
 
     private func send(
         _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval,
-        authorized: Bool = true, pairing: Bool = false, headers: [String: String] = [:]
+        authorized: Bool = true, pairing: Bool = false, headers: [String: String] = [:], accepting: Set<Int> = []
     ) async throws -> Data {
         guard baseURL.scheme == "https" else { throw JarvisError.notPinned }
         guard fingerprint.flatMap(CertificatePin.normalize) != nil else { throw JarvisError.notPinned }
@@ -450,7 +453,7 @@ struct JarvisAPI: Sendable {
         let base = await router?.base(for: baseURL) ?? baseURL
         let attempt = { (base: URL) in
             try await perform(path, base: base, relayed: base != baseURL, query: query, body: body, timeout: timeout,
-                              authorized: authorized, pairing: pairing, headers: headers)
+                              authorized: authorized, pairing: pairing, headers: headers, accepting: accepting)
         }
         do {
             return try await attempt(base)
@@ -463,7 +466,7 @@ struct JarvisAPI: Sendable {
 
     private func perform(
         _ path: String, base: URL, relayed: Bool, query: [URLQueryItem], body: Data?, timeout: TimeInterval,
-        authorized: Bool, pairing: Bool, headers: [String: String]
+        authorized: Bool, pairing: Bool, headers: [String: String], accepting: Set<Int> = []
     ) async throws -> Data {
         guard let fingerprint = fingerprint.flatMap(CertificatePin.normalize) else { throw JarvisError.notPinned }
         var components = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)
@@ -503,6 +506,7 @@ struct JarvisAPI: Sendable {
         }
 
         guard let http = response as? HTTPURLResponse else { throw JarvisError.notJarvis }
+        if accepting.contains(http.statusCode) { return data }
         return try Self.check(status: http.statusCode, data: data, pairing: pairing)
     }
 

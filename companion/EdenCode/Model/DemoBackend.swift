@@ -743,6 +743,24 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
         return PhoneOK(ok: true)
     }
     func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK { try await send(id: id, text: text) }
+    func send(id: Int, text: String, pictures: [CodeAttachment], files: [String]) async throws -> PhoneOK {
+        try await send(id: id, text: Self.withFiles(text, files))
+    }
+
+    /// The demo takes a piece in a moment and keeps nothing: the last one answers a made-up
+    /// path in the Mac's upload folder.
+    func upload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> UploadReply {
+        try await Task.sleep(for: .milliseconds(120))
+        let have = offset + piece.count
+        if have >= size { return .done(path: "~/Documents/Eden Code/From iPhone/\(name)", name: name) }
+        return .took(upload: upload ?? UUID().uuidString, have: have)
+    }
+
+    /// A line on top for each file, as the Mac writes them (big_files.with_note).
+    static func withFiles(_ text: String, _ files: [String]) -> String {
+        let lines = files.map { "Attached: \(URL(fileURLWithPath: $0).lastPathComponent)" }
+        return (lines + [text]).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
+    }
 
     /// What the demo answers a message with: it says plainly that nothing ran.
     static let demoReply = "This is the demo, so nothing ran. Paired with your Mac, Eden Code would start on this there and show its progress here."
@@ -815,6 +833,10 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
     }
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
         try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: nil)
+    }
+
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?, files: [String]) async throws -> PhoneOK {
+        try await newSession(directory: directory, prompt: Self.withFiles(prompt, files), mode: mode, model: model, isolated: isolated, effort: effort)
     }
 
     /// A new session at the top of Working, as a Mac's list has it: titled by what was asked

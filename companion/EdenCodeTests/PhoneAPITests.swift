@@ -623,6 +623,61 @@ actor Recorder: CodeBackend {
         return PhoneUsage()
     }
     func openPullRequest(id: Int) async throws -> PhoneOK { PhoneOK(ok: true) }
+
+    // MARK: Videos and documents (POST /api/code/upload, code/send's and code/new's files)
+
+    /// The upload's pieces as they came: "name offset bytes upload" ("-" for none).
+    var pieces: [String] = []
+    /// What the next pieces answer, in turn; once it's used up, the Mac's own rules (below).
+    var uploadScript: [Result<UploadReply, JarvisError>] = []
+    /// The Mac's uploads still arriving: id -> bytes it has.
+    var uploads: [String: Int] = [:]
+    var uploadsStarted = 0
+    func script(_ replies: [Result<UploadReply, JarvisError>]) { uploadScript = replies }
+
+    func upload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> UploadReply {
+        pieces.append("\(name) \(offset) \(piece.count) \(upload ?? "-")")
+        if !uploadScript.isEmpty {
+            switch uploadScript.removeFirst() {
+            case .success(let reply): return reply
+            case .failure(let error): throw error
+            }
+        }
+        // As companion_api.code_upload: an unknown id is 404, a piece elsewhere 409 {have}.
+        let key: String
+        if let upload {
+            guard uploads[upload] != nil else { throw JarvisError.gone("no such upload: start again") }
+            key = upload
+        } else {
+            uploadsStarted += 1
+            key = "u\(uploadsStarted)"
+            uploads[key] = 0
+        }
+        let have = uploads[key] ?? 0
+        guard offset == have else { return .offset(upload: key, have: have) }
+        let now = have + piece.count
+        guard now < size else {
+            uploads[key] = nil
+            return .done(path: "/Users/me/Documents/Eden Code/From iPhone/\(name)", name: name)
+        }
+        uploads[key] = now
+        return .took(upload: key, have: now)
+    }
+
+    func send(id: Int, text: String, pictures: [CodeAttachment], files: [String]) async throws -> PhoneOK {
+        guard !files.isEmpty else { return try await send(id: id, text: text, pictures: pictures) }
+        calls.append("files \(id) \(text) \(files.joined(separator: ","))")
+        return PhoneOK(ok: true)
+    }
+
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?, files: [String]) async throws -> PhoneOK {
+        guard !files.isEmpty else {
+            return try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated)
+        }
+        if let error = fails["new"] { throw error }
+        calls.append("new \(directory) \(prompt) \(files.joined(separator: ","))")
+        return PhoneOK(ok: true, id: 1)
+    }
 }
 
 /// What keeps a long session quick on the iPhone (2026-11-06, "insanely laggy"): it opens on

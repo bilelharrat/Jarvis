@@ -16,6 +16,12 @@ protocol CodeBackend: Sendable {
     /// A message with pictures: the companion's /api/code/send, which takes them (the phone
     /// page's /send is text only).
     func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK
+    /// A message with videos and documents uploaded first (upload(...)): their Mac paths in
+    /// `files` (the companion's /api/code/send). Text may be empty when there are files.
+    func send(id: Int, text: String, pictures: [CodeAttachment], files: [String]) async throws -> PhoneOK
+    /// One piece of a video or big document (POST /api/code/upload, at most 4 MiB): see
+    /// ChunkedUpload for the order and the resume.
+    func upload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> UploadReply
     func steer(id: Int, text: String) async throws -> PhoneOK
     func stop(id: Int) async throws -> PhoneOK
     func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK
@@ -24,6 +30,9 @@ protocol CodeBackend: Sendable {
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK
     /// The same at an effort (one of PhoneOptions.efforts; nil: the Mac's own default).
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?) async throws -> PhoneOK
+    /// The same with videos and documents uploaded first (their Mac paths: the companion's
+    /// /api/code/new, which takes them).
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?, files: [String]) async throws -> PhoneOK
     /// Archives a session (archived false: brings it back), as the Mac window's sidebar does:
     /// off the lists, kept (the iPhone's list swipes a row left for it).
     func archive(id: Int, archived: Bool) async throws -> PhoneOK
@@ -137,6 +146,22 @@ extension CodeBackend {
         try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated)
     }
 
+    /// A backend that takes no files: a message without any goes as before.
+    func send(id: Int, text: String, pictures: [CodeAttachment], files: [String]) async throws -> PhoneOK {
+        guard files.isEmpty else { throw JarvisError.unsupported }
+        return pictures.isEmpty ? try await send(id: id, text: text) : try await send(id: id, text: text, pictures: pictures)
+    }
+
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?, files: [String]) async throws -> PhoneOK {
+        guard files.isEmpty else { throw JarvisError.unsupported }
+        return try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: effort)
+    }
+
+    /// (An older Mac, without /api/code/upload.)
+    func upload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> UploadReply {
+        throw JarvisError.unsupported
+    }
+
     /// Through the Mac window's own command (companion_code's "meta" action), as a Mac
     /// without the phone's archive route takes it.
     func archive(id: Int, archived: Bool) async throws -> PhoneOK {
@@ -221,6 +246,15 @@ struct LiveBackend: CodeBackend {
     func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK {
         PhoneOK(ok: try await api.codeSend(id: id, text: text, attachments: pictures, steer: nil))
     }
+    func send(id: Int, text: String, pictures: [CodeAttachment], files: [String]) async throws -> PhoneOK {
+        guard !files.isEmpty || !pictures.isEmpty else { return try await send(id: id, text: text) }
+        return PhoneOK(ok: try await api.codeSend(id: id, text: text, attachments: pictures, steer: nil, files: files))
+    }
+
+    func upload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> UploadReply {
+        try UploadReply(try await api.codeUpload(name: name, size: size, offset: offset, piece: piece, upload: upload))
+    }
+
     func steer(id: Int, text: String) async throws -> PhoneOK { try await post("steer", ["id": .int(id), "text": .string(text)]) }
     func stop(id: Int) async throws -> PhoneOK { try await post("stop", ["id": .int(id)]) }
 
@@ -242,6 +276,16 @@ struct LiveBackend: CodeBackend {
             "model": model.flatMap { $0.isEmpty ? nil : .string($0) }, "isolated": isolated.map { .bool($0) },
             "effort": effort.flatMap { $0.isEmpty ? nil : .string($0) },
         ]), timeout: 60)
+    }
+
+    /// With files, the companion's /api/code/new (the phone's /new takes none).
+    func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?, files: [String]) async throws -> PhoneOK {
+        guard !files.isEmpty else {
+            return try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: effort)
+        }
+        let id = try await api.codeNew(prompt: prompt, project: directory, model: model, mode: mode, effort: effort,
+                                       isolated: isolated, attachments: [], files: files)
+        return PhoneOK(ok: true, id: id)
     }
 
     /// The phone's archive route; a Mac from before it (404) takes the window's own command.

@@ -48,21 +48,23 @@ final class NewTask {
     /// Starts it (POST /new, then its pictures): the new session's id once the Mac took it
     /// (0 when the Mac didn't say which), else nil with the problem said. The list is asked
     /// again and the new row lit; the project stays for the next one.
-    func start(_ prompt: String, pictures: [CodeAttachment], store: EdenCodeStore) async -> Int? {
+    /// `files`: the Mac paths of videos and documents uploaded first (BigFiles); they go with
+    /// the first message (the companion's /api/code/new).
+    func start(_ prompt: String, pictures: [CodeAttachment], files: [String] = [], store: EdenCodeStore) async -> Int? {
         guard let backend = store.backend, !starting else { return nil }
         let words = prompt.trimmed
         guard !project.isEmpty else {
             problem = "Choose a project first."
             return nil
         }
-        guard !words.isEmpty || !pictures.isEmpty else { return nil }
+        guard !words.isEmpty || !pictures.isEmpty || !files.isEmpty else { return nil }
         starting = true
         problem = nil
         defer { starting = false }
         let options = store.options
         do {
-            let ok = try await backend.newSession(directory: project, prompt: words.isEmpty ? "Look at these pictures." : words,
-                                                  mode: mode(options), model: modelRef, isolated: isolated, effort: effort)
+            let ok = try await backend.newSession(directory: project, prompt: NewTask.prompt(words, pictures: !pictures.isEmpty, files: !files.isEmpty),
+                                                  mode: mode(options), model: modelRef, isolated: isolated, effort: effort, files: files)
             guard ok.ok else {
                 problem = ok.said.isEmpty ? "The session didn’t start." : ok.said
                 return nil
@@ -75,5 +77,12 @@ final class NewTask {
             problem = EdenCodeProblem.describe(error)
             return nil
         }
+    }
+
+    /// The first message's words: what was typed; with only pictures, "Look at these
+    /// pictures."; with files, the Mac's line for each is enough.
+    nonisolated static func prompt(_ words: String, pictures: Bool, files: Bool) -> String {
+        guard words.isEmpty else { return words }
+        return pictures && !files ? "Look at these pictures." : ""
     }
 }

@@ -309,16 +309,19 @@ final class SessionModel {
 
     /// Sends: into the running step when steer is true (and it's working), else queued as the
     /// Mac's composer queues it.
-    func send(_ text: String, steer: Bool, pictures: [CodeAttachment] = []) async -> Bool {
+    /// `files`: the Mac paths of videos and documents uploaded first (BigFiles).
+    func send(_ text: String, steer: Bool, pictures: [CodeAttachment] = [], files: [String] = []) async -> Bool {
         let text = text.trimmed
-        guard !text.isEmpty || !pictures.isEmpty else { return false }
+        guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { return false }
         sending = true
         defer { sending = false }
         let busy = working
         do {
             let ok: PhoneOK
-            let steering = steer && busy && pictures.isEmpty
-            if !pictures.isEmpty {
+            let steering = steer && busy && pictures.isEmpty && files.isEmpty
+            if !files.isEmpty {
+                ok = try await backend.send(id: id, text: text, pictures: pictures, files: files)
+            } else if !pictures.isEmpty {
                 ok = try await backend.send(id: id, text: text, pictures: pictures)
             } else if steering {
                 ok = try await backend.steer(id: id, text: text)

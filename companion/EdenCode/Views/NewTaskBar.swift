@@ -18,7 +18,9 @@ struct NewTaskBar: View {
     @State private var draft = ComposerDraft()
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
-    @State private var picked: [PhotosPickerItem] = []
+    /// Videos and documents, uploading from the moment they're picked.
+    @State private var files = BigFiles()
+    @State private var waiting = false
     @State private var choosingSettings = false
     @State private var choosingProject = false
     @FocusState private var focused: Bool
@@ -37,20 +39,9 @@ struct NewTaskBar: View {
                     .padding(.horizontal, 20)
                     .padding(.bottom, 6)
             }
-            if !pictures.isEmpty {
-                HStack(spacing: 6) {
-                    Label("\(pictures.count) picture\(pictures.count == 1 ? "" : "s")", systemImage: "photo")
-                    Button { pictures = [] } label: {
-                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(.rect)
-                    }
-                    // (a 44 pt target in the 30 pt capsule)
-                    .padding(.vertical, -7)
-                    .accessibilityLabel("Remove pictures")
-                }
-                .font(.eden(size: 12, weight: .medium)).foregroundStyle(EdenTheme.ink2)
-                .padding(.leading, 10)
-                .gGlass(Capsule())
-                .padding(.bottom, 6)
+            if !pictures.isEmpty || !files.items.isEmpty || files.problem != nil {
+                AttachmentChips(pictures: $pictures, files: files, waiting: waiting)
+                    .padding(.bottom, 6)
             }
             if store.link == .asleep {
                 // While the Mac sleeps no session can start: the wake card takes the bar's
@@ -93,11 +84,6 @@ struct NewTaskBar: View {
             }
         }
         .onChange(of: dictation.heard) { _, heard in if !heard.isEmpty { draft.text = heard } }
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            picked = []
-            Task { pictures += await SessionScreen.load(items) }
-        }
         .task { if store.options.projects.isEmpty { await store.refreshAll() } }
         .sheet(isPresented: $choosingSettings) {
             NewTaskSettingsSheet()
@@ -144,9 +130,14 @@ struct NewTaskBar: View {
 
     // MARK: - The box: + · the task · the mic · Start
 
+    /// Pictures, videos and documents with the task.
+    private var attached: Int { pictures.count + files.items.count }
+
     private var box: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            PhotosPicker(selection: $picked, maxSelectionCount: 6, matching: .images) {
+            AttachMenu(added: attached, room: BigFiles.most - attached,
+                       onPhotos: { items in Task { pictures += await files.take(items, backend: store.backend) } },
+                       onFiles: { urls in files.add(files: urls, room: BigFiles.most - attached, backend: store.backend) }) {
                 Image(systemName: "plus")
                     .font(.eden(size: 15, weight: .medium))
                     .foregroundStyle(ComposerInk.ink(dark))
@@ -158,7 +149,6 @@ struct NewTaskBar: View {
             }
             .padding(-7)
             .padding(.bottom, 1)
-            .accessibilityLabel(pictures.isEmpty ? "Add pictures" : "Add pictures, \(pictures.count) added")
             NewTaskField(draft: draft, focus: $focused, dark: dark)
             Button { Task { await dictation.toggle() } } label: {
                 Image(systemName: "mic")
@@ -173,7 +163,7 @@ struct NewTaskBar: View {
             .padding(-7)
             .padding(.bottom, 1)
             .accessibilityLabel(dictation.listening ? "Stop dictating" : "Dictate")
-            if !draft.blank || !pictures.isEmpty {
+            if !draft.blank || attached > 0 {
                 startButton
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
@@ -249,14 +239,35 @@ struct NewTaskBar: View {
     // MARK: - Start
 
     private func start() {
-        guard !store.newTask.starting else { return }
+        // (Once, while its files upload: a second press would start one without them.)
+        guard !store.newTask.starting, !waiting else { return }
         let prompt = draft.text
         let attached = pictures
+        // Videos and documents upload from the moment they're picked: the task starts once
+        // they're on the Mac, with their paths.
+        let chosen = files.claim()
+        guard !prompt.trimmed.isEmpty || !attached.isEmpty || !chosen.isEmpty else { return }
         dictation.stop()
         Task {
-            guard let id = await store.newTask.start(prompt, pictures: attached, store: store) else { return }
+            var paths: [String] = []
+            if !chosen.isEmpty {
+                waiting = true
+                defer { waiting = false }
+                do {
+                    paths = try await files.paths(of: chosen)
+                } catch {
+                    files.unclaim(chosen)
+                    store.newTask.problem = error.localizedDescription
+                    return
+                }
+            }
+            guard let id = await store.newTask.start(prompt, pictures: attached, files: paths, store: store) else {
+                files.unclaim(chosen)
+                return
+            }
             if draft.text == prompt { draft.text = "" }
             pictures = []
+            files.sent(chosen)
             focused = false
             // Lit for a moment at the top of Working, then as the others.
             try? await Task.sleep(for: .seconds(4))

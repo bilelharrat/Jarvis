@@ -93,9 +93,11 @@ extension JarvisAPI {
     }
 
     /// Starts a session; its id.
+    /// `files`: the Mac paths of videos and documents uploaded first (codeUpload).
     func codeNew(prompt: String, project: String, model: String?, mode: String?, effort: String?,
-                 isolated: Bool?, attachments: [CodeAttachment]) async throws -> Int {
+                 isolated: Bool?, attachments: [CodeAttachment], files: [String] = []) async throws -> Int {
         var fields: [String: JSONValue] = ["prompt": .string(prompt), "directory": .string(project)]
+        if !files.isEmpty { fields["files"] = Self.filesField(files) }
         if let model, !model.isEmpty { fields["model"] = .string(model) }
         if let mode, !mode.isEmpty { fields["mode"] = .string(mode) }
         if let effort, !effort.isEmpty { fields["effort"] = .string(effort) }
@@ -117,14 +119,33 @@ extension JarvisAPI {
         return CodeActionResult((try? JSONDecoder().decode(JSONValue.self, from: data)) ?? [:])
     }
 
-    /// A message with pictures, or one that goes into the running step now (steer).
-    func codeSend(id: Int, text: String, attachments: [CodeAttachment], steer: Bool?) async throws -> Bool {
+    /// A message with pictures, or one that goes into the running step now (steer); `files`:
+    /// the Mac paths of videos and documents uploaded first (codeUpload).
+    func codeSend(id: Int, text: String, attachments: [CodeAttachment], steer: Bool?, files: [String] = []) async throws -> Bool {
         var fields: [String: JSONValue] = ["id": .int(id), "text": .string(text)]
+        if !files.isEmpty { fields["files"] = Self.filesField(files) }
         if !attachments.isEmpty { fields["images"] = .array(attachments.map(\.json)) }
         if let steer { fields["steer"] = .bool(steer) }
         let data = try await request("api/code/send", body: try JSONValue.object(fields).encoded(),
                                      timeout: attachments.isEmpty ? 15 : 120,
                                      headers: attachments.isEmpty ? [:] : ["x-jarvis-pictures": "1"])
         return (try? JSONDecoder().decode(JSONValue.self, from: data))?["ok"]?.boolValue ?? true
+    }
+
+    /// code/new's and code/send's `files`: `[{"path": "<the Mac path code/upload answered>"}]`.
+    static func filesField(_ paths: [String]) -> JSONValue {
+        .array(paths.map { .object(["path": .string($0)]) })
+    }
+
+    /// One piece of a video or big document (POST /api/code/upload): `piece` is the file's
+    /// bytes from `offset` (at most 4 MiB), `upload` the id the first piece's answer named. A
+    /// piece at the wrong offset is answered 409 with where the Mac is (UploadReply.offset).
+    func codeUpload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> JSONValue {
+        var fields: [String: JSONValue] = [
+            "name": .string(name), "size": .int(size), "offset": .int(offset), "data": .string(piece.base64EncodedString()),
+        ]
+        if let upload { fields["upload"] = .string(upload) }
+        let data = try await request("api/code/upload", body: try JSONValue.object(fields).encoded(), timeout: 120, accepting: [409])
+        return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? [:]
     }
 }

@@ -33,9 +33,10 @@ struct PhoneComposer: View {
     var onTalk: () -> Void
     var onSettings: () -> Void
     var onPictures: ([PhotosPickerItem]) -> Void
+    /// Picked in Files: documents, audio, video (AttachMenu).
+    var onFiles: ([URL]) -> Void = { _ in }
 
     @FocusState private var focused: Bool
-    @State private var picked: [PhotosPickerItem] = []
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sessions drawer opening over the screen: the keyboard goes (EdenComposer's reason).
@@ -60,11 +61,6 @@ struct PhoneComposer: View {
         .animation(.easeOut(duration: 0.2), value: focused)
         .onChange(of: drawerShowing) { _, open in
             if open { focused = false }
-        }
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            onPictures(items)
-            picked = []
         }
         #if DEBUG
         .onAppear {
@@ -142,7 +138,7 @@ struct PhoneComposer: View {
     }
 
     private var plus: some View {
-        PhotosPicker(selection: $picked, maxSelectionCount: 6, matching: .images) {
+        AttachMenu(added: attachments, room: BigFiles.most - attachments, onPhotos: onPictures, onFiles: onFiles) {
             PlusGlyph().stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round)).frame(width: 15, height: 15)
                 .foregroundStyle(ComposerInk.ink(dark))
                 .frame(width: 30, height: 30)
@@ -153,7 +149,6 @@ struct PhoneComposer: View {
         }
         .padding(-7)
         .padding(.bottom, 1)
-        .accessibilityLabel(attachments > 0 ? "Add pictures, \(attachments) added" : "Add pictures")
     }
 
     private var mic: some View {
