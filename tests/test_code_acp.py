@@ -188,7 +188,15 @@ async def test_a_session_with_another_agent_is_an_ordinary_jarvis_code_session(
     assert task.model_label == "Fake" and task.model == "acp:fake"
     await _turn(hub, task, "say hello and make a plan")
     assert _said(task) == ["Hello there."] and _said(task, "thinking") == ["Thinking…"]
-    assert [t["content"] for t in task.todos] == ["Read the code", "Fix the bug", "Run the tests"]
+    # Its plan is the session's to-do list, as Claude Code's TodoWrite is: in the transcript,
+    # and (since 42272362) let go from the live list once the turn is done.
+    [plan] = [e for e in task.transcript if e["role"] == "todos"]
+    assert [t["content"] for t in plan["todos"]] == [
+        "Read the code",
+        "Fix the bug",
+        "Run the tests",
+    ]
+    assert task.todos == []
     assert _said(task, "user") == ["say hello and make a plan"]
     assert Stream.instances == []  # never Claude Code
     assert task.status == "waiting" and not task.busy
