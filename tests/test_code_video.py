@@ -85,6 +85,10 @@ async def test_off_by_default_nothing_is_recorded(hub, task):
     assert events(q, "vp_capture") == [] and videos(task) == []
 
 
+@pytest.mark.skip(
+    reason="video proof after a turn is turned off (42272362: VideoProof.enabled() is False "
+    "and on_task_event returns at once); kept for when it's turned back on"
+)
 async def test_a_projects_switch_records_after_a_ui_turn_and_keeps_the_video(hub, task):
     turn_on(hub, task)
     q = hub.subscribe()
