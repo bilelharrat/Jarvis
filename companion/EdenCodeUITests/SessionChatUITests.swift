@@ -102,6 +102,8 @@ final class SessionChatUITests: EdenUITestCase {
     /// The session title's menu has Terminal; it opens full screen, locked until Face ID, and
     /// Done goes back to the session.
     func testTheTitleMenuOpensTheTerminalLockedUntilFaceID() throws {
+        // (The title's menu has Terminal only outside the iPad's split, which has its own pane.)
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("the iPad's terminal is its pane") }
         launch("session:11")
         let title = app.buttons["session-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "no session title")
@@ -114,12 +116,14 @@ final class SessionChatUITests: EdenUITestCase {
         shot("terminal-locked")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.textFields["Message Eden Code"].waitForExistence(timeout: 5), "Done didn't go back to the session")
-        XCTAssertFalse(app.buttons["Unlock with Face ID"].exists)
+        // (The cover may still be animating away.)
+        XCTAssertTrue(app.buttons["Unlock with Face ID"].waitForNonExistence(timeout: 5), "the terminal stayed up after Done")
     }
 
     /// Unlocked: a command typed at the prompt goes to the Mac's shell and its answer shows;
     /// Ctrl-C and the other keys are there; Done hides it and opening it again carries on.
     func testACommandTypedInThePhonesTerminalRunsAndDoneGoesBack() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("the iPad's terminal is its pane") }
         launch("terminal:11")
         let prompt = app.textFields["Type a command"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 10), "the terminal didn't open")

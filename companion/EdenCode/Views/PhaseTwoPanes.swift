@@ -22,45 +22,75 @@ struct TerminalPane: View {
     /// Set on the iPhone, where the terminal is a full-screen cover: Done (and closing it) hide it.
     var dismiss: (() -> Void)? = nil
     @Environment(EdenCodeStore.self) private var store
-    @State private var term: String?
-    @State private var screen = TerminalText()
-    @State private var next = 0
+    @Environment(\.scenePhase) private var phase
+    /// The shell: opened once, read, typed into in order (TerminalSession).
+    @State private var shell: TerminalSession
     @State private var line = ""
-    @State private var problem: String?
-    @State private var exited = false
-    @State private var reading: Task<Void, Never>?
-    /// The columns and rows last sent to the Mac (the iPhone's, from the screen's size).
-    @State private var sentGrid: [Int] = []
-    @State private var resizing: Task<Void, Never>?
+    /// Face ID said no (or was cancelled): said under the button.
+    @State private var unlockFailed = false
+    /// The ✕ asks first: it ends the shell and whatever runs in it.
+    @State private var confirmingClose = false
+    /// The console is scrolled to its end: new output keeps it there; scrolled up, it stays put.
+    @State private var atEnd = true
     @FocusState private var typing: Bool
+    /// The terminal's text grows with Dynamic Type (from the iPad's 15 pt and the iPhone's 12).
+    @ScaledMetric(relativeTo: .body) private var padSize: CGFloat = Term.size
+    @ScaledMetric(relativeTo: .body) private var phoneSize: CGFloat = Term.phoneSize
+
+    init(sessionID: Int, dismiss: (() -> Void)? = nil) {
+        self.sessionID = sessionID
+        self.dismiss = dismiss
+        _shell = State(initialValue: TerminalSession(sessionID: sessionID, phone: dismiss != nil))
+    }
 
     private var phone: Bool { dismiss != nil }
-    private var size: CGFloat { phone ? Term.phoneSize : Term.size }
+    private var size: CGFloat { Term.capped(phone ? phoneSize : padSize, base: phone ? Term.phoneSize : Term.size) }
 
     var body: some View {
         Group {
             if !store.terminalUnlocked.contains(sessionID) {
                 locked
-            } else if let problem {
-                ContentUnavailableView("No Terminal", systemImage: "terminal", description: Text(problem))
+            } else if let problem = shell.problem {
+                ContentUnavailableView {
+                    Label("No Terminal", systemImage: "terminal")
+                } description: {
+                    Text(problem)
+                } actions: {
+                    Button("Try Again") { Task { await shell.restart() } }
+                        .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
+                }
             } else {
                 console
             }
         }
         .overlay(alignment: .topLeading) {
-            if phone && (!store.terminalUnlocked.contains(sessionID) || problem != nil) {
+            if phone && (!store.terminalUnlocked.contains(sessionID) || shell.problem != nil) {
                 doneButton(dark: false).padding(.horizontal, 18).padding(.top, 10)
             }
         }
-        .onDisappear { reading?.cancel(); resizing?.cancel() }
+        // (Out of the app switcher's picture: what the shell printed may be secret.)
+        .overlay {
+            if phase != .active && store.terminalUnlocked.contains(sessionID) {
+                ZStack {
+                    Term.back
+                    Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(Term.dim)
+                }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
+        }
+        .onAppear { shell.backend = store.backend }
+        .onDisappear { shell.stopReading() }
     }
 
     /// The iPhone's way back to the session (on the console's dark bar, or over the lock).
     private func doneButton(dark: Bool) -> some View {
-        Button { reading?.cancel(); dismiss?() } label: {
-            Text("Done").font(.system(size: 15, weight: .semibold))
+        Button { shell.stopReading(); dismiss?() } label: {
+            Text("Done").font(.eden(size: 15, weight: .semibold))
                 .padding(.horizontal, 14).padding(.vertical, 7)
+                .frame(minHeight: 44)
                 .background(Color.white.opacity(dark ? 0.12 : 0), in: .capsule)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .foregroundStyle(dark ? Term.ink : EdenTheme.accentFill)
@@ -68,24 +98,55 @@ struct TerminalPane: View {
     }
 
     private var locked: some View {
-        VStack(spacing: 14) {
+        let kind = OwnerCheck.biometry()
+        return VStack(spacing: 14) {
             Image(systemName: "lock.shield").font(.system(size: 38)).foregroundStyle(EdenTheme.muted)
             Text("The terminal runs commands on your Mac.").font(.eden(size: 16, weight: .semibold)).foregroundStyle(EdenTheme.ink)
             Text("Unlock it once for this session.").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
             Button {
                 Task {
+                    unlockFailed = false
                     if await OwnerCheck.confirm("Open your Mac’s terminal for this session") {
+                        // (The console opens the shell as it appears: once.)
+                        shell.backend = store.backend
                         store.terminalUnlocked.insert(sessionID)
-                        await start()
+                    } else {
+                        unlockFailed = true
                     }
                 }
             } label: {
-                Label("Unlock with Face ID", systemImage: "faceid").padding(.horizontal, 6)
+                Label(Self.unlockTitle(kind), systemImage: Self.unlockSymbol(kind)).padding(.horizontal, 6)
             }
             .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
+            if unlockFailed {
+                Text("Not unlocked. Try again.").font(.eden(size: 14)).foregroundStyle(EdenTheme.failInk)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
         .padding(30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: unlockFailed) { _, failed in
+            if failed { UIAccessibility.post(notification: .announcement, argument: "Not unlocked. Try again.") }
+        }
+    }
+
+    /// The unlock button's words and symbol for the phone's own check.
+    nonisolated static func unlockTitle(_ kind: OwnerCheck.Biometry) -> String {
+        switch kind {
+        case .faceID: "Unlock with Face ID"
+        case .touchID: "Unlock with Touch ID"
+        case .opticID: "Unlock with Optic ID"
+        case .passcode: "Unlock with Passcode"
+        }
+    }
+
+    nonisolated static func unlockSymbol(_ kind: OwnerCheck.Biometry) -> String {
+        switch kind {
+        case .faceID: "faceid"
+        case .touchID: "touchid"
+        case .opticID: "opticid"
+        case .passcode: "lock"
+        }
     }
 
     /// The Mac window's terminal look (the owner's screenshot, 2026-11-04): deep navy, a tab
@@ -94,25 +155,35 @@ struct TerminalPane: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 if phone { doneButton(dark: true) }
-                HStack(spacing: 10) {
+                HStack(spacing: 4) {
                     Text("zsh 1").font(.system(size: 15, design: .monospaced))
-                    Button { close() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
-                        .accessibilityLabel("Close the terminal")
+                    Button { confirmingClose = true } label: {
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Close the terminal")
+                    .accessibilityHint("Ends the shell on your Mac")
                 }
                 .foregroundStyle(Term.ink)
-                .padding(.horizontal, 14).padding(.vertical, 7)
+                .padding(.leading, 14).padding(.trailing, 2)
                 .background(Color.white.opacity(0.12), in: .capsule)
                 Spacer()
                 Button(phone ? "Send to session" : "Send to Eden Code") { sendToSession() }
                     .font(.system(size: 14))
-                    .foregroundStyle(screen.text.isEmpty ? Term.dim : Term.ink)
+                    .foregroundStyle(shell.screen.text.isEmpty || shell.sending ? Term.dim : Term.ink)
                     .padding(.horizontal, 14).padding(.vertical, 7)
                     .background(Color.white.opacity(0.06), in: .capsule)
-                    .disabled(screen.text.isEmpty)
+                    .disabled(shell.screen.text.isEmpty || shell.sending)
                     .accessibilityHint("Sends the terminal’s last lines to the session as a message")
             }
             .buttonStyle(.plain)
             .padding(.horizontal, phone ? 12 : 18).padding(.top, 14).padding(.bottom, 8)
+            .confirmationDialog("End the shell?", isPresented: $confirmingClose, titleVisibility: .visible) {
+                Button("End the Shell", role: .destructive) { close() }
+            } message: {
+                Text("It ends the shell on your Mac, and anything running in it. Done hides the terminal and keeps it running.")
+            }
 
             GeometryReader { geo in
             ScrollViewReader { proxy in
@@ -121,21 +192,30 @@ struct TerminalPane: View {
                         // In blocks of lines, made only near the screen: new output lays out the
                         // last block again, not up to 200,000 characters as one text.
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(screen.blocks) { block in
+                            ForEach(shell.screen.blocks) { block in
                                 TerminalBlock(text: block.text, size: size).equatable()
                             }
                         }
                         // The prompt's line, and what's typed right after it, as in a terminal.
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            Text(screen.current).font(Term.font(size)).foregroundStyle(Term.ink).fixedSize()
-                            TextField("", text: $line)
+                            Text(shell.screen.current).font(Term.font(size)).foregroundStyle(Term.ink).fixedSize()
+                            TextField(shell.term == nil && !shell.exited ? "Opening the shell…" : "", text: $line)
                                 .font(Term.font(size))
                                 .foregroundStyle(Term.ink)
                                 .tint(Term.ink)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($typing)
-                                .onSubmit { send(line + "\r"); line = ""; typing = true }
+                                .disabled(shell.exited)
+                                .onSubmit {
+                                    // (Kept in the line until the shell can take it.)
+                                    if shell.send(line + "\r") { line = "" }
+                                    typing = true
+                                }
+                                .onKeyPress(phases: .down) { press in
+                                    guard let bytes = TerminalSession.bytes(for: press.key, characters: press.characters, modifiers: press.modifiers) else { return .ignored }
+                                    return key(bytes) ? .handled : .ignored
+                                }
                                 .frame(minWidth: phone ? 120 : 200)
                                 .accessibilityLabel("Type a command")
                         }
@@ -147,16 +227,36 @@ struct TerminalPane: View {
                     .frame(minWidth: geo.size.width, alignment: .topLeading)
                 }
                 .defaultScrollAnchor(.topLeading, for: .alignment)  // (a short screen starts at the top left, as the Mac's)
-                .defaultScrollAnchor(.bottom, for: .sizeChanges)  // (new output keeps the prompt in view)
-                .onChange(of: screen.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+                .onScrollGeometryChange(for: Bool.self) { scroll in
+                    Term.atEnd(offset: scroll.contentOffset.y, visible: scroll.containerSize.height, content: scroll.contentSize.height)
+                } action: { _, end in
+                    atEnd = end
+                }
+                // (New output keeps the prompt in view, unless the owner scrolled up to read.)
+                .onChange(of: shell.screen.text) { _, _ in if atEnd { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            .onChange(of: geo.size, initial: true) { _, space in fit(space) }
-            .onChange(of: term) { _, _ in fit(geo.size) }
+            .onChange(of: geo.size, initial: true) { _, space in shell.fit(space, size: size) }
+            .onChange(of: shell.term) { _, _ in shell.fit(geo.size, size: size) }
+            .onChange(of: size) { _, _ in shell.fit(geo.size, size: size) }
             }
             .contentShape(.rect)
             .onTapGesture { typing = true }
-            if exited {
-                Text("The shell ended.").font(.system(size: 13)).foregroundStyle(Term.dim).padding(.horizontal, 22).padding(.bottom, 6)
+            if shell.exited {
+                HStack(spacing: 12) {
+                    Text("The shell ended.").font(.system(size: 13)).foregroundStyle(Term.dim)
+                    Button("Start a New Shell") { Task { await shell.restart() } }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Term.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(Color.white.opacity(0.12), in: .capsule)
+                        .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 22).padding(.bottom, 6)
+            }
+            if let why = shell.sendProblem {
+                Text(why).font(.system(size: 13)).foregroundStyle(Color(white: 0.85)).padding(.horizontal, 22).padding(.bottom, 6)
+                    .accessibilityAddTraits(.updatesFrequently)
             }
             keys
         }
@@ -166,111 +266,73 @@ struct TerminalPane: View {
         .padding(phone ? 0 : 10)
         .background { if phone { Term.back.ignoresSafeArea() } }  // (full screen: under the clock too)
         .environment(\.colorScheme, .dark)
-        .task { if term == nil { await start() } }
+        .task {
+            shell.backend = store.backend
+            await shell.start()
+        }
     }
 
     /// The keys a touch keyboard hasn't got: Ctrl-C, Tab, Esc, the arrows, Ctrl-D, clear.
+    static let touchKeys: [(label: String, spoken: String, bytes: String)] = [
+        ("⌃C", "Control C", "\u{3}"),
+        ("Tab", "Tab", "\t"),
+        ("Esc", "Escape", "\u{1B}"),
+        ("↑", "Up arrow", "\u{1B}[A"),
+        ("↓", "Down arrow", "\u{1B}[B"),
+        ("←", "Left arrow", "\u{1B}[D"),
+        ("→", "Right arrow", "\u{1B}[C"),
+        ("⌃D", "Control D", "\u{4}"),
+        ("⌃L", "Control L, clear", "\u{C}"),
+    ]
+
     private var keys: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                key("⌃C", "\u{3}")
-                key("Tab", "\t")
-                key("Esc", "\u{1B}")
-                key("↑", "\u{1B}[A")
-                key("↓", "\u{1B}[B")
-                key("←", "\u{1B}[D")
-                key("→", "\u{1B}[C")
-                key("⌃D", "\u{4}")
-                key("⌃L", "\u{C}")
+                ForEach(Self.touchKeys, id: \.label) { key in
+                    chip(key.label, key.spoken, key.bytes)
+                }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 4)
         }
         .background(Color.white.opacity(0.03))
+        .disabled(!shell.ready)
     }
 
-    private func key(_ label: String, _ bytes: String) -> some View {
-        Button { send(line + bytes); line = "" } label: {
+    private func chip(_ label: String, _ spoken: String, _ bytes: String) -> some View {
+        Button { _ = key(bytes) } label: {
             Text(label)
                 .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(Term.ink)
+                .foregroundStyle(shell.ready ? Term.ink : Term.dim)
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(Color.white.opacity(0.08), in: .capsule)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label == "⌃C" ? "Control C" : label)
+        .accessibilityLabel(spoken)
     }
 
-    /// The terminal's last lines, to the session as a message (the Mac's "Send to Eden Code").
+    /// A key's bytes, after what's typed in the line (as a terminal would have had it already).
+    private func key(_ bytes: String) -> Bool {
+        guard shell.send(line + bytes) else { return false }
+        line = ""
+        return true
+    }
+
+    /// The terminal's last lines, to the session as a message: the iPhone's terminal (over the
+    /// session) goes once they went, to see the message go in; if they didn't, it stays and says why.
     private func sendToSession() {
-        let lines = screen.text.split(separator: "\n", omittingEmptySubsequences: false).suffix(60).joined(separator: "\n")
-        guard !lines.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let backend = store.backend else { return }
-        Task { _ = try? await backend.send(id: sessionID, text: "From the terminal:\n```\n\(lines)\n```") }
-        // (The iPhone's terminal covers the session: back to it, to see the message go in.)
-        if phone { reading?.cancel(); dismiss?() }
+        Task {
+            guard await shell.sendToSession() else { return }
+            if phone { shell.stopReading(); dismiss?() }
+        }
     }
 
     private func close() {
-        reading?.cancel()
-        if let term, let backend = store.backend { Task { try? await backend.termClose(term: term) } }
-        term = nil
-        screen = TerminalText()
+        shell.close()
+        line = ""
         if let dismiss { dismiss() } else { store.pane = nil }
-    }
-
-    /// The iPhone's shell sized to its screen (what's left inside the console's padding), once
-    /// the size settles (rotating sends one, not one per frame). The iPad keeps 100 × 32.
-    private func fit(_ space: CGSize) {
-        guard phone, let term, let backend = store.backend, space.width > 0, space.height > 0 else { return }
-        let grid = Term.grid(CGSize(width: space.width - 24, height: space.height - 20), size: size)
-        guard sentGrid != [grid.cols, grid.rows] else { return }
-        resizing?.cancel()
-        resizing = Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            sentGrid = [grid.cols, grid.rows]
-            try? await backend.termResize(term: term, cols: grid.cols, rows: grid.rows)
-        }
-    }
-
-    private func start() async {
-        guard let backend = store.backend else { return }
-        do {
-            let opened = try await backend.termOpen(id: sessionID)
-            term = opened.term
-            next = opened.next
-            problem = nil
-            reading?.cancel()
-            reading = Task { await read(backend, term: opened.term) }
-            sentGrid = []
-            if !phone { try? await backend.termResize(term: opened.term, cols: 100, rows: 32) }  // (the iPhone's: fit)
-        } catch {
-            problem = EdenCodeProblem(error, online: true)?.text ?? error.localizedDescription
-        }
-    }
-
-    private func read(_ backend: any CodeBackend, term: String) async {
-        var failures = 0
-        while !Task.isCancelled {
-            do {
-                let chunk = try await backend.termRead(term: term, after: next, wait: 20)
-                failures = 0
-                next = chunk.next
-                if chunk.dropped { screen.add("\n[…earlier output dropped…]\n") }
-                let bytes = chunk.bytes
-                if !bytes.isEmpty { screen.add(String(decoding: bytes, as: UTF8.self)) }
-                if chunk.exited { exited = true; return }
-            } catch {
-                failures += 1
-                if failures > 5 { problem = EdenCodeProblem(error, online: true)?.text ?? error.localizedDescription; return }
-                try? await Task.sleep(for: .seconds(Double(failures)))
-            }
-        }
-    }
-
-    private func send(_ text: String) {
-        guard let term, let backend = store.backend, !text.isEmpty else { return }
-        Task { try? await backend.termWrite(term: term, data: text) }
     }
 }
 
@@ -290,6 +352,8 @@ struct TerminalBlock: View, Equatable {
 
 /// A shell's output as plain text: colour, cursor and title codes taken out; a carriage return
 /// starts its line over; a backspace takes one character back. At most `limit` characters kept.
+/// What a chunk ends inside (a character's bytes, an escape sequence, a carriage return) carries
+/// into the next: the Mac cuts its reads wherever they fall.
 struct TerminalText: Equatable {
     private(set) var text = ""
     var limit = 200_000
@@ -301,6 +365,19 @@ struct TerminalText: Equatable {
     /// keeps its height wherever the blocks are cut.
     private(set) var blocks: [Block] = []
     static let blockLines = 64
+
+    /// A carriage return that ended the last chunk: the next character starts its line over.
+    private var pendingReturn = false
+    /// An escape sequence the last chunk ended inside, finished by the next.
+    private var pendingEscape = ""
+    /// The first bytes of a character the last chunk cut in two.
+    private var pendingBytes = Data()
+    /// The last block's first line, and where it starts in `text` (UTF-8): new output is split
+    /// into blocks from there only, not from the shell's first line.
+    private var tailLine = 0
+    private var tailOffset = 0
+    /// The lines the last add split into blocks (the tail's, as a rule).
+    private(set) var lastSplitLines = 0
 
     struct Block: Identifiable, Equatable {
         var id: Int
@@ -318,11 +395,45 @@ struct TerminalText: Equatable {
         return String(text[text.index(after: cut)...])
     }
 
+    /// The Mac's bytes as they came: a character cut at the end waits for the rest.
+    mutating func add(bytes: Data) {
+        var all = pendingBytes
+        all.append(bytes)
+        let keep = Self.incompleteTail(all)
+        pendingBytes = keep > 0 ? Data(all.suffix(keep)) : Data()
+        if keep > 0 { all.removeLast(keep) }
+        if !all.isEmpty { add(String(decoding: all, as: UTF8.self)) }
+    }
+
+    /// How many bytes at the end begin a UTF-8 character that isn't all there yet.
+    static func incompleteTail(_ data: Data) -> Int {
+        let bytes = Array(data.suffix(4))
+        var i = bytes.count - 1
+        var continuing = 0
+        while i >= 0 && bytes[i] & 0xC0 == 0x80 && continuing < 3 {
+            continuing += 1
+            i -= 1
+        }
+        guard i >= 0 else { return 0 }
+        let lead = bytes[i]
+        let needs: Int
+        if lead & 0x80 == 0 { needs = 1 }
+        else if lead & 0xE0 == 0xC0 { needs = 2 }
+        else if lead & 0xF0 == 0xE0 { needs = 3 }
+        else if lead & 0xF8 == 0xF0 { needs = 4 }
+        else { return 0 }
+        let has = continuing + 1
+        return has < needs ? has : 0
+    }
+
     mutating func add(_ chunk: String) {
+        let clean = Self.plain(pendingEscape + chunk, unfinished: &pendingEscape)
+        // (A runaway sequence with no end isn't kept for ever.)
+        if pendingEscape.count > 4096 { pendingEscape = "" }
+        guard !clean.isEmpty else { return }
         var out = text
         var lineStart = out.lastIndex(of: "\n").map { out.index(after: $0) } ?? out.startIndex
-        var pendingReturn = false
-        for char in Self.plain(chunk) {
+        for char in clean {
             switch char {
             case "\r\n", "\n":
                 pendingReturn = false
@@ -342,45 +453,119 @@ struct TerminalText: Equatable {
         }
         // (Bytes first: counting characters walks the whole text, and fewer bytes than the
         // limit is always fewer characters.)
+        var trimmed = 0
         if out.utf8.count > limit, out.count > limit {
-            droppedLines += out.prefix(out.count - limit).utf8.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
+            let cut = out.prefix(out.count - limit)
+            droppedLines += cut.utf8.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
+            trimmed = cut.utf8.count
             out = String(out.suffix(limit))
         }
         text = out
-        blocks = Self.blocks(of: out, firstLine: droppedLines)
+        splitBlocks(trimmed: trimmed)
+    }
+
+    /// The blocks again where they changed: from the last block's first line on (output only
+    /// ever changes the prompt's line and what follows it), and the first block when old lines
+    /// went off the front.
+    private mutating func splitBlocks(trimmed: Int) {
+        if trimmed > 0 {
+            let firstID = droppedLines / Self.blockLines
+            if tailLine < droppedLines || tailOffset < trimmed {
+                // (The last block itself lost lines: all of them again.)
+                tailLine = droppedLines
+                tailOffset = 0
+                blocks = []
+            } else {
+                tailOffset -= trimmed
+                blocks.removeAll { $0.id < firstID }
+                if let first = blocks.first, first.id == firstID, first.id < tailLine / Self.blockLines {
+                    let count = (firstID + 1) * Self.blockLines - droppedLines
+                    let lines = text.utf8.split(separator: 10, maxSplits: count, omittingEmptySubsequences: false).prefix(count)
+                    blocks[0] = Block(id: firstID, text: lines.map { $0.isEmpty ? " " : String(Substring($0)) }.joined(separator: "\n"))
+                }
+            }
+        }
+        let utf8 = text.utf8
+        let tail = Substring(text)[utf8.index(utf8.startIndex, offsetBy: tailOffset)...]
+        let made = Self.split(tail.utf8, firstLine: tailLine)
+        let tailID = tailLine / Self.blockLines
+        blocks.removeAll { $0.id >= tailID }
+        blocks += made.blocks
+        tailOffset += made.lastOffset
+        tailLine = made.lastLine
+        lastSplitLines = made.lines
     }
 
     static func blocks(of text: String, firstLine: Int) -> [Block] {
-        var lines = text.utf8.split(separator: 10, omittingEmptySubsequences: false)
-        lines.removeLast()  // (the prompt's line: drawn with the typing after it)
+        split(Substring(text).utf8, firstLine: firstLine).blocks
+    }
+
+    /// The lines of `utf8` before its last (the prompt's, drawn with the typing after it), in
+    /// blocks numbered from `firstLine`; and where the last block starts (its first line, and
+    /// its UTF-8 offset in `utf8`).
+    static func split(_ utf8: Substring.UTF8View, firstLine: Int) -> (blocks: [Block], lastLine: Int, lastOffset: Int, lines: Int) {
+        var lines = utf8.split(separator: 10, omittingEmptySubsequences: false)
+        lines.removeLast()
         var out: [Block] = []
         var at = 0
+        var lastLine = firstLine
+        var lastOffset = 0
         while at < lines.count {
             let line = firstLine + at
             let end = min(lines.count, at + blockLines - line % blockLines)
             let text = lines[at..<end].map { $0.isEmpty ? " " : String(Substring($0)) }.joined(separator: "\n")
             out.append(Block(id: line / blockLines, text: text))
+            lastLine = line
+            lastOffset = utf8.distance(from: utf8.startIndex, to: lines[at].startIndex)
             at = end
         }
-        return out
+        return (out, lastLine, lastOffset, lines.count)
     }
 
     /// ESC [ … letter (CSI), ESC ] … BEL or ESC \ (OSC: titles), and other ESC x pairs, gone;
     /// other control characters (bell) too, but tab, newline, return and backspace kept.
     static func plain(_ s: String) -> String {
+        var rest = ""
+        return plain(s, unfinished: &rest)
+    }
+
+    /// The same, with an escape sequence `s` ends inside handed back in `unfinished` (for the
+    /// next chunk to finish) rather than dropped or printed.
+    static func plain(_ s: String, unfinished: inout String) -> String {
+        unfinished = ""
         var out = ""
-        var it = s.makeIterator()
-        while let c = it.next() {
+        let chars = Array(s)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
             if c == "\u{1B}" {
-                guard let kind = it.next() else { break }
+                let start = i
+                i += 1
+                guard i < chars.count else { unfinished = String(chars[start...]); break }
+                let kind = chars[i]
+                i += 1
+                var ended = true
                 if kind == "[" {
-                    while let n = it.next() { if let a = n.asciiValue, (0x40...0x7E).contains(a) { break } }
+                    ended = false
+                    while i < chars.count {
+                        let n = chars[i]
+                        i += 1
+                        if let a = n.asciiValue, (0x40...0x7E).contains(a) { ended = true; break }
+                    }
                 } else if kind == "]" {
+                    ended = false
                     var last: Character = " "
-                    while let n = it.next() { if n == "\u{7}" || (last == "\u{1B}" && n == "\\") { break }; last = n }
+                    while i < chars.count {
+                        let n = chars[i]
+                        i += 1
+                        if n == "\u{7}" || (last == "\u{1B}" && n == "\\") { ended = true; break }
+                        last = n
+                    }
                 }
+                if !ended { unfinished = String(chars[start...]); break }
                 continue
             }
+            i += 1
             // ("\r\n" is one Character in Swift, and its asciiValue is a newline's: first.)
             if c == "\r\n" { out.append("\n"); continue }
             if let a = c.asciiValue, a < 0x20, !["\n", "\r", "\t", "\u{8}"].contains(c) { continue }
@@ -401,6 +586,17 @@ enum Term {
     static let phoneSize: CGFloat = 12
     static let font = font(size)
     static func font(_ size: CGFloat) -> Font { .system(size: size, design: .monospaced) }
+
+    /// A Dynamic Type size for the terminal, no further than AX3's (as the app's own text,
+    /// EdenType): `scaled` is the @ScaledMetric's value, `base` the size it scaled.
+    static func capped(_ scaled: CGFloat, base: CGFloat) -> CGFloat {
+        min(scaled, EdenType.scaled(base, at: EdenType.largest))
+    }
+
+    /// Scrolled to the end (within a line of it): new output keeps it there.
+    static func atEnd(offset: CGFloat, visible: CGFloat, content: CGFloat) -> Bool {
+        offset + visible >= content - 24
+    }
 
     /// The shell's columns and rows that fill `space` at `size` (each at least the Mac's own
     /// minimum: 20 columns, 5 rows), so its lines wrap where the screen ends.
@@ -577,11 +773,34 @@ struct ArtifactWebView: UIViewRepresentable {
         var loaded = ""
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            if action.navigationType == .linkActivated, let url = action.request.url, ["http", "https"].contains(url.scheme ?? "") {
+            switch ArtifactWebView.policy(for: action.request.url, mainFrame: action.targetFrame?.isMainFrame ?? true) {
+            case .allow:
+                return .allow
+            case .safari(let url):
                 await UIApplication.shared.open(url)
                 return .cancel
+            case .cancel:
+                return .cancel
             }
-            return .allow
+        }
+    }
+
+    enum Navigation: Equatable {
+        case allow
+        case safari(URL)
+        case cancel
+    }
+
+    /// Only the artifact's own page (loadHTMLString's about:blank, its frames' data and blank
+    /// pages) shows here. Any web page the page goes to, by a link or by its script (location,
+    /// window.open), opens in Safari, never inside Eden Code; other schemes go nowhere.
+    nonisolated static func policy(for url: URL?, mainFrame: Bool) -> Navigation {
+        guard let url, let scheme = url.scheme?.lowercased() else { return .allow }
+        switch scheme {
+        case "about": return .allow
+        case "data", "blob": return mainFrame ? .cancel : .allow
+        case "http", "https": return mainFrame ? .safari(url) : .allow  // (a frame inside the page stays in it)
+        default: return .cancel
         }
     }
 }
