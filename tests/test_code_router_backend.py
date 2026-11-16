@@ -22,8 +22,8 @@ from jarvis.features import code_phone, code_router_backend
 from jarvis.features.code_receipts import unrouted_part, unrouted_text
 from jarvis.tasks import ClaudeTask
 
-HAIKU = {"ref": "haiku", "model": "claude-haiku-4-5", "effort": "low",
-         "info": {"pick": {"model": "claude-haiku-4-5", "effort": "low"}}}  # fmt: skip
+HAIKU = {"ref": "haiku", "model": "claude-haiku-5-5", "effort": "low",
+         "info": {"pick": {"model": "claude-haiku-5-5", "effort": "low"}}}  # fmt: skip
 
 
 @pytest.fixture
@@ -116,7 +116,7 @@ async def test_a_phone_message_is_routed_before_it_goes(hub, tmp_path, monkeypat
         reply = await phone.post("/api/code/phone/send", json={"id": 7, "text": "rename foo"})
         assert reply.json() == {"ok": True}
         assert await until(lambda: calls)
-        assert calls == [(7, "rename foo", "claude-haiku-4-5", "low", None)]
+        assert calls == [(7, "rename foo", "claude-haiku-5-5", "low", None)]
         assert task.model_ref == "haiku" and asked == [(7, "rename foo", True)]
         # Steer from the phone: routed the same way while the session is idle.
         await phone.post("/api/code/phone/steer", json={"id": 7, "text": "and the tests"})
@@ -127,7 +127,7 @@ async def test_a_phone_message_is_routed_before_it_goes(hub, tmp_path, monkeypat
     logged = await records(hub)
     assert [r["route"]["source"] for r in logged] == ["phone", "phone"]
     assert (
-        logged[0]["route"]["via"] == "worker" and logged[0]["pick"]["model"] == "claude-haiku-4-5"
+        logged[0]["route"]["via"] == "worker" and logged[0]["pick"]["model"] == "claude-haiku-5-5"
     )
     # The Model Router pane's recent list says where it came from.
     recent = hub.code_router_events.recent_now()
@@ -165,7 +165,7 @@ async def test_order_is_kept_with_the_windows_own_messages(hub, tmp_path):
     gate.set()
     assert await until(lambda: len(calls) == 2)
     assert [(c[1], c[2]) for c in calls] == [
-        ("from the phone", "claude-haiku-4-5"),
+        ("from the phone", "claude-haiku-5-5"),
         ("from the window", "claude-sonnet-5-5"),
     ]
 
@@ -180,7 +180,7 @@ async def test_shadow_mode_logs_the_pick_and_moves_nothing(hub, tmp_path):
     assert calls[0][2] == "claude-opus-5-5" and task.model_ref == "opus"
     logged = await records(hub)
     assert logged[-1]["settings"]["shadow"] is True and logged[-1]["route"]["source"] == "phone"
-    assert hub.code_router.shadows[7]["model"] == "claude-haiku-4-5"  # (for the receipt)
+    assert hub.code_router.shadows[7]["model"] == "claude-haiku-5-5"  # (for the receipt)
     # Off altogether: no pick asked for.
     hub.prefs.features["code_router_shadow"] = False
     asked = picks(hub)
@@ -217,7 +217,7 @@ async def test_a_local_api_message_is_routed(hub, tmp_path):
     asked = picks(hub, via="window")
     await hub.handle({"type": "task_send", "id": 7, "text": "add a test", "from": "api"})
     assert await until(lambda: calls)
-    assert calls[0][:3] == (7, "add a test", "claude-haiku-4-5") and task.model_ref == "haiku"
+    assert calls[0][:3] == (7, "add a test", "claude-haiku-5-5") and task.model_ref == "haiku"
     assert asked == [(7, "add a test", True)]
     logged = await records(hub)
     assert logged[-1]["route"]["source"] == "api" and logged[-1]["route"]["via"] == "window"

@@ -364,7 +364,7 @@ async def test_shadow_mode_logs_the_pick_and_moves_nothing(hub, tmp_path):
     hub.tasks._log(task, "user", "rename x")
     await hub._handle({"type": "task_model", "id": 7, "ref": "haiku"})
     turn = hub.code_router_events.tracks[7].last
-    assert turn.signals == {"switchedAfter": True, "switchedTo": "claude-haiku-4-5"}
+    assert turn.signals == {"switchedAfter": True, "switchedTo": "claude-haiku-5-5"}
     assert 7 not in hub.code_router.routes  # (and no fallback from a route it didn't take)
 
 
@@ -665,7 +665,7 @@ def test_a_message_waits_four_seconds_at_most():
 async def test_a_new_session_is_logged_once_it_exists(hub, tmp_path):
     await hub.start()
     (tmp_path / "proj").mkdir()
-    route = {"ref": "haiku", "effort": "medium", "model": "claude-haiku-4-5", "info": INFO}
+    route = {"ref": "haiku", "effort": "medium", "model": "claude-haiku-5-5", "info": INFO}
     await hub.handle(
         {"type": "task_new", "directory": "proj", "prompt": "hi there", "route": route}
     )
@@ -674,7 +674,7 @@ async def test_a_new_session_is_logged_once_it_exists(hub, tmp_path):
     assert task.effort == "medium"
     (record,) = [r for r in await records(hub) if r.get("kind") is None]
     assert record["route"]["source"] == "chip" and record["route"]["new"] is True
-    assert record["applied"]["model"] == "claude-haiku-4-5"
+    assert record["applied"]["model"] == "claude-haiku-5-5"
     assert hub.code_router.routes[task.id]["ref"] == "haiku"
     task.handle.cancel()
 
@@ -690,7 +690,7 @@ async def test_a_whole_routed_turn_through_a_session(hub, tmp_path):
     what the log has once it's over: the route, then what the turn used."""
     await hub.start()
     (tmp_path / "proj").mkdir()
-    route = {**ROUTE, "ref": "haiku", "effort": "medium", "model": "claude-haiku-4-5"}
+    route = {**ROUTE, "ref": "haiku", "effort": "medium", "model": "claude-haiku-5-5"}
     await hub.handle(
         {"type": "task_new", "directory": "proj", "prompt": SECRET_PROMPT, "route": route}
     )
@@ -702,7 +702,7 @@ async def test_a_whole_routed_turn_through_a_session(hub, tmp_path):
     assert await until(lambda: turn.signals.get("completed") is True)
     lines = await records(hub)
     assert [r.get("kind") for r in lines] == [None, "update"]
-    assert lines[1]["actual"]["turns"] == 1 and lines[1]["actual"]["model"] == "claude-haiku-4-5"
+    assert lines[1]["actual"]["turns"] == 1 and lines[1]["actual"]["model"] == "claude-haiku-5-5"
     assert "zebra" not in json.dumps(lines)
     task.handle.cancel()
 
