@@ -36,6 +36,9 @@ enum LockScreen {
         switch action {
         case let .allow(card, choice, session):
             guard DeviceLock.isUnlocked() else { return .openApp(session: session) }
+            // (A command or an "always" asks Face ID in the app, as its card there does: an
+            // unlocked phone isn't the owner's face. The app opens on it.)
+            if await needsOwnerCheck(card: card, choice: choice) { return .openApp(session: session) }
             try await answer(card: card, choice: choice, feedback: nil, session: session)
         case let .deny(card, choice, session):
             try await answer(card: card, choice: choice, feedback: nil, session: session)
@@ -49,6 +52,25 @@ enum LockScreen {
 
     static func show(session: Int) {
         PushRegistrar.shared.open(session: session)
+    }
+
+    /// Whether this yes needs Face ID in the app (PhoneCard.needsFaceID: a command, an
+    /// "always"), as the Mac has the card now. When a Mac's list didn't come, it's taken to:
+    /// the app opens, and its card asks.
+    static func needsOwnerCheck(card: String, choice: String) async -> Bool {
+        var unknown = false
+        for backend in backends() {
+            do {
+                let home = try await backend.home()
+                if let found = home.attention.first(where: { $0.id == card }) {
+                    guard let picked = found.approval.choices.first(where: { $0.id == choice }) else { return true }
+                    return found.needsFaceID(picked)
+                }
+            } catch {
+                unknown = true
+            }
+        }
+        return unknown
     }
 
     /// The card's answer, to the Mac in use (then any other paired one: the card is only up
@@ -140,6 +162,13 @@ enum LockScreen {
     nonisolated static func answer(action: String, text: String?, userInfo: [AnyHashable: Any]) async {
         guard let push = JarvisPush(userInfo: userInfo),
               let request = NotificationActionHandler.request(actionIdentifier: action, text: text, userInfo: userInfo) else { return }
+        // Allow on a card that asks Face ID in the app: not from the banner (iOS only asked for
+        // the phone to be unlocked). A tap on what comes instead opens it in the app.
+        if action == NotificationCategories.allow, await needsOwnerCheck(card: request.id, choice: request.sent.choice) {
+            await notify(push, userInfo: userInfo, id: "faceid-\(push.id)", body: "Open Eden Code to allow this with Face ID.",
+                         category: EdenCodeNotifications.headsUp)
+            return
+        }
         do {
             try await answer(card: request.id, choice: request.sent.choice, feedback: request.sent.feedback, session: push.taskID)
         } catch LockScreenActions.Problem.failed(let words) {

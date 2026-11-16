@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import EdenCode
 
@@ -192,6 +193,30 @@ final class ComposerTests: XCTestCase {
         XCTAssertEqual(card.linkWords(card.linkChoice!), "Allow all edits this session")
         XCTAssertFalse(card.needsFaceID(card.allowChoice!))  // (an edit: no Face ID)
         XCTAssertEqual(CompactAskCard.symbol(card), "pencil")
+    }
+
+    /// The full card (the iPad's) cuts its command after six lines (R3-71): a longer one, in
+    /// lines or in wrapping, offers the whole command before Allow; a short one doesn't.
+    func testTheFullCardOffersALongCommandWhole() {
+        let heredoc = "cat > migrate.sql <<'EOF'\n" + (1...20).map { "UPDATE t SET c = \($0);" }.joined(separator: "\n") + "\nEOF"
+        XCTAssertTrue(AskCard.commandIsCut(heredoc))
+        XCTAssertTrue(AskCard.commandIsCut("$ " + String(repeating: "curl -H 'x: y' https://example.com/a ", count: 12)))
+        XCTAssertFalse(AskCard.commandIsCut("$ npm test"))
+        XCTAssertFalse(AskCard.commandIsCut((1...6).map { "line \($0)" }.joined(separator: "\n")))
+        XCTAssertTrue(AskCard.commandIsCut((1...7).map { "line \($0)" }.joined(separator: "\n")))
+    }
+
+    /// A command copied from its card stays on this iPhone and expires (R3-79).
+    func testACopiedCommandStaysOnThisPhoneAndExpires() throws {
+        let now = Date()
+        let options = PrivateClipboard.options(now: now)
+        XCTAssertEqual(options[.localOnly] as? Bool, true, "it goes to the owner's other devices")
+        let expires = try XCTUnwrap(options[.expirationDate] as? Date)
+        XCTAssertEqual(expires.timeIntervalSince(now), PrivateClipboard.lasts, accuracy: 0.001)
+        let board = try XCTUnwrap(UIPasteboard(name: UIPasteboard.Name("eden-sweep-test"), create: true))
+        defer { UIPasteboard.remove(withName: board.name) }
+        PrivateClipboard.copy("curl -H 'Authorization: Bearer x'", to: board)
+        XCTAssertEqual(board.string, "curl -H 'Authorization: Bearer x'")
     }
 
     func testAQuestionAPlanAndAMacOnlyCardKeepTheFullCard() throws {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A card that waits on the owner, inside its session (G4, GAsk.dc.html): a glass card where
 /// the input bar was, with the question, why it asks, the command, Not now and Allow (Face ID
@@ -17,6 +18,8 @@ struct AskCard: View {
     @Environment(\.colorScheme) private var scheme
     @State private var working = false
     @State private var problem: String?
+    /// The whole command shown, not its first lines.
+    @State private var wholeCommand = false
 
     private var standing: [ApprovalChoice] { card.yesChoices.filter(card.isStanding) }
     private var yes: ApprovalChoice? { card.yesChoices.first { !card.isStanding($0) } }
@@ -41,14 +44,7 @@ struct AskCard: View {
                 .foregroundStyle(EdenTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             if !card.approval.detail.isEmpty {
-                command
-                    .lineLimit(6)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .gGlass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .textSelection(.enabled)
-                    .accessibilityLabel("Command: \(card.approval.detail)")
+                commandBox
             }
             if let problem {
                 Text(problem).font(.eden(size: 13)).foregroundStyle(EdenTheme.failInk)
@@ -60,6 +56,59 @@ struct AskCard: View {
             }
             links
         }
+    }
+
+    /// The command: its first lines, and all of it on a tap (scrolling inside its own box past
+    /// a screenful), so nothing the owner allows went unseen (a 20-line heredoc, on the iPad).
+    @ViewBuilder private var commandBox: some View {
+        let cut = Self.commandIsCut(card.approval.detail)
+        VStack(alignment: .leading, spacing: 8) {
+            if wholeCommand {
+                ScrollView(.vertical) {
+                    command.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: Self.wholeCommandHeight)
+            } else {
+                command.lineLimit(Self.commandLines)
+            }
+            if cut {
+                Button { wholeCommand.toggle() } label: {
+                    Text(wholeCommand ? "Show less" : "Show the whole command")
+                        .font(.eden(size: 13, weight: .semibold))
+                        .foregroundStyle(EdenTheme.accent)
+                        .frame(minHeight: 44, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("ask-whole-command")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .gGlass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .textSelection(.enabled)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Command: \(card.approval.detail)")
+    }
+
+    /// The command's lines shown before a tap shows the rest.
+    static let commandLines = 6
+    /// The whole command's box at most; past that it scrolls inside it.
+    static let wholeCommandHeight: CGFloat = 360
+
+    /// Whether the command may be longer than its first `commandLines` lines show: more lines
+    /// than that, or lines long enough to wrap past them (counted at a narrow card's width, so
+    /// the button shows whenever anything could be cut).
+    static func commandIsCut(_ detail: String, perLine: Int = 36) -> Bool {
+        let lines = detail.split(separator: "\n", omittingEmptySubsequences: false)
+        var shown = 0
+        for line in lines {
+            shown += max(1, (line.count + perLine - 1) / perLine)
+            if shown > commandLines { return true }
+        }
+        return false
     }
 
     private var command: some View {
@@ -286,7 +335,7 @@ struct CompactAskCard: View {
         .accessibilityHint(card.command.isEmpty ? "" : whole ? "Shows the command's first line" : "Shows the whole command")
         .contextMenu {
             if !card.command.isEmpty {
-                Button { UIPasteboard.general.string = card.command } label: { Label("Copy the command", systemImage: "doc.on.doc") }
+                Button { PrivateClipboard.copy(card.command) } label: { Label("Copy the command", systemImage: "doc.on.doc") }
             }
         }
     }
@@ -492,5 +541,20 @@ struct ApprovalOverlay: View {
             // (the composer's keyboard goes down: the card's buttons are where it was)
             if id != nil { Keyboard.dismiss() }
         }
+    }
+}
+
+/// A command (which can carry a token) copied for this iPhone only, and not for long: not to
+/// the owner's other devices through Universal Clipboard, gone from the pasteboard after a
+/// couple of minutes.
+enum PrivateClipboard {
+    static let lasts: TimeInterval = 120
+
+    static func options(now: Date = Date()) -> [UIPasteboard.OptionsKey: Any] {
+        [.localOnly: true, .expirationDate: now.addingTimeInterval(lasts)]
+    }
+
+    static func copy(_ text: String, to pasteboard: UIPasteboard = .general) {
+        pasteboard.setItems([[UTType.utf8PlainText.identifier: text]], options: options())
     }
 }

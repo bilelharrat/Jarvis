@@ -10,14 +10,22 @@ struct PairingView: View {
     var first: Bool
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
-    @State private var code = ""
+    /// The address and code typed, kept by the store: a new text size builds every screen again.
+    private var address: String {
+        get { store.pairingDraft.address }
+        nonmutating set { store.pairingDraft.address = newValue }
+    }
+    private var code: String {
+        get { store.pairingDraft.code }
+        nonmutating set { store.pairingDraft.code = newValue }
+    }
     @State private var probed: (base: URL, fingerprint: String)?
     @State private var working = false
     @State private var problem: String?
     @State private var scanning = false
     @State private var pairingWith: String?  // the Mac's name while a scanned code pairs
     @State private var pairedWith: String?  // and once it has
+    @State private var confirming: PairPayload?  // a code opened from a link, until the owner says yes
     @FocusState private var codeFocused: Bool
 
     var body: some View {
@@ -70,7 +78,7 @@ struct PairingView: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     step(1, "On your Mac, open Eden › Settings › iPhone & Watch and turn on “Let my phone connect”. In Eden Code › More › Open on my phone, turn on Eden Code on your phone.")
-                    TextField("Mac address, like my-mac.local", text: $address)
+                    TextField("Mac address, like my-mac.local", text: Binding(get: { address }, set: { address = $0 }))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -84,7 +92,7 @@ struct PairingView: View {
                             Text(CertificatePin.short(probed.fingerprint)).font(.eden(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(EdenTheme.ink)
                         }
                         step(2, "Click Pair a phone on the Mac and type its six-digit code.")
-                        TextField("123456", text: $code)
+                        TextField("123456", text: Binding(get: { code }, set: { code = $0 }))
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .font(.eden(size: 28, weight: .semibold, design: .monospaced))
@@ -129,11 +137,23 @@ struct PairingView: View {
             .padding(.bottom, 30)
         }
         .scrollDismissesKeyboard(.interactively)
+        // (VoiceOver hears what went wrong: the banner appears above the button it pressed.)
+        .onChange(of: problem) { _, said in
+            if let said { UIAccessibility.post(notification: .announcement, argument: said) }
+        }
         .statusBarScrim()
         .background(EdenBackground())
         .animation(.spring(duration: 0.35), value: pairedWith)
         .fullScreenCover(isPresented: $scanning) {
             PairScanner { pair(scanned: $0) }
+        }
+        .alert(confirming.map { Self.confirmation($0).title } ?? "",
+               isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+               presenting: confirming) { payload in
+            Button("Pair") { confirming = nil; pair(scanned: payload) }
+            Button("Cancel", role: .cancel) { confirming = nil }
+        } message: { payload in
+            Text(Self.confirmation(payload).message)
         }
         .onChange(of: store.pendingPair, initial: true) { _, _ in takePending() }
         .onChange(of: store.pendingPairProblem, initial: true) { _, _ in takePending() }
@@ -166,8 +186,20 @@ struct PairingView: View {
         }
         if let payload = store.pendingPair {
             store.pendingPair = nil
-            pair(scanned: payload)
+            // A link can come from anywhere (a message, a web page), not only the Mac's own code:
+            // the owner says yes to the Mac and its address before anything is sent there.
+            confirming = payload
         }
+    }
+
+    /// What the owner is asked before pairing with a code opened from outside the app: the
+    /// Mac's name and every address it would be reached at.
+    nonisolated static func confirmation(_ payload: PairPayload) -> (title: String, message: String) {
+        let addresses = payload.candidates.compactMap(\.host).joined(separator: ", ")
+        let place = addresses.isEmpty ? payload.host : addresses
+        let relay = payload.device != nil ? " or through your Eden account" : ""
+        return ("Pair with \(payload.label)?",
+                "It’s reached at \(place)\(relay). Pair only with a code your own Mac shows in Eden Code › On your phone: whatever you pair with gets your prompts, files and terminal.")
     }
 
     /// Pairs with a scanned code: its fingerprint pinned, its addresses tried in turn, the

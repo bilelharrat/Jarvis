@@ -195,6 +195,19 @@ final class PairPayloadTests: XCTestCase {
         XCTAssertEqual(store.pendingPairProblem, PairPayload.message(.newerVersion))
     }
 
+    /// A pairing link from outside the app (R2-22) is never paired with at once: the owner is
+    /// asked first, with the Mac's name and every address the code would go to.
+    func testAPairingLinkAsksFirstNamingTheMacAndItsAddresses() throws {
+        let url = try XCTUnwrap(URL(string: "edencode://pair?v=1&code=123456&host=attacker.example&port=443&ip=10.0.0.9&fp=\(fp)&name=Studio"))
+        let payload = try XCTUnwrap(try? PairPayload.parse(url).get())
+        let asked = PairingView.confirmation(payload)
+        XCTAssertEqual(asked.title, "Pair with Studio?")
+        XCTAssertTrue(asked.message.contains("attacker.example"), asked.message)
+        XCTAssertTrue(asked.message.contains("10.0.0.9"), asked.message)
+        let unnamed = try XCTUnwrap(try? PairPayload.parse(URL(string: "edencode://pair?v=1&code=123456&host=evil.example&fp=\(fp)")!).get())
+        XCTAssertEqual(PairingView.confirmation(unnamed).title, "Pair with evil.example?")
+    }
+
     @MainActor
     func testOtherEdenCodeLinksStillGoWhereTheyDid() throws {
         let store = EdenCodeStore()

@@ -252,6 +252,31 @@ final class LockScreenTests: XCTestCase {
         XCTAssertEqual(calls, ["answer c1 allow"])
     }
 
+    /// R2-63: a card that asks Face ID in the app (a command, an "always") isn't allowed from
+    /// the Lock Screen on an unlocked phone alone: the app opens on it (the Live Activity), or a
+    /// notification says to open it (the banner's Allow). A plain one still goes.
+    func testAllowOnACardThatAsksFaceIDOpensTheApp() async throws {
+        let mac = Recorder()
+        let command = PhoneCard(approval: Approval(id: "c0ffee000001", question: "Run a command", detail: "$ rm -rf build",
+                                                   choices: Approval.defaultChoices, source: .code, taskID: 6), faceID: true, tool: "Bash")
+        let edit = PhoneCard(approval: Approval(id: "e1", question: "Edit a file", detail: "src/app.ts",
+                                                choices: Approval.defaultChoices, source: .code, taskID: 7), tool: "Edit")
+        await mac.setArchives(true, home: PhoneHome(attention: [command, edit]))
+        LockScreen.backendsForTests = [mac]
+        DeviceLock.unlockedForTests = true
+        let allowID = try XCTUnwrap(command.yesChoices.first { !command.isStanding($0) }?.id)
+        let outcome = try await LockScreen.handle(.allow(card: command.id, choice: allowID, session: 6))
+        XCTAssertEqual(outcome, .openApp(session: 6), "a command was allowed without Face ID")
+        await LockScreen.answer(action: NotificationCategories.allow, text: nil, userInfo: edenCodePush)
+        var calls = await mac.calls
+        XCTAssertFalse(calls.contains { $0.hasPrefix("answer c0ffee000001") }, "the banner's Allow skipped Face ID: \(calls)")
+        let editAllow = try XCTUnwrap(edit.yesChoices.first { !edit.isStanding($0) }?.id)
+        let plain = try await LockScreen.handle(.allow(card: "e1", choice: editAllow, session: 7))
+        XCTAssertEqual(plain, .done)
+        calls = await mac.calls
+        XCTAssertEqual(calls.last, "answer e1 \(editAllow)")
+    }
+
     func testANotificationsReplyInsteadIsANoWithWhatToDo() async throws {
         let mac = Recorder()
         LockScreen.backendsForTests = [mac]
