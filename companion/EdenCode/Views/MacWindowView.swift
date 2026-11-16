@@ -21,6 +21,8 @@ struct MacWindowView: View {
     @State private var problem: String?
     /// Asks where the window is again: Try Again, back in front, the page's process ended.
     @State private var reload = 0
+    /// The page hasn't painted yet: a spinner over the navy (through the relay it can take seconds).
+    @State private var pageLoading = true
 
     /// What the page's address depends on: the asks above, and the Mac in use.
     private struct Locating: Equatable {
@@ -51,9 +53,18 @@ struct MacWindowView: View {
                     problem = failure
                 }, relocate: {
                     reload += 1
-                })
+                }, loading: { pageLoading = $0 })
                     .id(url)
                     .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
+                    .overlay {
+                        if pageLoading {
+                            ProgressView("Opening Eden Code…")
+                                .tint(.white)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .allowsHitTesting(false)
+                        }
+                    }
             } else {
                 ProgressView("Opening Eden Code…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -194,6 +205,8 @@ struct PinnedWebView: UIViewRepresentable {
     let failed: @MainActor (String) -> Void
     /// Asks where the window is again (after its page's process ended).
     var relocate: @MainActor () -> Void = {}
+    /// Whether the page is still loading (until it has painted itself).
+    var loading: @MainActor (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(fingerprint: fingerprint, failed: failed) }
 
@@ -203,6 +216,9 @@ struct PinnedWebView: UIViewRepresentable {
         if let kept = holder.view(url: url, fingerprint: fingerprint) {
             kept.coordinator.failed = failed
             kept.coordinator.relocate = relocate
+            kept.coordinator.loading = loading
+            let stillLoading = kept.view.isLoading
+            Task { @MainActor in loading(stillLoading) }
             return kept.view
         }
         let config = WKWebViewConfiguration()
@@ -226,6 +242,8 @@ struct PinnedWebView: UIViewRepresentable {
         #endif
         context.coordinator.home = url
         context.coordinator.relocate = relocate
+        context.coordinator.loading = loading
+        Task { @MainActor in loading(true) }
         holder.hold(view, coordinator: context.coordinator, url: url, fingerprint: fingerprint)
         view.load(URLRequest(url: url))
         return view
@@ -238,6 +256,7 @@ struct PinnedWebView: UIViewRepresentable {
         /// The window on screen now (SwiftUI may have built it again since this was made).
         var failed: @MainActor (String) -> Void
         var relocate: @MainActor () -> Void = {}
+        var loading: @MainActor (Bool) -> Void = { _ in }
         var home: URL?
 
         /// The same machine as `home`: its host (any case) and port.
@@ -273,10 +292,16 @@ struct PinnedWebView: UIViewRepresentable {
             // The machine's own pages stay here
             // (WebKit lowercases a name like MacBook-Air.local, so names compare without case).
             if Self.sameMachine(host: url.host() ?? "", port: url.port ?? 443, home: home) { return .allow }
-            if ["http", "https", "mailto"].contains(url.scheme ?? "") {
+            if Self.opensOutside(url) {
                 await UIApplication.shared.open(url)
             }
             return .cancel
+        }
+
+        /// What the page may open outside the app: web pages and mail, nothing else (no other
+        /// app's scheme, no install prompt), whether by a link or by window.open.
+        nonisolated static func opensOutside(_ url: URL) -> Bool {
+            ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -298,16 +323,21 @@ struct PinnedWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             let nsError = error as NSError
             windowLog.error("fail \(nsError.domain, privacy: .public) \(nsError.code) \(nsError.localizedDescription, privacy: .public)")
-            if nsError.code != NSURLErrorCancelled { failed(error.localizedDescription) }
+            if nsError.code != NSURLErrorCancelled {
+                loading(false)
+                failed(error.localizedDescription)
+            }
         }
 
         /// The page has loaded (and painted itself): opaque from now on.
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             webView.isOpaque = true
+            loading(false)
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             webView.isOpaque = false  // (navy again, not white, while it loads anew)
+            loading(true)
             if let home { webView.load(URLRequest(url: home)) }
             relocate()  // (the relay may be on another port by now: then a new page there)
         }
@@ -315,7 +345,7 @@ struct PinnedWebView: UIViewRepresentable {
         // A page's window.open (a link with target=_blank): Safari.
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = action.request.url { Task { @MainActor in await UIApplication.shared.open(url) } }
+            if let url = action.request.url, Self.opensOutside(url) { Task { @MainActor in await UIApplication.shared.open(url) } }
             return nil
         }
 

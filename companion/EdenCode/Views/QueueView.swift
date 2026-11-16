@@ -13,7 +13,11 @@ struct QueueView: View {
                 if let problem { ProblemBanner(text: problem) }
                 // (The Mac can't be had: said here too, and no "No to-dos" it didn't say.)
                 StoreProblemBanner()
-                if store.todos.cards.isEmpty && store.issue == nil {
+                if !store.todosLoaded && store.issue == nil {
+                    // (Before the Mac's to-dos come: not "No to-dos", which flashed first.)
+                    ProgressView("Asking your Mac…")
+                        .frame(maxWidth: .infinity).padding(24)
+                } else if store.todos.cards.isEmpty && store.issue == nil {
                     VStack(spacing: 8) {
                         Image(systemName: "list.bullet.rectangle").font(.eden(size: 30)).foregroundStyle(EdenTheme.accent)
                         Text("No to-dos").font(.headline).foregroundStyle(EdenTheme.ink)

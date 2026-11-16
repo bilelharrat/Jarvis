@@ -209,7 +209,7 @@ struct EdenComposer: View {
                 }
                 .foregroundStyle(ComposerInk.accentInk(dark))
                 .padding(.horizontal, 10)
-                .frame(height: 26)
+                .frame(minHeight: 26)  // (grows with its text at the largest sizes)
                 .background(Capsule().fill(ComposerInk.accent(dark).opacity(0.15)))
                 .overlay(Capsule().strokeBorder(ComposerInk.accent(dark).opacity(0.4), lineWidth: 0.5))
             }
@@ -227,7 +227,7 @@ struct EdenComposer: View {
                 }
                 .foregroundStyle(ComposerInk.ink2(dark))
                 .padding(.horizontal, 9)
-                .frame(height: 26)
+                .frame(minHeight: 26)
                 .frame(maxWidth: 170)
                 .background(Capsule().fill(ComposerInk.ink(dark).opacity(0.06)))
                 .overlay(Capsule().strokeBorder(ComposerInk.ink(dark).opacity(0.11), lineWidth: 0.5))

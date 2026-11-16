@@ -314,8 +314,11 @@ final class ComposerSpeedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))  // (listening before the field asks for it)
         XCTAssertTrue(field.becomeFirstResponder())
         let timeout = Task { try await Task.sleep(for: .seconds(6)); keyboard.cancel() }
-        _ = await keyboard.value
+        let shown = await keyboard.value
         timeout.cancel()
+        // (No keyboard, as with a hardware keyboard on the simulator: the counting would measure
+        // the state this waits to avoid, and pass for the wrong reason.)
+        guard shown else { throw XCTSkip("the on-screen keyboard didn't show (a hardware keyboard is connected?)") }
         try await Task.sleep(for: .milliseconds(900))  // the bar focused, the scroll to the newest done
         return field
     }

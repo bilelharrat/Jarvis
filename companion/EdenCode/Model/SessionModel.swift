@@ -60,6 +60,17 @@ final class SessionModel {
 
     /// Entries asked for at once: the newest on opening, then each older page.
     static let page = 100
+    /// The most entries held: past it, a session watched for hours keeps its newest `keep`
+    /// (older ones come back a page at a time, as when it opened on its newest). Only with a Mac
+    /// that reads back by page.
+    static var most = 3_000
+    static var keep = 2_000
+    /// The Mac reads back by page (its answers say `before`): entries let go of can come back.
+    @ObservationIgnored private var macPages = false
+    /// A receipts fetch that failed is tried again (2, 4, 8 … s), a few times.
+    static var receiptsBackoff: Duration = .seconds(2)
+    @ObservationIgnored private var receiptsTries = 0
+    @ObservationIgnored private var receiptsRetry: Task<Void, Never>?
 
     private let backend: any CodeBackend
     private var loop: Task<Void, Never>?
@@ -79,9 +90,11 @@ final class SessionModel {
     /// when something in them did: an answer with nothing new (a wait that timed out, a
     /// streamed word) leaves them alone.
     func apply(_ next: PhoneView) {
+        if next.before != nil { macPages = true }
         var list = entries
         var touched = false
         var inOrder = true
+        var added = false
         for entry in next.entries {
             if let at = index[entry.i] {
                 if list[at] != entry { list[at] = entry; touched = true }
@@ -90,6 +103,7 @@ final class SessionModel {
                 index[entry.i] = list.count
                 list.append(entry)
                 touched = true
+                added = true
             }
         }
         for entry in next.changed {
@@ -115,7 +129,14 @@ final class SessionModel {
         }
         if touched {
             if !inOrder { list.sort { $0.i < $1.i } }
-            set(list, reindex: !inOrder)
+            // (Hours of a session: the newest kept, the rest a page at a time when read back.)
+            if added && macPages && list.count > Self.most {
+                list.removeFirst(list.count - Self.keep)
+                olderBefore = list.first?.i ?? 0
+                set(list, reindex: true)
+            } else {
+                set(list, reindex: !inOrder)
+            }
         } else if wasWorking != working {
             showRows()
         }
@@ -236,6 +257,8 @@ final class SessionModel {
         watchers = 0
         loop?.cancel()
         loop = nil
+        receiptsRetry?.cancel()
+        receiptsRetry = nil
     }
 
     /// The page older than the first entry held (the owner read back to the top).
@@ -296,7 +319,23 @@ final class SessionModel {
     }
 
     func loadReceipts() async {
-        guard let found = try? await backend.receipts(id: id) else { return }
+        let found: PhoneReceipts
+        do {
+            found = try await backend.receipts(id: id)
+        } catch {
+            // (The turn's cost and counts are still wanted: asked again a little later.)
+            receiptsTries += 1
+            guard receiptsTries <= 5, receiptsRetry == nil else { return }
+            let wait = Self.receiptsBackoff * (1 << (receiptsTries - 1))
+            receiptsRetry = Task { [weak self] in
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self else { return }
+                self.receiptsRetry = nil
+                await self.loadReceipts()
+            }
+            return
+        }
+        receiptsTries = 0
         receipts = found.receipts
         receiptsFetched = true
         askForNewReceipts()  // (one that came while these were on their way)

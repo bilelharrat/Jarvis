@@ -258,6 +258,7 @@ struct DrawerRow: View {
     var current: Bool
     var action: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var status: CodeStatus { waiting ? .needsYou : session.status }
     private var word: String {
@@ -270,7 +271,9 @@ struct DrawerRow: View {
         Button { if SwipeGuard.allowsTap() { action() } } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink).lineLimit(1)
+                    // (At the accessibility sizes a title wraps, as the home's rows do, rather than cut.)
+                    Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink)
+                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                     if showsStatus {
                         Text(word).font(.eden(size: 13)).foregroundStyle(GStatus.ink(status)).lineLimit(1)
                     }

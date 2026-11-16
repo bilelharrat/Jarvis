@@ -13,13 +13,23 @@ struct IPadHome: View {
     static let sidebarWidth: CGFloat = 300
     static let paneWidth: CGFloat = 440
     static let minSession: CGFloat = 520
+    /// The narrowest a pane gets to leave the session its width.
+    static let minPane: CGFloat = 300
+
+    /// The columns at `width`: whether the sidebar fits, and the pane's width (narrower than
+    /// its 440 when the session would be under minSession: an 11-inch iPad in portrait).
+    static func layout(width: CGFloat, pane: Bool) -> (sidebar: Bool, pane: CGFloat) {
+        let paneWide = pane ? min(paneWidth, max(minPane, width - minSession)) : 0
+        return (width - paneWide - sidebarWidth >= minSession, paneWide)
+    }
 
     var body: some View {
         @Bindable var store = store
         GeometryReader { geo in
         // The session keeps at least minSession wide: with a pane open on a narrower iPad (or
         // in portrait) the sidebar steps aside, and comes back when the pane shuts.
-        let fits = geo.size.width - (store.pane == nil ? 0 : Self.paneWidth) - Self.sidebarWidth >= Self.minSession
+        let columns = Self.layout(width: geo.size.width, pane: store.pane != nil)
+        let fits = columns.sidebar
         ZStack {
             EdenBackground()
             HStack(spacing: 0) {
@@ -40,7 +50,7 @@ struct IPadHome: View {
                 .frame(maxWidth: .infinity)
                 if let pane = store.pane {
                     PaneColumn(pane: pane)
-                        .frame(width: Self.paneWidth)
+                        .frame(width: columns.pane)
                         .transition(.move(edge: .trailing))
                 }
             }

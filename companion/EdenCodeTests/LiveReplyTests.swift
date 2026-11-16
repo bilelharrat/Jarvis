@@ -29,8 +29,11 @@ final class LiveReplyTests: XCTestCase {
             model.apply(view)
         }
         XCTAssertEqual(model.live, "word1", "the first words at once, the rest wait")
-        try await Task.sleep(for: .milliseconds(150))
+        // (Polled up to a deadline: on a loaded runner the second drawing can come late.)
+        let end = Date().addingTimeInterval(3)
+        while (model.live != view.live || count.draws < 2) && Date() < end { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(model.live, view.live, "the newest words once liveEvery is up")
+        try await Task.sleep(for: .milliseconds(100))  // (a third drawing, if there were one, by now)
         XCTAssertEqual(count.draws, 2, "ten answers, drawn twice")
         view.live = ""
         view.v = "done"

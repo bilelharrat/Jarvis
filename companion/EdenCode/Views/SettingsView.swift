@@ -11,6 +11,7 @@ struct SettingsView: View {
         Form {
             Section {
                 ForEach(store.macs, id: \.baseURL) { mac in
+                    let inUse = store.current.map { PairingStore.same($0, mac) } ?? false
                     Button { store.select(mac) } label: {
                         HStack {
                             Image(systemName: "desktopcomputer").foregroundStyle(EdenTheme.accent)
@@ -20,11 +21,15 @@ struct SettingsView: View {
                                     .font(.caption).foregroundStyle(EdenTheme.muted)
                             }
                             Spacer()
-                            if store.current.map({ PairingStore.same($0, mac) }) ?? false {
+                            if inUse {
                                 Image(systemName: "checkmark").foregroundStyle(EdenTheme.accent)
+                                    .accessibilityHidden(true)
                             }
                         }
                     }
+                    // (VoiceOver says which Mac is in use: the checkmark alone said nothing.)
+                    .accessibilityAddTraits(inUse ? .isSelected : [])
+                    .accessibilityValue(inUse ? "In use" : "")
                     .swipeActions { Button("Unpair", role: .destructive) { removing = mac } }
                 }
                 Button { store.showPairing = true } label: { Label("Pair another Mac", systemImage: "plus").foregroundStyle(EdenTheme.accent) }
@@ -44,6 +49,18 @@ struct SettingsView: View {
                 Toggle("Live Activities for running sessions", isOn: $store.liveActivitiesOn)
             } header: {
                 heading("Lock Screen")
+            }
+            // (The iPad: the Mac's own window, or the iPad's layout. "Use the iPad Layout" on the
+            // window's error turns it off; this turns it back on once the Mac is updated.)
+            if UIDevice.current.userInterfaceIdiom == .pad && !store.demo {
+                Section {
+                    Toggle("Show your Mac’s Eden Code window", isOn: $store.useMacWindow)
+                } header: {
+                    heading("iPad")
+                } footer: {
+                    Text("Off: the iPad’s own layout. Your Mac’s window needs Eden Code updated on your Mac.")
+                        .foregroundStyle(EdenTheme.muted)
+                }
             }
             // (On the iPhone it's the Usage page's, from its button on the home: the iPad keeps it here.)
             if let usage = store.usage, store.split {
