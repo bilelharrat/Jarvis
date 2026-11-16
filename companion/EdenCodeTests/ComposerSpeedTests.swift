@@ -298,20 +298,22 @@ final class ComposerSpeedTests: XCTestCase {
     /// The view in a window of its own over the app's, settled, its field focused.
     private func show(_ view: some View) async throws -> UIView {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        // The keyboard up and the list scrolled to the newest for it (SessionScreen does that
+        // on keyboardDidShow): on a busy Mac that came during the counting, as a scroll phase
+        // that redrew the screen (2026-11-11: "__scrollPhase changed" under a load of 600).
+        // (Listened for from before the screen shows: a screen that takes the keyboard itself,
+        // the full-screen search, has it up before its field is asked.)
+        let keyboard = Task { @MainActor in
+            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardDidShowNotification) { return true }
+            return false
+        }
+        try await Task.sleep(for: .milliseconds(50))  // (listening before anything asks for it)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         self.window = window
         try await Task.sleep(for: .milliseconds(1200))  // the first answer, the transcript laid out
         let field = try XCTUnwrap(Self.field(in: window), "no text field on screen")
-        // The keyboard up and the list scrolled to the newest for it (SessionScreen does that
-        // on keyboardDidShow): on a busy Mac that came during the counting, as a scroll phase
-        // that redrew the screen (2026-11-11: "__scrollPhase changed" under a load of 600).
-        let keyboard = Task { @MainActor in
-            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardDidShowNotification) { return true }
-            return false
-        }
-        try await Task.sleep(for: .milliseconds(50))  // (listening before the field asks for it)
         XCTAssertTrue(field.becomeFirstResponder())
         let timeout = Task { try await Task.sleep(for: .seconds(6)); keyboard.cancel() }
         let shown = await keyboard.value

@@ -29,11 +29,12 @@ final class SweepUITests: EdenUITestCase {
     /// R3-87: VoiceOver hears which Mac is in use (the row is selected, its value says so).
     func testSettingsSaysWhichMacIsInUse() throws {
         launch("settings")
-        let inUse = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Demo MacBook Air")).firstMatch
+        // (The Settings rows, "<Mac>, <address> · <fingerprint>": not the home's Mac line behind the sheet.)
+        let inUse = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo MacBook Air,")).firstMatch
         XCTAssertTrue(inUse.waitForExistence(timeout: 10))
         XCTAssertTrue(inUse.isSelected, "the Mac in use isn't marked for VoiceOver")
         XCTAssertEqual(inUse.value as? String, "In use")
-        let other = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Demo Mac Studio")).firstMatch
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo Mac Studio,")).firstMatch
         XCTAssertTrue(other.exists)
         XCTAssertFalse(other.isSelected)
     }
