@@ -7,10 +7,11 @@ fake that answers the way app/browser-agent.js does."""
 
 from types import SimpleNamespace
 
+from test_browser_agent import TabWindow, Tasks, handlers, text_of
+
 from jarvis import brain, browser_agent, code_tools
 from jarvis.browser_agent import CodeSession, find_lines
 from jarvis.hub import Hub, tool_label
-from tests.test_browser_agent import TabWindow, Tasks, handlers, text_of
 
 
 async def test_with_the_pane_open_a_session_works_in_the_tab_on_show():
