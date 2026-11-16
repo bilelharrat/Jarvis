@@ -15,6 +15,8 @@ struct AttachMenu<Content: View>: View {
     @State private var choosingPhotos = false
     @State private var choosingFiles = false
     @State private var picked: [PhotosPickerItem] = []
+    /// The input bar's files, where a Files pick that failed is said (BigFiles.importFailed).
+    @Environment(\.attachFiles) private var attachFiles
 
     /// Every kind of file (public.item covers documents, archives, audio and video).
     static var fileTypes: [UTType] { [.item] }
@@ -32,7 +34,10 @@ struct AttachMenu<Content: View>: View {
         .photosPicker(isPresented: $choosingPhotos, selection: $picked, maxSelectionCount: max(1, room),
                       matching: .any(of: [.images, .videos]))
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result, !urls.isEmpty { onFiles(urls) }
+            switch result {
+            case .success(let urls): if !urls.isEmpty { onFiles(urls) }
+            case .failure(let error): attachFiles?.importFailed(error)
+            }
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
@@ -55,6 +60,8 @@ struct AttachmentChips: View {
     let files: BigFiles
     /// A message waits for the uploads (send was pressed).
     var waiting = false
+    /// Its words, shown while they wait (they left the box when send was pressed).
+    var message: String? = nil
 
     var body: some View {
         let items = files.items
@@ -75,12 +82,22 @@ struct AttachmentChips: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
                 } else if waiting && files.uploading {
-                    Text("Sends when the uploads finish.")
+                    Text(Self.waitingLine(message))
                         .font(.eden(size: 12))
                         .foregroundStyle(EdenTheme.muted)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.horizontal, 20)
                 }
             }
         }
+    }
+
+    /// Under the chips while a message waits for its uploads: what it says, so the words that
+    /// left the box are still on screen.
+    static func waitingLine(_ message: String?) -> String {
+        let words = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return words.isEmpty ? "Sends when the uploads finish." : "Sends when the uploads finish: “\(words)”"
     }
 
     private func row(_ items: [BigFile]) -> some View {
@@ -155,15 +172,48 @@ struct FileChip: View {
         .frame(minHeight: 30)
         .overlay(alignment: .bottom) {
             if file.state == .uploading || file.state == .preparing {
-                ProgressView(value: file.state == .preparing ? 0 : file.fraction)
-                    .progressViewStyle(.linear)
-                    .tint(EdenTheme.accent)
-                    .scaleEffect(x: 1, y: 0.6, anchor: .bottom)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 2)
-                    .accessibilityHidden(true)
+                // (While it's copied in from Photos or iCloud, how long that takes isn't known:
+                // a bar that moves by itself, not one stuck at 0 %.)
+                Group {
+                    if file.determinate {
+                        ProgressView(value: file.fraction)
+                    } else {
+                        IndeterminateBar()
+                    }
+                }
+                .tint(EdenTheme.accent)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 2)
+                .accessibilityHidden(true)
             }
         }
         .gGlass(Capsule())
     }
+}
+
+/// A thin bar whose stripe sweeps across: work under way whose length isn't known.
+struct IndeterminateBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            GeometryReader { geo in
+                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+                let width = geo.size.width * 0.3
+                Capsule().fill(.tint.opacity(0.2))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(.tint)
+                            .frame(width: width)
+                            .offset(x: reduceMotion ? (geo.size.width - width) / 2 : (geo.size.width + width) * phase - width)
+                    }
+                    .clipShape(Capsule())
+            }
+        }
+        .frame(height: 2.5)
+    }
+}
+
+extension EnvironmentValues {
+    /// The input bar's files, for an attach menu to say when Files couldn't hand a pick over.
+    @Entry var attachFiles: BigFiles? = nil
 }

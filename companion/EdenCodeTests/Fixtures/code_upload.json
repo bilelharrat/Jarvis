@@ -1,0 +1,13 @@
+{
+  "source": "Eden Code feat/big-files 2cc0907, src/eden_code/companion_api.py code_upload: each answer as it writes it (status, body)",
+  "replies": {
+    "took": {"status": 200, "body": {"ok": true, "upload": "Zq3v0m2bS1pO9xV4Yk7wQg", "have": 4194304}},
+    "offset": {"status": 409, "body": {"error": "offset", "upload": "Zq3v0m2bS1pO9xV4Yk7wQg", "have": 8388608}},
+    "done": {"status": 200, "body": {"ok": true, "upload": "Zq3v0m2bS1pO9xV4Yk7wQg", "done": true, "path": "/Users/me/Documents/Eden Code/From iPhone/clip 2.mov", "name": "clip 2.mov"}},
+    "gone": {"status": 404, "body": {"error": "no such upload: start again"}},
+    "too_many": {"status": 429, "body": {"error": "too many uploads at once"}},
+    "size": {"status": 400, "body": {"error": "size: up to 4 GB"}},
+    "bad_offset": {"status": 400, "body": {"error": "offset"}},
+    "couldnt_save": {"status": 503, "body": {"error": "couldn't save"}}
+  }
+}

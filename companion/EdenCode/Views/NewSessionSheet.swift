@@ -10,7 +10,8 @@ struct NewSessionScreen: View {
     @Environment(EdenCodeStore.self) private var store
     @State private var project = ""
     /// What's typed in the input bar (only its field reads the text: a key doesn't draw this screen).
-    @State private var draft = ComposerDraft()
+    /// Kept by the store, so a new text size (which builds every screen again) doesn't clear it.
+    private var draft: ComposerDraft { store.draft("new") }
     @State private var mode = "ask"
     @State private var model: PhoneOptions.Model?
     @State private var isolated = false
@@ -62,6 +63,7 @@ struct NewSessionScreen: View {
         }
         .background { EdenBackground() }
         .toolbar(.hidden, for: .navigationBar)
+        .environment(\.attachFiles, files)
         .onAppear(perform: pickDefaults)
         .onChange(of: store.options.projects) { _, _ in pickDefaults() }
         .onChange(of: dictation.heard) { _, heard in if !heard.isEmpty { draft.text = heard } }
@@ -226,7 +228,8 @@ struct NewSessionScreen: View {
 
     private func start() {
         guard let backend = store.backend, !starting else { return }
-        let prompt = draft.text.trimmed
+        let typed = draft.text
+        let prompt = typed.trimmed
         guard !project.isEmpty else { problem = "Choose a project first."; return }
         let chosen = files.claim()
         guard !prompt.isEmpty || !pictures.isEmpty || !chosen.isEmpty else { return }
@@ -249,12 +252,20 @@ struct NewSessionScreen: View {
                 guard !prompt.isEmpty || !attached.isEmpty || !paths.isEmpty else { return }
                 let ok = try await backend.newSession(directory: project, prompt: NewTask.prompt(prompt, pictures: !attached.isEmpty, files: !paths.isEmpty),
                                                       mode: mode, model: model?.ref, isolated: isolated, effort: nil, files: paths)
-                draft.text = ""
-                pictures = []
+                // (What was typed or added while its files uploaded stays.)
+                draft.text = NewTask.draftAfterStart(now: draft.text, sent: typed)
                 files.sent(chosen)
-                if let id = ok.id, !attached.isEmpty { _ = try? await backend.send(id: id, text: "", pictures: attached) }
+                pictures = NewTask.picturesAfterStart(now: pictures, sent: attached, failed: false)
+                // (Pictures that didn't go: the session opens saying so, to attach them there.)
+                var picturesProblem: String?
+                if let id = ok.id, !attached.isEmpty {
+                    picturesProblem = await NewTask.sendPictures(attached, to: id, backend: backend)
+                }
                 await store.refreshHome()
-                if let id = ok.id { store.open(session: id) }
+                if let id = ok.id {
+                    store.open(session: id)
+                    if let picturesProblem { store.sessionModel(id)?.note(picturesProblem) }
+                }
             } catch {
                 files.unclaim(chosen)
                 problem = error is BigFiles.SendProblem ? error.localizedDescription : EdenCodeProblem.describe(error)

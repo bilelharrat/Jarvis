@@ -20,6 +20,8 @@ final class NewTask {
     private(set) var starting = false
     /// Why the last start didn't happen (said above the bar); nil while all is well.
     var problem: String?
+    /// The last start's session began but its pictures didn't reach it: the bar keeps them.
+    private(set) var picturesFailed = false
 
     /// The chip's project when none is chosen yet (or the one chosen went): the one used last.
     func pickProject(_ byUse: [PhoneHome.RecentProject]) {
@@ -60,6 +62,7 @@ final class NewTask {
         guard !words.isEmpty || !pictures.isEmpty || !files.isEmpty else { return nil }
         starting = true
         problem = nil
+        picturesFailed = false
         defer { starting = false }
         let options = store.options
         do {
@@ -69,7 +72,10 @@ final class NewTask {
                 problem = ok.said.isEmpty ? "The session didn’t start." : ok.said
                 return nil
             }
-            if let id = ok.id, !pictures.isEmpty { _ = try? await backend.send(id: id, text: "", pictures: pictures) }
+            if let id = ok.id, !pictures.isEmpty, let why = await Self.sendPictures(pictures, to: id, backend: backend) {
+                picturesFailed = true
+                problem = why
+            }
             await store.refreshHome()
             if let id = ok.id { store.freshSession = id }
             return ok.id ?? 0
@@ -77,6 +83,35 @@ final class NewTask {
             problem = EdenCodeProblem.describe(error)
             return nil
         }
+    }
+
+    /// A new session's pictures, sent after it started: nil once they went, else what to tell
+    /// the owner (the session started; its pictures are still in the bar).
+    static func sendPictures(_ pictures: [CodeAttachment], to id: Int, backend: any CodeBackend) async -> String? {
+        do {
+            let ok = try await backend.send(id: id, text: "", pictures: pictures)
+            if ok.ok { return nil }
+            return picturesProblem(ok.said.isEmpty ? nil : ok.said)
+        } catch {
+            return picturesProblem(EdenCodeProblem.describe(error))
+        }
+    }
+
+    nonisolated static func picturesProblem(_ why: String?) -> String {
+        "The session started, but its pictures didn’t go" + (why.map { ": \($0)" } ?? ".") + " Open it and send them there."
+    }
+
+    /// What's left in the box once a start went: what was typed since (the words sent go).
+    nonisolated static func draftAfterStart(now: String, sent: String) -> String {
+        if now == sent { return "" }
+        if now.hasPrefix(sent) { return String(now.dropFirst(sent.count)).trimmingCharacters(in: .whitespacesAndNewlines) }
+        return now
+    }
+
+    /// The pictures left in the bar once a start went: the ones added since (and all of them
+    /// when they didn't reach the session).
+    nonisolated static func picturesAfterStart(now: [CodeAttachment], sent: [CodeAttachment], failed: Bool) -> [CodeAttachment] {
+        failed ? now : now.filter { picture in !sent.contains { $0.id == picture.id } }
     }
 
     /// The first message's words: what was typed; with only pictures, "Look at these

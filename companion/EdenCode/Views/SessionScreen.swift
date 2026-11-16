@@ -15,13 +15,16 @@ struct SessionScreen: View {
     @Environment(EdenCodeStore.self) private var store
     @State private var model: SessionModel?
     /// What's typed in the input bar (only its field reads the text: a key doesn't draw this screen).
-    @State private var draft = ComposerDraft()
+    /// Kept by the store, so a new text size (which builds every screen again) doesn't clear it.
+    private var draft: ComposerDraft { store.draft("session:\(id)") }
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
     /// Videos and documents, uploading from the moment they're picked (BigFiles).
     @State private var files = BigFiles()
     /// A message waits for its files' uploads.
     @State private var waitingForFiles = false
+    /// The words of the message that waits for its uploads (shown under the chips meanwhile).
+    @State private var waitingWords: String?
     @State private var confirmCopy: String?
     /// Cards answered here, hidden before the Mac's next answer drops them.
     @State private var answered: Set<String> = []
@@ -106,6 +109,7 @@ struct SessionScreen: View {
             if EdenDebug.models && chat { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { choosingSettings = true } }
             #endif
         }
+        .environment(\.attachFiles, files)
         .onDisappear {
             if watching { watching = false; model?.stopWatching() }
             dictation.stop()
@@ -610,7 +614,7 @@ struct SessionScreen: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
         }
-        AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles)
+        AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles, message: waitingWords)
     }
 
     private func composer(room: CGFloat) -> some View {
@@ -637,7 +641,7 @@ struct SessionScreen: View {
             if let problem = dictation.problem {
                 Text(problem).font(.eden(size: 12)).foregroundStyle(EdenTheme.failInk)
             }
-            AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles)
+            AttachmentChips(pictures: $pictures, files: files, waiting: waitingForFiles, message: waitingWords)
             EdenComposer(
                 draft: draft,
                 working: model?.working ?? false,
@@ -713,7 +717,8 @@ struct SessionScreen: View {
             var paths: [String] = []
             if !chosen.isEmpty {
                 waitingForFiles = true
-                defer { waitingForFiles = false }
+                waitingWords = message
+                defer { waitingForFiles = false; waitingWords = nil }
                 do {
                     paths = try await files.paths(of: chosen)
                 } catch {

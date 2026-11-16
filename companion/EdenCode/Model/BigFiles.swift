@@ -68,6 +68,10 @@ struct ChunkedUpload: Sendable {
 
     let backend: any CodeBackend
     var pieceBytes = ChunkedUpload.pieceBytes
+    /// The smallest a piece gets: a piece that times out (a slow uplink can't send 4 MiB inside
+    /// a request's 180 s) is tried again at half the size, down to this. The Mac takes any piece
+    /// up to 4 MiB.
+    var smallestPiece = 256 * 1024
     /// Tries of one piece after the first.
     var retries = 4
     /// Starts from 0 after a 404.
@@ -77,6 +81,13 @@ struct ChunkedUpload: Sendable {
     struct Uploaded: Equatable, Sendable {
         var path: String
         var name: String
+    }
+
+    /// Where an upload the Mac has part of stands: its id and the bytes the Mac confirmed. A
+    /// retry goes on from there (the Mac's 409 corrects it, its 404 starts again from 0).
+    struct Resume: Equatable, Sendable {
+        var upload: String
+        var offset: Int
     }
 
     static func backoff(_ failure: Int) -> Duration { .seconds(min(16, 1 << max(0, failure - 1))) }
@@ -89,8 +100,11 @@ struct ChunkedUpload: Sendable {
         }
     }
 
-    /// Uploads the file at `file` as `name`; `progress` hears the bytes the Mac has.
-    func run(file: URL, name: String, progress: @escaping @Sendable (Int) async -> Void = { _ in }) async throws -> Uploaded {
+    /// Uploads the file at `file` as `name`, from `resume` when the Mac has part of it already;
+    /// `progress` hears the bytes the Mac has, `resumable` where to go on from if it stops.
+    func run(file: URL, name: String, from resume: Resume? = nil,
+             progress: @escaping @Sendable (Int) async -> Void = { _ in },
+             resumable: @escaping @Sendable (Resume) async -> Void = { _ in }) async throws -> Uploaded {
         let handle: FileHandle
         do { handle = try FileHandle(forReadingFrom: file) } catch { throw UploadProblem.unreadable }
         defer { try? handle.close() }
@@ -100,13 +114,18 @@ struct ChunkedUpload: Sendable {
 
         var offset = 0
         var upload: String?
+        if let resume, (0..<size).contains(resume.offset) {
+            offset = resume.offset
+            upload = resume.upload
+        }
         var failures = 0, restarted = 0, unmoved = 0
+        var pieceSize = pieceBytes
         while true {
             try Task.checkCancellation()
             let piece: Data
             do {
                 try handle.seek(toOffset: UInt64(offset))
-                piece = try handle.read(upToCount: min(pieceBytes, size - offset)) ?? Data()
+                piece = try handle.read(upToCount: min(pieceSize, size - offset)) ?? Data()
             } catch {
                 throw UploadProblem.unreadable
             }
@@ -131,6 +150,8 @@ struct ChunkedUpload: Sendable {
                 case _ where Self.worthRetrying(error):
                     failures += 1
                     guard failures <= retries else { throw error }
+                    // (Too slow for the piece: smaller ones, each inside the request's time.)
+                    if error == .timedOut { pieceSize = max(min(smallestPiece, pieceSize), pieceSize / 2) }
                     try await pause(Self.backoff(failures))
                     continue
                 default:
@@ -149,6 +170,7 @@ struct ChunkedUpload: Sendable {
                 guard unmoved <= 3 else { throw UploadProblem.stuck }
                 upload = id
                 offset = have
+                await resumable(Resume(upload: id, offset: have))
                 await progress(have)
             }
         }
@@ -179,6 +201,12 @@ final class BigFile: Identifiable {
     /// Claimed by a message that waits for it (send pressed while it uploads).
     var claimed = false
     @ObservationIgnored var local: URL?
+    /// The Mac's part of it, when an upload stopped part way: a retry goes on from there.
+    @ObservationIgnored var resume: ChunkedUpload.Resume?
+    /// The copy from Photos or Files under way (stopped when the chip is removed).
+    @ObservationIgnored var preparingTask: Task<Void, Never>?
+    /// When the copy began: one that never ends fails after BigFiles.prepareLimit.
+    @ObservationIgnored let preparingSince = Date()
 
     init(name: String, type: UTType?) {
         self.name = name
@@ -209,6 +237,16 @@ final class BigFile: Identifiable {
     }
 
     var fraction: Double { size > 0 ? min(1, Double(sent) / Double(size)) : 0 }
+
+    /// The chip's bar shows how far it is only while it uploads (or waits with part of it on
+    /// the Mac); while it's copied in, how long that takes isn't known.
+    var determinate: Bool {
+        switch state {
+        case .preparing: false
+        case .waiting: sent > 0
+        default: true
+        }
+    }
 
     var sizeText: String { size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file) : "" }
 
@@ -252,9 +290,13 @@ final class BigFiles {
     @ObservationIgnored private var backend: (any CodeBackend)?
     /// How a file is uploaded (the tests' quick pauses).
     @ObservationIgnored var uploader: @MainActor (any CodeBackend) -> ChunkedUpload = { ChunkedUpload(backend: $0) }
+    /// Time to finish an upload with the app in the background (the tests count it).
+    @ObservationIgnored var background: BackgroundTime = .app
+    /// How long a file may take to be copied in before it's said it couldn't be.
+    @ObservationIgnored var prepareLimit: TimeInterval = 600
 
-    /// Once a launch (a screen's state is made again each time its view is).
-    private static let swept: Void = sweep()
+    /// Once a launch (a screen's state is made again each time its view is), off the main thread.
+    private static let swept: Void = { sweepInBackground() }()
 
     init() {
         _ = Self.swept
@@ -302,6 +344,7 @@ final class BigFiles {
     }
 
     func couldNotPrepare(_ file: BigFile, _ why: String) {
+        file.preparingTask = nil
         file.state = .failed(why)
     }
 
@@ -319,16 +362,26 @@ final class BigFiles {
         let taken = Array(urls.prefix(max(0, room)))
         for url in taken {
             let file = preparing(name: url.lastPathComponent, type: UTType(filenameExtension: url.pathExtension), backend: backend)
-            Task.detached(priority: .userInitiated) {
+            file.preparingTask = Task.detached(priority: .userInitiated) { [weak self] in
                 do {
                     let copy = try AttachmentCopy.copy(scoped: url)
-                    await self.ready(file, at: copy)
+                    await self?.ready(file, at: copy)
+                } catch is CancellationError {
+                    // (removed while it was copied: the copy went with it)
                 } catch {
-                    await self.couldNotPrepare(file, UploadProblem.unreadable.errorDescription ?? "")
+                    await self?.couldNotPrepare(file, UploadProblem.unreadable.errorDescription ?? "")
                 }
             }
         }
         if urls.count > taken.count { problem = UploadProblem.tooMany.errorDescription }
+    }
+
+    /// The Files app couldn't hand the files over (an iCloud file that didn't download): said
+    /// under the chips, not dropped without a word.
+    func importFailed(_ error: Error) {
+        if (error as? CocoaError)?.code == .userCancelled { return }
+        let why = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        problem = "Couldn’t open that file. \(why)"
     }
 
     /// Picked in Photos: pictures come back to be sent inline as JPEGs, as before
@@ -340,10 +393,13 @@ final class BigFiles {
             guard Self.isVideo(item.supportedContentTypes) else { pictures.append(item); continue }
             let type = item.supportedContentTypes.first { $0.conforms(to: .movie) }
             let file = preparing(name: "Video", type: type ?? .movie, backend: backend)
-            Task {
+            file.preparingTask = Task {
                 do {
                     guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw UploadProblem.unreadable }
+                    if Task.isCancelled { BigFiles.delete(movie.url); return }
                     ready(file, at: movie.url)
+                } catch is CancellationError {
+                    // (removed while it was copied)
                 } catch {
                     couldNotPrepare(file, "Couldn’t read this video from Photos.")
                 }
@@ -361,6 +417,9 @@ final class BigFiles {
 
     func remove(_ file: BigFile) {
         if current?.id == file.id { current?.task.cancel() }
+        // (Still being copied in: the copy stops, and what it wrote goes.)
+        file.preparingTask?.cancel()
+        file.preparingTask = nil
         items.removeAll { $0 === file }
         if let local = file.local { Self.delete(local) }
         file.local = nil
@@ -368,9 +427,10 @@ final class BigFiles {
         pump()
     }
 
+    /// Tried again from where the Mac has it (the bytes it confirmed), not from the start.
     func retry(_ file: BigFile) {
         guard file.failure != nil, file.local != nil else { return }
-        file.sent = 0
+        file.sent = file.resume?.offset ?? 0
         file.state = .waiting
         problem = nil
         pump()
@@ -405,6 +465,12 @@ final class BigFiles {
         while true {
             try Task.checkCancellation()
             let kept = files.filter { file in items.contains { $0 === file } }
+            // A copy that never ends (Photos or iCloud never hands it over) fails, so the send
+            // stops waiting with a reason.
+            for file in kept where file.state == .preparing && Date().timeIntervalSince(file.preparingSince) > prepareLimit {
+                file.preparingTask?.cancel()
+                couldNotPrepare(file, "It didn’t get ready to upload. Remove it and pick it again.")
+            }
             if let failed = kept.first(where: { $0.failure != nil }) {
                 throw SendProblem.didNotUpload(name: failed.name, why: failed.failure ?? "")
             }
@@ -441,16 +507,24 @@ final class BigFiles {
             return pump()
         }
         next.state = .uploading
-        next.sent = 0
+        next.sent = next.resume?.offset ?? 0
         let upload = uploader(backend)
         let id = next.id
+        let resume = next.resume
+        // (Leaving the app mid-upload: iOS gives it time to finish, or to get as far as it can;
+        // a retry goes on from there.)
+        let endTime = background.begin("Eden Code upload")
         let task = Task { [weak self, weak next] in
+            defer { endTime() }
             let name = next?.name ?? local.lastPathComponent
             do {
-                let done = try await upload.run(file: local, name: name) { sent in
+                let done = try await upload.run(file: local, name: name, from: resume, progress: { sent in
                     await MainActor.run { next?.sent = sent }
-                }
+                }, resumable: { place in
+                    await MainActor.run { next?.resume = place }
+                })
                 if let next, next.local != nil {
+                    next.resume = nil
                     next.state = .done(path: done.path)
                     // On the Mac now: the copy here isn't needed.
                     Self.delete(local)
@@ -488,16 +562,27 @@ final class BigFiles {
         }
     }
 
-    /// Copies left by a session that ended mid-upload (a day old or more).
-    nonisolated static func sweep() {
+    /// Copies left by an earlier launch (the app ended mid-upload): every one made before
+    /// `before` (this launch's first screen with an input bar; a pick since is this launch's own).
+    nonisolated static func sweep(before: Date = Date().addingTimeInterval(-86_400)) {
+        lastSweepOnMain = Thread.isMainThread
         let fm = FileManager.default
         guard let folders = try? fm.contentsOfDirectory(at: AttachmentCopy.root, includingPropertiesForKeys: [.creationDateKey]) else { return }
-        let old = Date().addingTimeInterval(-86_400)
         for folder in folders {
             let made = (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            if made < old { try? fm.removeItem(at: folder) }
+            if made < before { try? fm.removeItem(at: folder) }
         }
     }
+
+    /// The launch's sweep, off the main thread: deleting multi-GB copies doesn't hold the first frame.
+    @discardableResult
+    nonisolated static func sweepInBackground() -> Task<Void, Never> {
+        let now = Date()
+        return Task.detached(priority: .utility) { sweep(before: now) }
+    }
+
+    /// Whether the last sweep ran on the main thread (the tests).
+    nonisolated(unsafe) static var lastSweepOnMain: Bool?
 }
 
 /// Where picked files are copied: a folder each in tmp/EdenCodeUploads, named as picked.
@@ -506,15 +591,33 @@ enum AttachmentCopy {
         FileManager.default.temporaryDirectory.appending(path: "EdenCodeUploads", directoryHint: .isDirectory)
     }
 
+    /// A copy's protection: readable while the phone is unlocked, or while the upload has it open.
+    static let protection = FileProtectionType.completeUnlessOpen
+
+    /// Copied a piece at a time (stopped, and what it wrote deleted, when its task is
+    /// cancelled), readable only while the phone is unlocked or the upload has it open.
     static func copy(_ source: URL, name: String? = nil) throws -> URL {
+        let fm = FileManager.default
         let folder = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = (name ?? source.lastPathComponent).trimmingCharacters(in: .whitespaces)
         let destination = folder.appending(path: name.isEmpty ? "file" : name)
         do {
-            try FileManager.default.copyItem(at: source, to: destination)
+            let input = try FileHandle(forReadingFrom: source)
+            defer { try? input.close() }
+            guard fm.createFile(atPath: destination.path, contents: nil, attributes: [.protectionKey: protection]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            let output = try FileHandle(forWritingTo: destination)
+            defer { try? output.close() }
+            while true {
+                try Task.checkCancellation()
+                let piece = try autoreleasepool { try input.read(upToCount: 4 * 1024 * 1024) } ?? Data()
+                if piece.isEmpty { break }
+                try output.write(contentsOf: piece)
+            }
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            try? fm.removeItem(at: folder)
             throw error
         }
         return destination
@@ -536,6 +639,28 @@ struct PickedMovie: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { received in
             PickedMovie(url: try AttachmentCopy.copy(received.file))
+        }
+    }
+}
+
+/// Time iOS gives an upload to finish once the app leaves the screen (UIApplication's
+/// background task), or the tests' stand-in that counts. `begin` hands back how to end it.
+struct BackgroundTime: Sendable {
+    var begin: @MainActor @Sendable (String) -> @MainActor @Sendable () -> Void
+
+    static let app = BackgroundTime { name in
+        let hold = Hold()
+        // (Out of time: what's on the Mac stays, and a retry goes on from it.)
+        hold.id = UIApplication.shared.beginBackgroundTask(withName: name) { MainActor.assumeIsolated { hold.end() } }
+        return { hold.end() }
+    }
+
+    final class Hold: @unchecked Sendable {
+        var id = UIBackgroundTaskIdentifier.invalid
+        @MainActor func end() {
+            guard id != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
         }
     }
 }

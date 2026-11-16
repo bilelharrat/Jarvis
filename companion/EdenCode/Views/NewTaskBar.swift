@@ -15,7 +15,8 @@ struct NewTaskBar: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var draft = ComposerDraft()
+    /// Kept by the store, so a new text size (which builds every screen again) doesn't clear it.
+    private var draft: ComposerDraft { store.draft("newtask") }
     @State private var dictation = Dictation()
     @State private var pictures: [CodeAttachment] = []
     /// Videos and documents, uploading from the moment they're picked.
@@ -73,6 +74,7 @@ struct NewTaskBar: View {
         .padding(.horizontal, 12)
         .animation(.easeOut(duration: 0.2), value: focused)
         .animation(.easeOut(duration: 0.2), value: draft.blank)
+        .environment(\.attachFiles, files)
         .onAppear(perform: pickProject)
         .onChange(of: store.options.projects) { _, _ in pickProject() }
         .onChange(of: store.newTaskFocus) { _, _ in
@@ -265,8 +267,9 @@ struct NewTaskBar: View {
                 files.unclaim(chosen)
                 return
             }
-            if draft.text == prompt { draft.text = "" }
-            pictures = []
+            // (What was typed or added while its files uploaded stays for the next one.)
+            draft.text = NewTask.draftAfterStart(now: draft.text, sent: prompt)
+            pictures = NewTask.picturesAfterStart(now: pictures, sent: attached, failed: store.newTask.picturesFailed)
             files.sent(chosen)
             focused = false
             // Lit for a moment at the top of Working, then as the others.
