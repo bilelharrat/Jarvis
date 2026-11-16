@@ -79,6 +79,18 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
+class OptionalStaticFiles(StaticFiles):
+    """A folder that may not be there: app/node_modules before an npm install, or a build
+    that left hand tracking's or the terminal's files out. Its paths answer 404 then, as any
+    missing file does; Starlette's own check raised RuntimeError on the first request (a 500
+    and a traceback in the log for each page that asked)."""
+
+    async def check_config(self) -> None:
+        if self.directory is not None and not Path(self.directory).is_dir():
+            return
+        await super().check_config()
+
+
 WEB_DIR = Path(__file__).parent / "web"
 VISION_DIR = packaged.app_dir() / "node_modules" / "@mediapipe" / "tasks-vision"
 XTERM_DIR = packaged.app_dir() / "node_modules" / "@xterm"
@@ -451,8 +463,8 @@ def create_app(
             *getattr(hub, "routes", ()),  # the feature modules' own (hub.register_route)
             WebSocketRoute("/ws", socket),
             Mount("/static", FreshStaticFiles(directory=WEB_DIR)),
-            Mount("/vision", StaticFiles(directory=VISION_DIR, check_dir=False)),
-            Mount("/xterm", StaticFiles(directory=XTERM_DIR, check_dir=False)),
+            Mount("/vision", OptionalStaticFiles(directory=VISION_DIR, check_dir=False)),
+            Mount("/xterm", OptionalStaticFiles(directory=XTERM_DIR, check_dir=False)),
         ],
         lifespan=lifespan,
     )
