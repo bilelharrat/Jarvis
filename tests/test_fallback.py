@@ -631,7 +631,7 @@ async def test_claudes_limit_moves_a_session_to_gemini_where_it_carries_on(
     said = " ".join(t for r, t in shown if r == "system")
     assert "Ended with an error" not in said
     assert "moved to google/gemini-2.5-pro · Gemini to carry on" in said
-    assert "takes it back to Opus 5.5" in said
+    assert "takes it back to" not in said  # (it stays on the fallback: below)
     # …and the move waits on the session for the next receipt (code_receipts), never silent.
     assert [(m["from"], m["to"], m["why"]) for m in task.fallbacks] == [
         ("Opus 5.5", "google/gemini-2.5-pro · Gemini", "its usage limit or a rate limit")
@@ -644,17 +644,16 @@ async def test_claudes_limit_moves_a_session_to_gemini_where_it_carries_on(
     assert await until(lambda: len(fallback.queries) == 2 and task.status == "waiting")
     assert fallback.queries[-1] == "and the signup page" and len(Limited.made) == 2
 
-    # Claude's limit resets: the next message takes the session back to Opus.
+    # Claude's limit resets: the session still stays on Gemini (since 42272362 a session the
+    # fallback took over is never moved back by itself; picking Claude again is the owner's).
     Limited.limited = False
     hub._claude_down_at -= 3 * 3600  # hit hours ago...
     hub._claude_back_at = time.time() - 1  # ... and reset a second ago
     assert hub.tasks.send(task.id, "and add a test")
-    assert await until(lambda: task.result == "Claude again." and task.status == "waiting")
-    back = Limited.made[-1]
-    assert back.on_claude and back.options.model == "claude-opus-5-5"
-    assert back.queries == ["and add a test"] and back.options.resume == "s"
-    assert task.model_ref == "" and not task.fell_back_from and task.mode == "smart"
-    assert any("back on Opus 5.5" in e["text"] for e in task.transcript if e["role"] == "system")
+    assert await until(lambda: len(fallback.queries) == 3 and task.status == "waiting")
+    assert fallback.queries[-1] == "and add a test" and len(Limited.made) == 2
+    assert task.model_ref == gemini and task.fell_back_from["model"] == "claude-opus-5-5"
+    assert not any("back on" in e["text"] for e in task.transcript if e["role"] == "system")
     hub.tasks.cancel(task.id)
 
 
