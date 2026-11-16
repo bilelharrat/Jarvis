@@ -68,18 +68,22 @@ struct InboxView: View {
 struct CardRow: View {
     var card: PhoneCard
     var session: PhoneSummary?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: card.approval.isQuestion ? "questionmark.bubble.fill" : card.faceID ? "exclamationmark.triangle.fill" : "hand.raised.fill")
-                .font(.eden(size: 16, weight: .semibold))
+                // (Its tile stays 34 pt: the glyph stops at xxxLarge's size, inside it.)
+                .font(.system(size: min(EdenType.scaled(16), EdenType.scaled(16, at: .extraExtraExtraLarge)), weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
                 .background(card.approval.isQuestion ? EdenTheme.accentFill : EdenTheme.orangeFill, in: .rect(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 1) {
-                Text(card.approval.question).font(.eden(size: 15, weight: .medium)).foregroundStyle(EdenTheme.ink).lineLimit(2)
+                Text(card.approval.question).font(.eden(size: 15, weight: .medium)).foregroundStyle(EdenTheme.ink)
+                    // (At the accessibility sizes the question is whole: "Can I add the passke…" at AX5.)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 Text([session?.title, session?.project, card.macOnly ? "Answer on your Mac" : nil].compactMap { $0 }.joined(separator: " · "))
-                    .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted).lineLimit(1)
+                    .font(.eden(size: 13)).foregroundStyle(EdenTheme.muted).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.right").font(.eden(size: 13, weight: .semibold)).foregroundStyle(EdenTheme.chevron)

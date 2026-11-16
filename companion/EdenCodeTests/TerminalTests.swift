@@ -264,6 +264,20 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(Set(TerminalPane.touchKeys.map(\.spoken)).count, TerminalPane.touchKeys.count)
     }
 
+    /// Face ID falls back to the passcode (.deviceOwnerAuthentication); only a phone with no
+    /// passcode at all goes through unchecked, and Settings asks for one there (R2-62).
+    func testOnlyAPhoneWithNoPasscodeGoesThroughUnchecked() {
+        XCTAssertEqual(OwnerCheck.lock(canEvaluate: true, error: nil), .ask)
+        XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: .passcodeNotSet), .noPasscode)
+        XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: .notInteractive), .unavailable)
+        XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: .invalidContext), .unavailable)
+        XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: nil), .unavailable)
+        XCTAssertEqual(OwnerCheck.passcodeNote(.noPasscode, device: "iPhone"),
+                       "Set a passcode on this iPhone so Face ID can protect the terminal and approvals.")
+        XCTAssertNil(OwnerCheck.passcodeNote(.ask, device: "iPhone"))
+        XCTAssertNil(OwnerCheck.passcodeNote(.unavailable, device: "iPhone"))
+    }
+
     func testTheUnlockSaysTheCheckThisPhoneDoes() {
         XCTAssertEqual(TerminalPane.unlockTitle(.faceID), "Unlock with Face ID")
         XCTAssertEqual(TerminalPane.unlockTitle(.touchID), "Unlock with Touch ID")
@@ -271,12 +285,13 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(TerminalPane.unlockSymbol(.touchID), "touchid")
     }
 
-    /// The terminal's text grows with Dynamic Type, up to the app's own cap.
+    /// The terminal's text grows with Dynamic Type, up to its own cap (AX3: the rest of the
+    /// app goes on to AX5).
     func testTheTerminalTextGrowsWithDynamicType() {
         let big = UIFontMetrics(forTextStyle: .body).scaledValue(for: Term.phoneSize, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityLarge))
         XCTAssertGreaterThan(Term.capped(big, base: Term.phoneSize), Term.phoneSize)
         let huge = UIFontMetrics(forTextStyle: .body).scaledValue(for: Term.phoneSize, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
-        XCTAssertEqual(Term.capped(huge, base: Term.phoneSize), EdenType.scaled(Term.phoneSize, at: EdenType.largest), accuracy: 0.01)
+        XCTAssertEqual(Term.capped(huge, base: Term.phoneSize), EdenType.scaled(Term.phoneSize, at: Term.largest), accuracy: 0.01)
         XCTAssertLessThan(Term.grid(CGSize(width: 369, height: 600), size: big).cols,
                           Term.grid(CGSize(width: 369, height: 600), size: Term.phoneSize).cols)
     }

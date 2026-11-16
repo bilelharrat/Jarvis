@@ -228,8 +228,11 @@ struct SessionScreen: View {
             .padding(.horizontal, 12)
             .padding(.vertical, big ? 6 : 3)
             .frame(maxWidth: .infinity, minHeight: 44)
+            .fixedSize(horizontal: false, vertical: big)
             .contentShape(.rect(cornerRadius: 22))
         }
+        // (Its words' own height: at AX5 the pill was cut above and below its lines.)
+        .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
         .modifier(TitlePillGlass(tall: typeSize.isAccessibilitySize))
         .accessibilityLabel("\(title). \(GStatus.word(status))\(project.isEmpty ? "" : ", \(project)")")
         .accessibilityHint("Session actions")

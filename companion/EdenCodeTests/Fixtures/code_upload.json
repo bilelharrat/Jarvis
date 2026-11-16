@@ -1,13 +1,81 @@
 {
-  "source": "Eden Code feat/big-files 2cc0907, src/eden_code/companion_api.py code_upload: each answer as it writes it (status, body)",
+  "source": "Eden Code tests/test_code_upload.py capture_upload_replies: companion_api.code_upload's own answers (status, body) at the real 4 MB piece size; the test's folder reads as /Users/me/Documents. Regenerate: EDEN_WRITE_FIXTURES=1 pytest tests/test_code_upload.py",
   "replies": {
-    "took": {"status": 200, "body": {"ok": true, "upload": "Zq3v0m2bS1pO9xV4Yk7wQg", "have": 4194304}},
-    "offset": {"status": 409, "body": {"error": "offset", "upload": "Zq3v0m2bS1pO9xV4Yk7wQg", "have": 8388608}},
-    "done": {"status": 200, "body": {"ok": true, "upload": "Zq3v0m2bS1pO9xV4Yk7wQg", "done": true, "path": "/Users/me/Documents/Eden Code/From iPhone/clip 2.mov", "name": "clip 2.mov"}},
-    "gone": {"status": 404, "body": {"error": "no such upload: start again"}},
-    "too_many": {"status": 429, "body": {"error": "too many uploads at once"}},
-    "size": {"status": 400, "body": {"error": "size: up to 4 GB"}},
-    "bad_offset": {"status": 400, "body": {"error": "offset"}},
-    "couldnt_save": {"status": 503, "body": {"error": "couldn't save"}}
+    "took": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "upload": "Qjrn2v-6PwNS-anuxZX0cw",
+        "have": 4194304
+      }
+    },
+    "took_again": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "upload": "Qjrn2v-6PwNS-anuxZX0cw",
+        "have": 8388608
+      }
+    },
+    "offset": {
+      "status": 409,
+      "body": {
+        "error": "offset",
+        "upload": "Qjrn2v-6PwNS-anuxZX0cw",
+        "have": 8388608
+      }
+    },
+    "done": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "upload": "Qjrn2v-6PwNS-anuxZX0cw",
+        "done": true,
+        "path": "/Users/me/Documents/Eden Code/From iPhone/clip 2.mov",
+        "name": "clip 2.mov"
+      }
+    },
+    "gone": {
+      "status": 404,
+      "body": {
+        "error": "no such upload: start again"
+      }
+    },
+    "size": {
+      "status": 400,
+      "body": {
+        "error": "size: up to 4 GB"
+      }
+    },
+    "bad_offset": {
+      "status": 400,
+      "body": {
+        "error": "offset"
+      }
+    },
+    "data": {
+      "status": 400,
+      "body": {
+        "error": "data"
+      }
+    },
+    "name": {
+      "status": 400,
+      "body": {
+        "error": "name"
+      }
+    },
+    "too_many": {
+      "status": 429,
+      "body": {
+        "error": "too many uploads at once"
+      }
+    },
+    "couldnt_save": {
+      "status": 503,
+      "body": {
+        "error": "couldn't save"
+      }
+    }
   }
 }

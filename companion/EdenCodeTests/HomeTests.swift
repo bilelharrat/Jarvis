@@ -318,18 +318,43 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(syncs.lists.count, 2, "the list between was synced too")
     }
 
-    /// The app's words grow with Dynamic Type up to AX3 and no further, where RootView stops
-    /// the text size: Font.eden read the phone's setting past it, so at AX4 and AX5 its words
-    /// were drawn bigger than the app's own text styles, and cut.
-    func testTheAppsWordsStopGrowingAtAX3() {
+    /// The app's words grow with every Dynamic Type size, AX4 and AX5 too: the app no longer
+    /// stops at AX3 (R3-85).
+    func testTheAppsWordsGrowThroughAX5() {
         XCTAssertEqual(EdenType.scaled(17, at: .large), 17, accuracy: 0.01)
-        let ax2 = EdenType.scaled(17, at: .accessibilityLarge)
         let ax3 = EdenType.scaled(17, at: .accessibilityExtraLarge)
-        XCTAssertGreaterThan(ax2, 17)
-        XCTAssertGreaterThan(ax3, ax2)
-        XCTAssertEqual(EdenType.scaled(17, at: .accessibilityExtraExtraLarge), ax3, accuracy: 0.01)
-        XCTAssertEqual(EdenType.scaled(17, at: .accessibilityExtraExtraExtraLarge), ax3, accuracy: 0.01)
-        XCTAssertEqual(EdenType.largest, .accessibilityExtraLarge)
+        let ax4 = EdenType.scaled(17, at: .accessibilityExtraExtraLarge)
+        let ax5 = EdenType.scaled(17, at: .accessibilityExtraExtraExtraLarge)
+        XCTAssertGreaterThan(ax3, 17)
+        XCTAssertGreaterThan(ax4, ax3)
+        XCTAssertGreaterThan(ax5, ax4)
+        XCTAssertEqual(EdenType.sizes.first, .xSmall)
+        XCTAssertEqual(EdenType.sizes.last, .accessibility5)
+    }
+
+    /// Settings › Text size moves the device's size a step at a time, within xSmall…AX5; none
+    /// (the default) is the device's own size, and it's kept on the device (R3-85).
+    func testSettingsTextSizeStepsFromTheDevicesSize() {
+        XCTAssertEqual(EdenType.drawn(system: .large, steps: 0), .large)
+        XCTAssertEqual(EdenType.drawn(system: .large, steps: 2), .xxLarge)
+        XCTAssertEqual(EdenType.drawn(system: .large, steps: -1), .medium)
+        XCTAssertEqual(EdenType.drawn(system: .accessibility3, steps: 2), .accessibility5)
+        XCTAssertEqual(EdenType.drawn(system: .accessibility4, steps: 5), .accessibility5)
+        XCTAssertEqual(EdenType.drawn(system: .small, steps: -9), .xSmall)
+        XCTAssertEqual(EdenType.stepRange(system: .large), -3...8)
+        XCTAssertEqual(EdenType.stepRange(system: .accessibility5), -11...0)
+        XCTAssertEqual(EdenType.steps(6, within: .accessibility3), 2)
+        XCTAssertEqual(EdenType.stepsSaid(0), "This iPhone’s size")
+        XCTAssertEqual(EdenType.stepsSaid(0, device: "iPad"), "This iPad’s size")
+        XCTAssertEqual(EdenType.stepsSaid(1), "1 step larger")
+        XCTAssertEqual(EdenType.stepsSaid(3), "3 steps larger")
+        XCTAssertEqual(EdenType.stepsSaid(-2), "2 steps smaller")
+        // Font.eden draws at the size shown: the device's plus the steps.
+        let before = (EdenType.shown.system, EdenType.shown.drawn)
+        defer { EdenType.shown.system = before.0; EdenType.shown.drawn = before.1 }
+        XCTAssertEqual(EdenType.show(system: .large, steps: 3), .xxxLarge)
+        XCTAssertEqual(EdenType.shown.system, .large)
+        XCTAssertEqual(EdenType.scaled(17), EdenType.scaled(17, at: .extraExtraExtraLarge), accuracy: 0.01)
     }
 
     @MainActor

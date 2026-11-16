@@ -84,6 +84,26 @@ xcodebuild -project JarvisCompanion.xcodeproj -scheme JarvisCompanion \
   -destination 'platform=iOS Simulator,name=iPhone 17' test   # unit tests; the UI test skips itself
 ```
 
+Eden Code (scheme EdenCode) has its own suite, unit and UI tests, run on an iPhone and on
+an iPad simulator: the iPad-only UI tests (the split, the terminal pane, the Changes layout,
+Usage in Settings) skip themselves on an iPhone, and the iPhone-only ones on an iPad, so a
+release needs both runs. The script builds once, unsigned, then tests on each in turn:
+
+```sh
+scripts/test-edencode.sh             # iPhone 17 Pro, then iPad Pro 13-inch (M5)
+scripts/test-edencode.sh ipad        # only the iPad (or: iphone)
+# by hand, the same runs:
+xcodebuild -project JarvisCompanion.xcodeproj -scheme EdenCode \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO test
+xcodebuild -project JarvisCompanion.xcodeproj -scheme EdenCode \
+  -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' CODE_SIGNING_ALLOWED=NO test
+```
+
+Its upload tests read `EdenCodeTests/Fixtures/code_upload.json`, the Mac's own answers to
+`POST /api/code/upload`, captured by Eden Code's `tests/test_code_upload.py`
+(`EDEN_WRITE_FIXTURES=1` writes `tests/fixtures/phone/code_upload.json`; copy it here when
+the Mac's answers change).
+
 On a device, run the JarvisCompanion scheme from Xcode with your iPhone selected; the
 Watch app installs with it (or from the Watch app on the iPhone).
 

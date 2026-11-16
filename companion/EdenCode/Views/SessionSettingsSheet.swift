@@ -273,11 +273,10 @@ struct SessionSettingsSheet: View {
 
     /// The bar's title and subtitle: grown with the text as .eden is, but no further than at
     /// xxxLarge, where iOS's own bar titles stop (at the largest sizes the two ran over the
-    /// list and the second was cut, "Applies from the…"). (.eden scales by UIFontMetrics, so
-    /// a .dynamicTypeSize cap doesn't reach it.)
+    /// list and the second was cut, "Applies from the…"). (.eden scales by EdenType, so a
+    /// .dynamicTypeSize cap doesn't reach it.)
     static func barFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        let most = UIFontMetrics.default.scaledValue(for: size, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge))
-        return .system(size: min(UIFontMetrics.default.scaledValue(for: size), most), weight: weight)
+        .system(size: min(EdenType.scaled(size), EdenType.scaled(size, at: .extraExtraExtraLarge)), weight: weight)
     }
 
     /// A section's heading, as 05.css draws it (.pick-h: 15 pt semibold, muted, as written).

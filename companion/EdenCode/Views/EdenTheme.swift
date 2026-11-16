@@ -500,31 +500,78 @@ extension View {
 
 extension Font {
     /// The design's sizes (the mockups' points at the default text size), scaled with the
-    /// owner's Dynamic Type setting, as Apple's text styles scale. RootView redraws the app when
-    /// the setting changes and caps it where the glass layouts still fit (AX3: EdenType).
+    /// owner's text size, as Apple's text styles scale: the phone's Dynamic Type setting and
+    /// Settings' Text size on top of it (EdenType). RootView redraws the app when either changes.
     static func eden(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
         .system(size: EdenType.scaled(size), weight: weight, design: design)
     }
 }
 
-/// Dynamic Type as the app draws it: the owner's text size, no bigger than AX3, where RootView
-/// stops it (.dynamicTypeSize(...accessibility3)). UIFontMetrics on its own reads the phone's
-/// setting past that cap, so at AX4 and AX5 every Font.eden word grew past the app's own text
-/// styles and the glass bars cut them.
+/// The text size the app draws at: the phone's Dynamic Type setting, every size up to AX5,
+/// moved by the steps chosen in Settings › Text size (none by default: the phone's own size).
+/// RootView applies it (.dynamicTypeSize) to the whole app, and Font.eden scales by it.
+/// (UIFontMetrics on its own reads the phone's setting, not the app's, so Font.eden asks here.)
 enum EdenType {
-    /// RootView's largest text size, as UIKit names it.
-    static let largest = UIContentSizeCategory.accessibilityExtraLarge
-    private static let cap = UITraitCollection(preferredContentSizeCategory: largest)
+    /// Every text size, smallest to largest (xSmall … AX5).
+    static let sizes: [DynamicTypeSize] = DynamicTypeSize.allCases
+    /// Where Settings' steps are kept.
+    static let stepsKey = "edencode.textSteps"
 
-    /// `points` at the owner's text size, no further than AX3's.
-    static func scaled(_ points: CGFloat) -> CGFloat {
-        min(UIFontMetrics.default.scaledValue(for: points), UIFontMetrics.default.scaledValue(for: points, compatibleWith: cap))
+    /// The device's own text size and the one drawn, as RootView last set them. Observed:
+    /// a screen whose words use Font.eden draws again when the size changes, Settings' slider
+    /// included, without rebuilding the app around an open sheet.
+    @Observable final class Shown {
+        var system: DynamicTypeSize = .large
+        var drawn: DynamicTypeSize = .large
+    }
+    static let shown = Shown()
+
+    /// RootView's: the device's size and Settings' steps, kept for Font.eden; the size drawn.
+    @discardableResult
+    static func show(system: DynamicTypeSize, steps: Int) -> DynamicTypeSize {
+        let drawn = drawn(system: system, steps: steps)
+        if shown.system != system { shown.system = system }
+        if shown.drawn != drawn { shown.drawn = drawn }
+        return drawn
     }
 
-    /// The same at a given text size (the tests).
+    /// The phone's size moved by `steps`, no smaller than xSmall nor larger than AX5.
+    static func drawn(system: DynamicTypeSize, steps: Int) -> DynamicTypeSize {
+        let at = sizes.firstIndex(of: system) ?? sizes.firstIndex(of: .large)!
+        return sizes[min(max(at + steps, 0), sizes.count - 1)]
+    }
+
+    /// The steps Settings' slider can take from the phone's size: down to xSmall, up to AX5.
+    static func stepRange(system: DynamicTypeSize) -> ClosedRange<Int> {
+        let at = sizes.firstIndex(of: system) ?? sizes.firstIndex(of: .large)!
+        return -at...(sizes.count - 1 - at)
+    }
+
+    /// `steps` within what the slider can take at `system` (the device's size may have moved
+    /// since they were chosen).
+    static func steps(_ steps: Int, within system: DynamicTypeSize) -> Int {
+        let range = stepRange(system: system)
+        return min(max(steps, range.lowerBound), range.upperBound)
+    }
+
+    /// Settings' words for the steps chosen ("iPhone" or "iPad").
+    static func stepsSaid(_ steps: Int, device: String = "iPhone") -> String {
+        switch steps {
+        case 0: "This \(device)’s size"
+        case 1: "1 step larger"
+        case -1: "1 step smaller"
+        case let n where n > 1: "\(n) steps larger"
+        default: "\(-steps) steps smaller"
+        }
+    }
+
+    /// `points` at the size the app draws at.
+    static func scaled(_ points: CGFloat) -> CGFloat {
+        scaled(points, at: UIContentSizeCategory(shown.drawn))
+    }
+
+    /// The same at a given text size (the tests, the capped bars).
     static func scaled(_ points: CGFloat, at size: UIContentSizeCategory) -> CGFloat {
-        let traits = UITraitCollection(preferredContentSizeCategory: size)
-        return min(UIFontMetrics.default.scaledValue(for: points, compatibleWith: traits),
-                   UIFontMetrics.default.scaledValue(for: points, compatibleWith: cap))
+        UIFontMetrics.default.scaledValue(for: points, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
     }
 }

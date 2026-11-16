@@ -192,14 +192,18 @@ final class BigFilesTests: XCTestCase {
         }
     }
 
-    /// The Mac's answers as companion_api.code_upload writes them.
+    /// The Mac's answers, as companion_api.code_upload wrote them (Fixtures/code_upload.json,
+    /// captured by Eden Code's tests/test_code_upload.py), decode as the replies they are; an
+    /// answer with none of them doesn't.
     func testRepliesDecodeAsTheMacWritesThem() throws {
         func reply(_ json: String) throws -> UploadReply {
             try UploadReply(try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)))
         }
-        XCTAssertEqual(try reply(#"{"ok": true, "upload": "k1", "have": 4194304}"#), .took(upload: "k1", have: 4_194_304))
-        XCTAssertEqual(try reply(#"{"error": "offset", "upload": "k1", "have": 8388608}"#), .offset(upload: "k1", have: 8_388_608))
-        XCTAssertEqual(try reply(#"{"ok": true, "upload": "k1", "done": true, "path": "/Users/me/Documents/Eden Code/From iPhone/clip 2.mov", "name": "clip 2.mov"}"#),
+        let replies = try Self.macReplies()
+        XCTAssertEqual(try UploadReply(XCTUnwrap(replies["took"]?["body"])), .took(upload: "Qjrn2v-6PwNS-anuxZX0cw", have: 4_194_304))
+        XCTAssertEqual(try UploadReply(XCTUnwrap(replies["took_again"]?["body"])), .took(upload: "Qjrn2v-6PwNS-anuxZX0cw", have: 8_388_608))
+        XCTAssertEqual(try UploadReply(XCTUnwrap(replies["offset"]?["body"])), .offset(upload: "Qjrn2v-6PwNS-anuxZX0cw", have: 8_388_608))
+        XCTAssertEqual(try UploadReply(XCTUnwrap(replies["done"]?["body"])),
                        .done(path: "/Users/me/Documents/Eden Code/From iPhone/clip 2.mov", name: "clip 2.mov"))
         XCTAssertThrowsError(try reply(#"{"ok": true}"#))
         // code/send's and code/new's files.
@@ -483,14 +487,22 @@ final class BigFilesTests: XCTestCase {
         XCTAssertEqual(AttachmentChips.waitingLine(nil), "Sends when the uploads finish.")
     }
 
-    /// The Mac's own upload answers (Fixtures/code_upload.json, as companion_api.code_upload
-    /// writes them) read as the app expects: a piece taken, a 409, the last piece, and its
-    /// refusals (R3-93).
-    func testTheMacsUploadAnswersReadAsExpected() throws {
+    /// Fixtures/code_upload.json's answers: companion_api.code_upload's own, each as {status,
+    /// body}, written by Eden Code's tests/test_code_upload.py (EDEN_WRITE_FIXTURES=1) and
+    /// copied here unchanged, so a renamed field on the Mac fails here (R3-93).
+    static func macReplies() throws -> JSONValue {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/code_upload.json")
         let fixture = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: url))
+        XCTAssertTrue(fixture["source"]?.stringValue?.contains("test_code_upload.py") == true, "not the captured fixture")
+        return try XCTUnwrap(fixture["replies"])
+    }
+
+    /// The Mac's own upload answers read as the app expects, through the status check
+    /// CodeAPI.codeUpload makes: a piece taken, a 409, the last piece, and its refusals (R3-93).
+    func testTheMacsUploadAnswersReadAsExpected() throws {
+        let replies = try Self.macReplies()
         func reply(_ name: String) throws -> Result<UploadReply, Error> {
-            let found = try XCTUnwrap(fixture["replies"]?[name], name)
+            let found = try XCTUnwrap(replies[name], name)
             let status = try XCTUnwrap(found["status"]?.intValue)
             let body = try XCTUnwrap(found["body"]).encoded()
             return Result {
@@ -499,12 +511,16 @@ final class BigFilesTests: XCTestCase {
                 return try UploadReply(try JSONDecoder().decode(JSONValue.self, from: data))
             }
         }
-        XCTAssertEqual(try reply("took").get(), .took(upload: "Zq3v0m2bS1pO9xV4Yk7wQg", have: 4_194_304))
-        XCTAssertEqual(try reply("offset").get(), .offset(upload: "Zq3v0m2bS1pO9xV4Yk7wQg", have: 8_388_608))
+        XCTAssertEqual(try reply("took").get(), .took(upload: "Qjrn2v-6PwNS-anuxZX0cw", have: 4_194_304))
+        XCTAssertEqual(try reply("took_again").get(), .took(upload: "Qjrn2v-6PwNS-anuxZX0cw", have: 8_388_608))
+        XCTAssertEqual(try reply("offset").get(), .offset(upload: "Qjrn2v-6PwNS-anuxZX0cw", have: 8_388_608))
         XCTAssertEqual(try reply("done").get(), .done(path: "/Users/me/Documents/Eden Code/From iPhone/clip 2.mov", name: "clip 2.mov"))
         XCTAssertThrowsError(try reply("gone").get()) { XCTAssertEqual($0 as? JarvisError, .gone("no such upload: start again")) }
         XCTAssertThrowsError(try reply("too_many").get()) { XCTAssertTrue(ChunkedUpload.worthRetrying(try! XCTUnwrap($0 as? JarvisError))) }
         XCTAssertThrowsError(try reply("size").get()) { XCTAssertEqual($0 as? JarvisError, .rejected("size: up to 4 GB")) }
+        XCTAssertThrowsError(try reply("bad_offset").get()) { XCTAssertEqual($0 as? JarvisError, .rejected("offset")) }
+        XCTAssertThrowsError(try reply("data").get()) { XCTAssertEqual($0 as? JarvisError, .rejected("data")) }
+        XCTAssertThrowsError(try reply("name").get()) { XCTAssertEqual($0 as? JarvisError, .rejected("name")) }
         XCTAssertThrowsError(try reply("couldnt_save").get()) { XCTAssertEqual($0 as? JarvisError, .unavailable) }
     }
 

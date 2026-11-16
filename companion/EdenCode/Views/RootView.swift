@@ -10,6 +10,8 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var store = store
+        // (First: the screens' fonts read it.)
+        let size = EdenType.show(system: typeSize, steps: store.textSteps)
         Group {
             if store.paired {
                 VStack(spacing: 0) {
@@ -33,10 +35,11 @@ struct RootView: View {
         .sheet(isPresented: $store.showPairing) {
             NavigationStack { PairingView(first: false) }
         }
-        // Font.eden scales with Dynamic Type: a new text size redraws everything with it. Past
-        // AX3 the glass bars and the drawer can't hold the words, so it stops there.
+        // The device's text size, every one up to AX5, moved by Settings › Text size (R3-85).
+        // A new device size redraws everything with it; Settings' steps redraw each screen
+        // that uses Font.eden (EdenType.shown is observed), keeping the open sheet up.
         .id(typeSize)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .dynamicTypeSize(size)
     }
 
     /// The App Store's pictures (Debug builds only, -EDENCODEStoreShots): no demo strip.

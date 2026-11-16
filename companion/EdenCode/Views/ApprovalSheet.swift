@@ -476,8 +476,12 @@ struct FitOrScroll<Content: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicatorsFlash(onAppear: true)
-        .frame(height: height.map { min($0, most) })
-        .frame(maxHeight: height == nil ? most : nil)
+        // (Its own height up to `most`, but less when the screen hasn't that much room: at AX5,
+        // past the old AX3 stop, the card, the box and the header together are taller than an
+        // iPhone, and the card's link then ran over Deny and Allow. The words scroll instead.)
+        .frame(minHeight: min(height ?? most, 44), idealHeight: height.map { min($0, most) } ?? most,
+               maxHeight: height.map { min($0, most) } ?? most)
+        .layoutPriority(-1)
     }
 }
 

@@ -86,7 +86,9 @@ struct TerminalPane: View {
     /// The iPhone's way back to the session (on the console's dark bar, or over the lock).
     private func doneButton(dark: Bool) -> some View {
         Button { shell.stopReading(); dismiss?() } label: {
+            // (One word on one line: at AX5 it broke into "Don / e".)
             Text("Done").font(.eden(size: 15, weight: .semibold))
+                .lineLimit(1).fixedSize()
                 .padding(.horizontal, 14).padding(.vertical, 7)
                 .frame(minHeight: 44)
                 .background(Color.white.opacity(dark ? 0.12 : 0), in: .capsule)
@@ -156,7 +158,7 @@ struct TerminalPane: View {
             HStack(spacing: 10) {
                 if phone { doneButton(dark: true) }
                 HStack(spacing: 4) {
-                    Text("zsh 1").font(.system(size: 15, design: .monospaced))
+                    Text("zsh 1").font(.system(size: 15, design: .monospaced)).lineLimit(1).fixedSize()
                     Button { confirmingClose = true } label: {
                         Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
                             .frame(width: 44, height: 44)
@@ -587,10 +589,15 @@ enum Term {
     static let font = font(size)
     static func font(_ size: CGFloat) -> Font { .system(size: size, design: .monospaced) }
 
-    /// A Dynamic Type size for the terminal, no further than AX3's (as the app's own text,
-    /// EdenType): `scaled` is the @ScaledMetric's value, `base` the size it scaled.
+    /// The terminal's largest text size. The rest of the app grows to AX5 (R3-85); the
+    /// terminal stops at AX3, where a portrait iPhone still has about 24 columns (at AX5 it
+    /// would be 15, and every prompt and listing wraps). Zoom stays for more.
+    static let largest = UIContentSizeCategory.accessibilityExtraLarge
+
+    /// A Dynamic Type size for the terminal, no further than `largest`'s: `scaled` is the
+    /// @ScaledMetric's value, `base` the size it scaled.
     static func capped(_ scaled: CGFloat, base: CGFloat) -> CGFloat {
-        min(scaled, EdenType.scaled(base, at: EdenType.largest))
+        min(scaled, EdenType.scaled(base, at: largest))
     }
 
     /// Scrolled to the end (within a line of it): new output keeps it there.

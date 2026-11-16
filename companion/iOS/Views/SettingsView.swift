@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var addressError: String?
     @State private var confirmUnpair = false
     @State private var notifications: UNAuthorizationStatus?
+    /// Whether Face ID (or the passcode) can check the owner for Eden Code here (R2-62).
+    @State private var lock = OwnerCheck.Lock.ask
 
     var body: some View {
         @Bindable var model = model
@@ -126,6 +128,7 @@ struct SettingsView: View {
         }
         .onAppear { address = model.pairing?.address ?? "" }
         .task { notifications = await PushCoordinator.shared.authorization() }
+        .onAppear { lock = OwnerCheck.lock() }
     }
 
     private var macSection: some View {
@@ -157,6 +160,13 @@ struct SettingsView: View {
                 Text(addressError)
                     .font(.footnote)
                     .foregroundStyle(Palette.amber)
+            }
+            if let note = OwnerCheck.passcodeNote(lock, device: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone") {
+                HStack(spacing: Space.s) {
+                    IconTile(symbol: "lock.trianglebadge.exclamationmark", tint: .orange)
+                    Text(note)
+                }
+                .accessibilityElement(children: .combine)
             }
             if let fingerprint = model.pairing?.shortFingerprint {
                 LabeledContent {

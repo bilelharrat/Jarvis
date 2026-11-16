@@ -22,7 +22,10 @@ class EdenUITestCase: XCTestCase {
     @discardableResult
     func launch(_ open: String? = nil, _ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-EDENCODEFixtures", "YES"] + (open.map { ["-EDENCODEOpen", $0] } ?? []) + extra
+        // (Settings › Text size at none, the device's own size, unless the test sets it: a step
+        // a test left would make every later test draw bigger.)
+        let steps = extra.contains("-edencode.textSteps") ? [] : ["-edencode.textSteps", "0"]
+        app.launchArguments = ["-EDENCODEFixtures", "YES"] + (open.map { ["-EDENCODEOpen", $0] } ?? []) + steps + extra
         app.launch()
         if cameUpWithoutTheDemo(app) {
             // (Once more: on a fresh install the app can start without its launch arguments.)

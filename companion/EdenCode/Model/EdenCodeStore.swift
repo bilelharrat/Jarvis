@@ -156,6 +156,11 @@ final class EdenCodeStore {
     var useMacWindow: Bool = UserDefaults.standard.object(forKey: "edencode.macWindow") as? Bool ?? true {
         didSet { UserDefaults.standard.set(useMacWindow, forKey: "edencode.macWindow") }
     }
+    /// Settings › Text size: steps from the device's own text size (0, the default, is the
+    /// device's). Kept on this device; RootView draws the whole app at it (EdenType, R3-85).
+    var textSteps: Int = UserDefaults.standard.integer(forKey: EdenType.stepsKey) {
+        didSet { UserDefaults.standard.set(textSteps, forKey: EdenType.stepsKey) }
+    }
     /// Face ID said yes to the window this time the app is open.
     var windowUnlocked = false
     /// The iPad's Mac window (MacWindowView) is on screen. It has everything live over its own

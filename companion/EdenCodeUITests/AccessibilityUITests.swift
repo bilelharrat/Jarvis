@@ -166,4 +166,77 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertLessThan(title.frame.height, 90, "the title broke inside the word")
         XCTAssertEqual(try findings(.textClipped), [])
     }
+
+    // MARK: - Every text size, and Settings › Text size (R3-85)
+
+    /// Settings' Text size moves the whole app a step at a time on top of the device's size:
+    /// Settings stays open while it moves, the screens behind it draw bigger, and "Use This
+    /// iPhone's Text Size" puts it back.
+    func testSettingsTextSizeMovesTheWholeApp() throws {
+        launch(nil)
+        let sessions = app.staticTexts["Sessions"]
+        XCTAssertTrue(sessions.waitForExistence(timeout: 10))
+        let normal = sessions.frame.height
+        app.terminate()
+
+        launch("settings")
+        let slider = app.sliders["text-size"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 10), "no Text size in Settings")
+        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        XCTAssertTrue(element("This \(device)’s size").exists, "the device's size isn't the default")
+        let heading = app.staticTexts["Text size"]
+        let before = heading.frame.height
+        slider.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertTrue(element("steps larger").waitForExistence(timeout: 5), "the slider didn't move the size")
+        pause(1)
+        shot("settings-text-size-largest")
+        XCTAssertTrue(slider.exists, "Settings closed as the size changed")
+        XCTAssertGreaterThan(heading.frame.height, before * 1.5, "Settings' own words didn't grow")
+        // The screens behind draw at it too: the list's title, once Settings closes.
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(sessions.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(sessions.frame.height, normal * 1.5, "the list didn't grow with Settings' size")
+        app.terminate()
+
+        // Kept on the device, and put back by its button.
+        let again = XCUIApplication()
+        again.launchArguments = ["-EDENCODEFixtures", "YES", "-EDENCODEOpen", "settings"]
+        again.launch()
+        app = again
+        XCTAssertTrue(element("steps larger").waitForExistence(timeout: 10), "the size wasn't kept")
+        let reset = app.buttons["Use This \(device)’s Text Size"]
+        if !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertTrue(element("This \(device)’s size").waitForExistence(timeout: 5), "the button didn't put it back")
+    }
+
+    /// AX5, the largest size, past the app's old AX3 stop: Settings, the Inbox and the iPhone's
+    /// terminal keep their words whole and their buttons on screen.
+    func testSettingsTheInboxAndTheTerminalAtTheLargestTextSize() throws {
+        launch("settings", biggest)
+        XCTAssertTrue(app.sliders["text-size"].waitForExistence(timeout: 10))
+        pause(1)
+        shot("big-settings")
+        XCTAssertTrue(app.buttons["Done"].firstMatch.isHittable, "Settings' Done went off the screen")
+        XCTAssertEqual(try findings(.textClipped), [])
+        app.terminate()
+
+        launch("inbox", biggest)
+        let question = element("Can I add the passkeys table?")
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the Inbox's question was cut short")
+        pause(1)
+        shot("big-inbox")
+        XCTAssertEqual(try findings(.textClipped), [])
+        app.terminate()
+
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }  // (the iPad's terminal is its pane)
+        launch("terminal:11", biggest)
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        pause(1)
+        shot("big-terminal")
+        XCTAssertTrue(done.isHittable)
+        XCTAssertLessThan(done.frame.height, 100, "Done broke onto two lines")
+        XCTAssertTrue(app.buttons["Send to session"].isHittable)
+    }
 }
