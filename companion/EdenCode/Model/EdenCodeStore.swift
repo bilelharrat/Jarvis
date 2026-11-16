@@ -69,6 +69,8 @@ final class EdenCodeStore {
     var options = PhoneOptions()
     var usage: PhoneUsage?
     var todos = PhoneTodos(cards: [])
+    /// The Mac's to-dos have come (the Queue says "No to-dos" only then, not before they do).
+    private(set) var todosLoaded = false
     /// The Mac's last error, in words, for the banner; nil while things work.
     var problem: String?
     /// The page's switch is off on the Mac (403 off): what to tell the owner.
@@ -101,12 +103,20 @@ final class EdenCodeStore {
     /// The iPhone's stack over its list: what's open there. A pop (the back button, the edge
     /// swipe) closes the session. The iPad's split doesn't use it.
     var path: [Route] = [] {
-        didSet { if !split { openSession = Self.session(in: path) } }
+        didSet {
+            if !split { openSession = Self.session(in: path) }
+            // (The full-screen terminal's session left the stack: the terminal goes with it.)
+            if !split, let shown = phoneTerminal, !path.contains(.session(shown)) { phoneTerminal = nil }
+        }
     }
     /// True on an iPad's full width (a regular size class): the sessions stay in a sidebar,
     /// the session in the middle, and a pane beside it, as on the Mac. The list as home, the
     /// back button and the pushed Changes page are the iPhone's.
-    var split = false
+    var split = false {
+        // (The iPhone's full-screen terminal belonged to its pushed session, gone with the
+        // compact layout: it doesn't come back by itself later.)
+        didSet { if split && phoneTerminal != nil { phoneTerminal = nil } }
+    }
     /// Whether the app opens on a session: the iPad's split, which always shows one. The
     /// iPhone opens on its list, what needs the owner first (1 A), never on a session by itself.
     var landsOnSession = UIDevice.current.userInterfaceIdiom == .pad
@@ -178,6 +188,20 @@ final class EdenCodeStore {
     /// The drawer's search (the Mac's ⌘K search, or the titles here when it can't answer).
     let search = SessionSearch()
 
+    /// What's typed in each input bar ("session:5", "newtask", "new"), kept here rather than in
+    /// the screen: RootView builds every screen again when the text size changes, and the
+    /// words stayed. Forgotten with the Mac.
+    @ObservationIgnored private var drafts: [String: ComposerDraft] = [:]
+    /// The pairing screen's typed address and code, kept the same way.
+    @ObservationIgnored let pairingDraft = PairingDraft()
+
+    func draft(_ key: String) -> ComposerDraft {
+        if let kept = drafts[key] { return kept }
+        let made = ComposerDraft()
+        drafts[key] = made
+        return made
+    }
+
     /// Settings, kept on this iPhone.
     var speakReplies: Bool {
         didSet { UserDefaults.standard.set(speakReplies, forKey: "edencode.speakReplies") }
@@ -217,8 +241,34 @@ final class EdenCodeStore {
             return
         }
         #endif
-        macs = MacStore.load()
+        macs = loadMacs()
         select(MacStore.current(in: macs))
+        // Removed Macs that hadn't heard yet that this iPhone is gone: told again now.
+        unregisterWaiting = !MacStore.unregistering.isEmpty
+        if unregisterWaiting { Task { await unregisterRemoved() } }
+    }
+
+    /// The paired Macs, from the Keychain. One that can't be read now (woken before the first
+    /// unlock after a restart) is not "no Macs": it's read again before any change is saved
+    /// over it (macsUnread).
+    private func loadMacs() -> [Pairing] {
+        if let found = MacStore.loadChecked() {
+            macsUnread = false
+            return found
+        }
+        macsUnread = true
+        return []
+    }
+
+    /// The Keychain couldn't be read the last time: what's in `macs` isn't the list.
+    @ObservationIgnored private(set) var macsUnread = false
+
+    /// Read again when the last read failed (the app comes to the front, a pairing, a removal).
+    func reloadMacsIfUnread() {
+        guard macsUnread, let found = MacStore.loadChecked() else { return }
+        macsUnread = false
+        macs = found
+        if current == nil, let first = MacStore.current(in: found) { select(first) }
     }
 
     /// The connection's problem as the banner shows it (what happened, what to do, a button).
@@ -232,15 +282,25 @@ final class EdenCodeStore {
         if demo {
             // The demo's Macs are only labels: switching between them never makes a connection.
             if let pairing, DemoBackend.macs.contains(where: { PairingStore.same($0, pairing) }) {
+                if current.map({ !PairingStore.same($0, pairing) }) ?? true {
+                    terminalUnlocked = []
+                    phoneTerminal = nil
+                }
                 current = pairing
                 return
             }
             demo = false
-            macs = MacStore.load()
+            macs = loadMacs()
         }
         current = pairing
         MacStore.currentID = pairing.map(MacStore.key)
+        // A terminal Face ID unlocked was that Mac's: another Mac's session 5 is another shell,
+        // and asks again. Its full-screen terminal goes too.
+        terminalUnlocked = []
+        phoneTerminal = nil
+        dropHomesAsked()
         forgetSessions()
+        drafts = [:]
         archivedHere = []
         backend = pairing.map { LiveBackend(api: $0.api) }
         // The relay (askeden.com, when signed in to the Eden account on this iPhone) is for
@@ -254,6 +314,7 @@ final class EdenCodeStore {
         usage = nil
         usageProblem = nil
         todos = PhoneTodos(cards: [])
+        todosLoaded = false
         loaded = false
         problem = nil
         issue = nil
@@ -270,8 +331,11 @@ final class EdenCodeStore {
 
     func added(_ pairing: Pairing) {
         if demo { endDemo() }
+        pairingDraft.address = ""
+        pairingDraft.code = ""
+        reloadMacsIfUnread()
         macs = MacStore.adding(pairing, to: macs)
-        MacStore.save(macs)
+        if !macsUnread { MacStore.save(macs) }  // (never over a list that couldn't be read)
         LockScreen.keepKeys()
         select(pairing)
         // Notifications are asked for here, once a real Mac is paired and can send them
@@ -282,22 +346,80 @@ final class EdenCodeStore {
 
     func remove(_ pairing: Pairing) {
         if demo { endDemo(); return }
-        let api = pairing.api
-        Task { try? await api.unregisterPush() }
+        reloadMacsIfUnread()
+        // Told until it hears (a Mac asleep now is told on a later launch): until then it
+        // would keep sending this iPhone its notifications.
+        MacStore.unregistering = MacStore.adding(pairing, to: MacStore.unregistering)
+        unregisterWaiting = true
+        pushPending.remove(MacStore.key(pairing))
+        Task { await unregisterRemoved() }
         macs = MacStore.removing(pairing, from: macs)
-        MacStore.save(macs)
+        if !macsUnread { MacStore.save(macs) }
         LockScreen.keepKeys()
         if current.map({ PairingStore.same($0, pairing) }) ?? false { select(macs.first) }
     }
 
-    /// The push token for every paired Mac (each sends this app's pushes on its own).
+    /// The push token for every paired Mac (each sends this app's pushes on its own). A Mac
+    /// that doesn't take it now (asleep, away) is asked again on the next refresh that reaches
+    /// a Mac, until it does (pushPending).
     func registerPush(token: String) async {
         if demo { return }
+        pushToken = token
+        pushPending = Set(macs.filter(\.isPinned).map(MacStore.key))
+        await registerPending()
+    }
+
+    /// The Macs still to take the push token (by MacStore.key).
+    @ObservationIgnored private(set) var pushPending: Set<String> = []
+    @ObservationIgnored private var pushToken: String?
+    @ObservationIgnored private var pushRegistering = false
+    /// How the token goes to a Mac, and how a removed Mac is told (the tests put their own).
+    @ObservationIgnored var pushRegister: (JarvisAPI, String) async throws -> Void = { api, token in
         let bundle = Bundle.main.bundleIdentifier ?? "com.askeden.jarvis.edencode"
-        let environment = PushEnvironment.current  // (sandbox or production, as the Mac names them)
-        for mac in macs where mac.isPinned {
-            try? await mac.api.registerPush(token: token, environment: environment, bundleID: bundle)
+        try await api.registerPush(token: token, environment: PushEnvironment.current, bundleID: bundle)  // (sandbox or production, as the Mac names them)
+    }
+    @ObservationIgnored var pushUnregister: (JarvisAPI) async throws -> Void = { try await $0.unregisterPush() }
+
+    /// The token to every Mac that hasn't taken it yet; one at a time.
+    func registerPending() async {
+        guard !demo, let token = pushToken, !pushPending.isEmpty, !pushRegistering else { return }
+        pushRegistering = true
+        defer { pushRegistering = false }
+        for mac in macs where pushPending.contains(MacStore.key(mac)) {
+            do {
+                try await pushRegister(mac.api, token)
+                pushPending.remove(MacStore.key(mac))
+            } catch {
+                // (kept: asked again on a later refresh)
+            }
         }
+        // (Macs no longer paired aren't waited on.)
+        pushPending.formIntersection(macs.map(MacStore.key))
+    }
+
+    @ObservationIgnored private var unregisteringNow = false
+    /// Some removed Mac hasn't heard yet (kept here: the 5 s poll doesn't read the Keychain).
+    @ObservationIgnored private var unregisterWaiting = false
+
+    /// Tells each removed Mac this iPhone is gone, until it hears (MacStore.unregistering).
+    func unregisterRemoved() async {
+        guard !unregisteringNow else { return }
+        unregisteringNow = true
+        defer { unregisteringNow = false }
+        for pairing in MacStore.unregistering {
+            // (Paired again since: it keeps this iPhone.)
+            if macs.contains(where: { PairingStore.same($0, pairing) }) {
+                MacStore.unregistering = MacStore.removing(pairing, from: MacStore.unregistering)
+                continue
+            }
+            do {
+                try await pushUnregister(pairing.api)
+                MacStore.unregistering = MacStore.removing(pairing, from: MacStore.unregistering)
+            } catch {
+                // (kept: told again on a later refresh or launch)
+            }
+        }
+        unregisterWaiting = !MacStore.unregistering.isEmpty
     }
 
     // MARK: - Reading
@@ -311,13 +433,30 @@ final class EdenCodeStore {
         // reads it, even to the same value; the iPad's input bar reads the options.)
         if let found = await options, found != self.options { self.options = found }
         if let found = await usage { took(found) }
-        if let found = await todos, found != self.todos { self.todos = found }
+        let found = await todos
+        if let found, found != self.todos { self.todos = found }
+        // (Asked: a Mac without to-dos, or one that didn't answer, is "No to-dos" as before.)
+        if backend != nil && !todosLoaded { todosLoaded = true }
     }
+
+    /// The home's asks, numbered: an answer older than one already shown (the 5 s poll's,
+    /// landing after an Allow's own refresh), or asked of the Mac before (select), is dropped.
+    @ObservationIgnored private var homeAsked = 0
+    @ObservationIgnored private var homeShown = 0
 
     func refreshHome() async {
         guard let backend else { return }
+        homeAsked += 1
+        let ask = homeAsked
+        // (Still the newest, and still the Mac it was asked of, once it's back.)
+        func stillNewest() -> Bool {
+            guard ask > homeShown else { return false }
+            homeShown = ask
+            return true
+        }
         do {
             var found = try await backend.home()
+            guard stillNewest() else { return }
             if !archivedHere.isEmpty {
                 for index in found.sessions.indices where archivedHere.contains(found.sessions[index].id) {
                     found.sessions[index].archived = true
@@ -342,15 +481,31 @@ final class EdenCodeStore {
                 #endif
                 return
             }
+            let era = macEra
             await answered()
+            guard era == macEra else { return }
+            // A Mac answers: whatever push registration didn't go before is tried again.
+            if !pushPending.isEmpty || unregisterWaiting {
+                Task { await registerPending(); await unregisterRemoved() }
+            }
             syncLiveActivities(found.sessions)
             WidgetSnapshotStore.save(home: found, mac: current?.macLabel ?? "")
             badge(found.needsYouCount)
         } catch {
+            guard stillNewest() else { return }
             loaded = true
             note(error)
         }
     }
+
+    /// Whatever home answers are on the way are another Mac's (or the demo's): dropped.
+    private func dropHomesAsked() {
+        homeShown = homeAsked
+        macEra += 1
+    }
+
+    /// Counts the Macs (and demos) in use since launch: work that awaited across a change stops.
+    @ObservationIgnored private var macEra = 0
 
     /// The Live Activities for this list, without the refresh waiting (liveSyncing).
     private func syncLiveActivities(_ sessions: [PhoneSummary]) {
@@ -368,16 +523,36 @@ final class EdenCodeStore {
     /// The icon's badge, only when its count changes, and without the list waiting for it:
     /// iOS can take seconds to set it (28 s for the simulator's first), and every refresh, an
     /// archive, a stop and a new task's row waited that long.
+    /// One write at a time, the newest count last; the count is kept as set only once iOS
+    /// took it, so one that failed is written again on the next refresh.
     private func badge(_ count: Int) {
-        guard count != badgeCount else { return }
-        badgeCount = count
-        Task { try? await UNBadge.set(count) }
+        badgeWanted = count
+        guard badging == nil, count != badgeCount else { return }
+        badging = Task { [weak self] in
+            while let self, let want = self.badgeWanted, want != self.badgeCount {
+                do {
+                    try await self.setBadge(want)
+                    self.badgeCount = want
+                } catch {
+                    self.badgeWanted = nil
+                    break
+                }
+            }
+            self?.badging = nil
+        }
     }
 
+    /// The count on the icon (nil: not set since launch), the one to set, and the write.
     @ObservationIgnored private var badgeCount: Int?
+    @ObservationIgnored private var badgeWanted: Int?
+    @ObservationIgnored private var badging: Task<Void, Never>?
+    /// How the badge is set (the tests put their own).
+    @ObservationIgnored var setBadge: @MainActor (Int) async throws -> Void = { try await UNBadge.set($0) }
 
     func refreshTodos() async {
-        if let found = try? await backend?.todos() { todos = found }
+        guard let backend else { return }
+        if let found = try? await backend.todos() { todos = found }
+        if !todosLoaded { todosLoaded = true }
     }
 
     func refreshUsage() async {
@@ -555,6 +730,9 @@ final class EdenCodeStore {
         landed = true
         panel = nil
         searching = false
+        // Another session's full-screen terminal goes with its screen (a notification, a link):
+        // opening that session later doesn't open its shell by itself.
+        if phoneTerminal != nil && phoneTerminal != id { phoneTerminal = nil }
         if split {
             openSession = id
             path = []
@@ -572,6 +750,7 @@ final class EdenCodeStore {
     func goHome() {
         landed = true
         searching = false
+        phoneTerminal = nil
         path = []
     }
 
@@ -780,7 +959,11 @@ final class EdenCodeStore {
         demo = true
         macs = DemoBackend.macs
         current = macs.first
+        terminalUnlocked = []
+        phoneTerminal = nil
+        dropHomesAsked()
         forgetSessions()
+        drafts = [:]
         backend = fixture
         MacRouter.pairingSource = { nil }
         home = fixture.homeNow
@@ -788,6 +971,7 @@ final class EdenCodeStore {
         usage = fixture.usageNow
         usageProblem = nil
         todos = fixture.todosNow
+        todosLoaded = true
         problem = nil
         issue = nil
         switchedOff = false
@@ -810,8 +994,15 @@ final class EdenCodeStore {
     #if DEBUG
     /// For tests: a backend of their own in place of a Mac (nothing saved, nothing sent).
     func use(testBackend: any CodeBackend) {
+        dropHomesAsked()
         backend = testBackend
         loaded = true
+    }
+
+    /// For tests: these Macs as the paired ones (nothing saved).
+    func use(testMacs: [Pairing]) {
+        macs = testMacs
+        macsUnread = false
     }
     #endif
 
@@ -821,9 +1012,17 @@ final class EdenCodeStore {
         panel = nil
         searching = false
         sheetCard = nil
-        macs = MacStore.load()
+        macs = loadMacs()
         select(MacStore.current(in: macs))
     }
+}
+
+/// The pairing screen's typed fields (EdenCodeStore.pairingDraft).
+@MainActor
+@Observable
+final class PairingDraft {
+    var address = ""
+    var code = ""
 }
 
 /// The app icon's badge: what waits on the owner.

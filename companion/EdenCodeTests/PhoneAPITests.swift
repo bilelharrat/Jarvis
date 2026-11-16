@@ -517,16 +517,57 @@ actor Recorder: CodeBackend {
         calls.append("action \(name) \(session.map(String.init) ?? "-")")
         return CodeActionResult(["ok": true])
     }
-    func termOpen(id: Int) async throws -> PhoneTermOpened { calls.append("term open \(id)"); return PhoneTermOpened(term: "t", next: 0) }
-    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk { PhoneTermChunk(data: "", next: after, dropped: false, exited: false) }
-    func termWrite(term: String, data: String) async throws { calls.append("term write \(data)") }
-    func termResize(term: String, cols: Int, rows: Int) async throws {}
-    func termClose(term: String) async throws {}
+    func termOpen(id: Int) async throws -> PhoneTermOpened {
+        calls.append("term open \(id)")
+        termOpens += 1
+        if let error = fails["open"] { throw error }
+        try? await Task.sleep(for: .milliseconds(20))  // (on the way, as a Mac's answer is)
+        return PhoneTermOpened(term: "t\(termOpens)", next: 0)
+    }
+    func termRead(term: String, after: Int, wait: Int) async throws -> PhoneTermChunk {
+        if let error = fails["read"] { throw error }
+        if !termScript.isEmpty {
+            var chunk = termScript.removeFirst()
+            chunk.next = after + 1
+            return chunk
+        }
+        // (Nothing new: a Mac holds the read; this one only a moment.)
+        try await Task.sleep(for: .milliseconds(30))
+        return PhoneTermChunk(data: "", next: after, dropped: false, exited: false)
+    }
+    func termWrite(term: String, data: String) async throws {
+        if let error = fails["write"] { throw error }
+        if let delay = writeDelays[data] { try? await Task.sleep(for: delay) }
+        calls.append("term write \(data)")
+    }
+    func termResize(term: String, cols: Int, rows: Int) async throws {
+        if let error = fails["resize"] { throw error }
+        resizes.append("\(cols)x\(rows)")
+    }
+    func termClose(term: String) async throws { calls.append("term close \(term)") }
+
+    /// The terminal: shells opened, what the next reads answer (in turn), the sizes taken, and
+    /// writes that take a while (by their data).
+    var termOpens = 0
+    var termScript: [PhoneTermChunk] = []
+    var resizes: [String] = []
+    var writeDelays: [String: Duration] = [:]
+    func scriptTerm(_ chunks: [PhoneTermChunk]) { termScript = chunks }
+    func slowWrite(_ data: String, _ delay: Duration) { writeDelays[data] = delay }
 
     func home() async throws -> PhoneHome {
         if let error = fails["home"] { throw error }
-        return homeNow
+        let now = homeNow
+        // (Held, once: an answer still on its way while something else happens.)
+        if let gate = homeGate {
+            homeGate = nil
+            await gate()
+        }
+        return now
     }
+    /// What the next home call waits for before it answers (with the home it had when asked).
+    var homeGate: (@Sendable () async -> Void)?
+    func holdNextHome(_ gate: @escaping @Sendable () async -> Void) { homeGate = gate }
     func options() async throws -> PhoneOptions { PhoneOptions() }
 
     /// What a call throws while it's set ("home", "session", "usage", "new"): a Mac that can't
@@ -581,8 +622,17 @@ actor Recorder: CodeBackend {
         return view
     }
 
-    func send(id: Int, text: String) async throws -> PhoneOK { calls.append("send \(id) \(text)"); return PhoneOK(ok: true) }
-    func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK { calls.append("pictures \(id) \(pictures.count)"); return PhoneOK(ok: true) }
+    func send(id: Int, text: String) async throws -> PhoneOK {
+        if let error = fails["send"] { throw error }
+        try? await Task.sleep(for: .milliseconds(20))
+        calls.append("send \(id) \(text)")
+        return PhoneOK(ok: true)
+    }
+    func send(id: Int, text: String, pictures: [CodeAttachment]) async throws -> PhoneOK {
+        if let error = fails["pictures"] { throw error }
+        calls.append("pictures \(id) \(pictures.count)")
+        return PhoneOK(ok: true)
+    }
     func steer(id: Int, text: String) async throws -> PhoneOK { calls.append("steer \(id) \(text)"); return PhoneOK(ok: true, steered: true) }
     func stop(id: Int) async throws -> PhoneOK { calls.append("stop \(id)"); return PhoneOK(ok: true) }
     func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK {
@@ -615,7 +665,12 @@ actor Recorder: CodeBackend {
         try LiveBackend.decode(PhoneHunkResult.self, Data(#"{"ok": true}"#.utf8))
     }
     func comment(id: Int, comments: [PhoneComment]) async throws -> PhoneOK { PhoneOK(ok: true) }
-    func receipts(id: Int) async throws -> PhoneReceipts { PhoneReceipts(receipts: []) }
+    func receipts(id: Int) async throws -> PhoneReceipts {
+        receiptsAsked += 1
+        if let error = fails["receipts"] { throw error }
+        return PhoneReceipts(receipts: [])
+    }
+    var receiptsAsked = 0
     func todos() async throws -> PhoneTodos { PhoneTodos(cards: []) }
     func startTodo(card: String) async throws -> PhoneOK { PhoneOK(ok: true) }
     func usage() async throws -> PhoneUsage {
@@ -880,10 +935,13 @@ final class SessionSpeedTests: XCTestCase {
         blank.add("a\n\nb\n$ ")
         XCTAssertEqual(blank.blocks.map(\.text), ["a\n \nb"])
         var capped = TerminalText(limit: 300)
-        capped.add((1...100).map { "l\($0)" }.joined(separator: "\n") + "\n")
+        let all = (1...100).map { "l\($0)" }.joined(separator: "\n") + "\n"
+        capped.add(all)
         XCTAssertEqual(capped.text.count, 300)
-        XCTAssertGreaterThan(capped.droppedLines, 0)
-        XCTAssertEqual(capped.blocks.first?.id, capped.droppedLines / TerminalText.blockLines)
+        // (Exactly the newlines that went off the front, counted from the input itself.)
+        let dropped = all.prefix(all.count - 300).filter { $0 == "\n" }.count
+        XCTAssertEqual(capped.droppedLines, dropped)
+        XCTAssertEqual(capped.blocks.first?.id, dropped / TerminalText.blockLines)
         XCTAssertEqual(capped.blocks.map(\.text).joined(separator: "\n"), capped.earlier)
     }
 

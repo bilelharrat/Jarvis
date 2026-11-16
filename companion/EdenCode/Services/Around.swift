@@ -130,7 +130,10 @@ final class EdenLiveActivities {
     private var starting: (mac: URL, task: Task<Void, Never>)?
     /// What the Mac was last told about starts: on, or off (nil: nothing yet).
     private var startsOn: Bool?
-    private var observing: Task<Void, Never>?
+    /// The watch on activities the Mac starts by push, for the Mac in use (its tokens go there).
+    private var observing: (mac: URL, task: Task<Void, Never>)?
+    /// The Mac those tokens go to now.
+    var observingMac: URL? { observing?.mac }
     /// Tells the Mac one is over here ("<kind>:<id>"), or "start": no more starts by push
     /// (the tests listen instead).
     var unregister: @Sendable (JarvisAPI, String) async -> Void = { api, key in try? await api.unregisterLiveActivity(key) }
@@ -258,13 +261,17 @@ final class EdenLiveActivities {
 
     /// Activities the Mac started by push (while the app wasn't open): their own tokens go to
     /// it, so it can keep them current and end them.
+    /// Activities the Mac in use starts by push: another Mac in use, another watch (Mac B's
+    /// activities never send their tokens to Mac A).
     private func observeStarted(api: JarvisAPI?) {
-        guard observing == nil, let api else { return }
-        observing = Task { [weak self] in
+        guard let api, observing?.mac != api.baseURL else { return }
+        observing?.task.cancel()
+        observing = (api.baseURL, Task { [weak self] in
             for await activity in Activity<Attributes>.activityUpdates {
+                guard !Task.isCancelled else { return }
                 self?.watch(activity, api: api)
             }
-        }
+        })
     }
 
     private func watch(_ activity: Activity<Attributes>, api: JarvisAPI?) {
@@ -305,7 +312,8 @@ extension WidgetSnapshotStore {
             },
             at: Date()
         )
-        guard snapshot.items != load()?.items || snapshot.needsYou != load()?.needsYou else { return }
+        // (Whatever it shows: the sessions, what needs the owner, the running count, the Mac.)
+        guard snapshot.differs(from: load()) else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
         guard let data = try? encoder.encode(snapshot) else { return }

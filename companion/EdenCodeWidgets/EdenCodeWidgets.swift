@@ -84,6 +84,7 @@ struct EdenCodeLiveActivity: Widget {
                 case .done:
                     Image(systemName: card.failed ? "xmark.circle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(card.failed ? Color.red : Color.green)
+                        .accessibilityLabel(card.failed ? "Failed" : "Done")
                 }
             } minimal: {
                 IslandRing(card: card)
@@ -141,6 +142,8 @@ struct StatusWidgetView: View {
         case .accessoryCircular:
             Gauge(value: Double(s.needsYou), in: 0...Double(max(1, s.needsYou))) { Image(systemName: "hand.raised.fill") } currentValueLabel: { Text("\(s.needsYou)") }
                 .gaugeStyle(.accessoryCircularCapacity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(EdenWidgetSnapshot.spokenNeedsYou(s.needsYou))
                 .widgetURL(URL(string: "edencode://inbox"))
         case .accessoryRectangular:
             VStack(alignment: .leading) {

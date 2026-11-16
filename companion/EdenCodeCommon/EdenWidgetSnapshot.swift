@@ -17,6 +17,23 @@ struct EdenWidgetSnapshot: Codable, Equatable, Sendable {
     var items: [Item]
     var at: Date
 
+    /// Worth writing over `old`: anything the widget shows changed (the time it was made isn't).
+    func differs(from old: EdenWidgetSnapshot?) -> Bool {
+        guard let old else { return true }
+        var same = self
+        same.at = old.at
+        return same != old
+    }
+
+    /// What VoiceOver says for the Lock Screen's round gauge.
+    static func spokenNeedsYou(_ count: Int) -> String {
+        switch count {
+        case 0: "Eden Code: no sessions need you"
+        case 1: "Eden Code: 1 session needs you"
+        default: "Eden Code: \(count) sessions need you"
+        }
+    }
+
     static let placeholder = EdenWidgetSnapshot(mac: "MacBook Air", needsYou: 1, working: 2, items: [
         Item(id: 5, title: "Fix share-sheet crash", project: "askeden / site", status: "working"),
         Item(id: 6, title: "Passkey sign-in", project: "askeden / site", status: "needs_you"),

@@ -10,17 +10,55 @@ enum MacStore {
     static let most = 8
     private static let currentKey = "edencode.currentMac"
 
-    /// Every Mac paired, in the order they were paired (the first is the first one).
+    /// Every Mac paired, in the order they were paired (the first is the first one); none when
+    /// the Keychain can't be read now (loadChecked tells the two apart).
     static func load() -> [Pairing] {
-        guard let data = Keychain.read(account) else { return [] }
-        return (try? JSONDecoder().decode([Pairing].self, from: data)) ?? []
+        loadChecked() ?? []
+    }
+
+    /// Every Mac paired, or nil when the Keychain couldn't be read (the app woken before the
+    /// first unlock after a restart): not the same as none, and never saved over.
+    static func loadChecked() -> [Pairing]? {
+        switch read(account) {
+        case .success(nil): return []
+        case .success(let data?): return (try? JSONDecoder().decode([Pairing].self, from: data)) ?? []
+        case .failure: return nil
+        }
+    }
+
+    /// How the Keychain is read and written (nil: the item removed); the tests put their own
+    /// (an unsigned test build has no Keychain to write to).
+    nonisolated(unsafe) static var read: (String) -> Result<Data?, Keychain.Failure> = { Keychain.lookup($0) }
+    nonisolated(unsafe) static var write: (Data?, String) -> Void = { data, account in
+        if let data { try? Keychain.write(data, account: account) } else { Keychain.remove(account) }
+    }
+
+    // MARK: - Removed, and still to be told
+
+    static let unregisterAccount = "edencode.unregister.v1"
+
+    /// Macs removed here that haven't yet heard to stop sending this iPhone notifications
+    /// (asleep when it was removed): told again until they do. Kept in the Keychain, as the
+    /// pairings are (their tokens are what the Mac knows this iPhone by).
+    static var unregistering: [Pairing] {
+        get {
+            guard case .success(let data?) = read(unregisterAccount) else { return [] }
+            return (try? JSONDecoder().decode([Pairing].self, from: data)) ?? []
+        }
+        set {
+            if newValue.isEmpty {
+                write(nil, unregisterAccount)
+            } else if let data = try? JSONEncoder().encode(Array(newValue.suffix(most))) {
+                write(data, unregisterAccount)
+            }
+        }
     }
 
     static func save(_ macs: [Pairing]) {
         if macs.isEmpty {
-            Keychain.remove(account)
+            write(nil, account)
         } else if let data = try? JSONEncoder().encode(Array(macs.prefix(most))) {
-            try? Keychain.write(data, account: account)
+            write(data, account)
         }
         // A machine no longer paired isn't remembered as reached through the relay either.
         let kept = Set(macs.prefix(most).map(key))

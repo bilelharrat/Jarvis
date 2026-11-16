@@ -142,12 +142,22 @@ enum Keychain {
 
     /// From whichever access group has it.
     static func read(_ account: String) -> Data? {
+        try? lookup(account).get()
+    }
+
+    /// From whichever access group has it: nil when there is none, a failure when the Keychain
+    /// couldn't be read (locked before the first unlock after a restart), which isn't "none".
+    static func lookup(_ account: String) -> Result<Data?, Failure> {
         var query = query(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return result as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess: return .success(result as? Data)
+        case errSecItemNotFound: return .success(nil)
+        default: return .failure(Failure(status: status))
+        }
     }
 
     /// Replaces every copy (an older one may sit in the app's own group) with one in the

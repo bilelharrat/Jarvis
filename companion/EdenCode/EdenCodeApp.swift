@@ -34,6 +34,9 @@ struct EdenCodeApp: App {
                     #endif
                 }
                 .onChange(of: phase) { _, phase in
+                    // (The Keychain couldn't be read at launch, before the first unlock: the
+                    // Macs are read again now.)
+                    if phase == .active { store.reloadMacsIfUnread() }
                     if phase == .active { store.startPolling() } else { store.stopPolling() }
                     // Signed in or out of the Eden account (in the Eden app) meanwhile: the
                     // relay is on or off for it.
