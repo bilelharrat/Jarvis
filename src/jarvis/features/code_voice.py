@@ -66,7 +66,6 @@ from .. import codesupervisor as cs
 from ..claude_signin import signed_in
 from ..code_vocab import normalize
 from ..hub import _msg_int
-from ..prefs import MODELS
 from ..voicecode import parse as voice_command
 from ..voicecode import speakable
 
