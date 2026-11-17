@@ -124,7 +124,7 @@ async def test_a_new_session_starts_on_the_pick(hub, tmp_path):
     await hub.handle({"type": "task_new", "directory": "proj", "prompt": "hi", "route": route})
     assert await until(lambda: hub.tasks.tasks)
     task = list(hub.tasks.tasks.values())[-1]
-    assert task.model == "claude-haiku-4-5" and task.model_ref == "haiku"
+    assert task.model == "claude-haiku-5-5" and task.model_ref == "haiku"
     assert task.effort == "medium"
     task.handle.cancel()
 
@@ -200,7 +200,7 @@ def test_gemini_rates_by_default():
 # ── route_wait: a message sent on the rules' pick while Gemini rates it ──
 
 TOKEN = "rw0123456789abcdef01234567"
-RULES = {"ref": "haiku", "effort": "low", "model": "claude-haiku-4-5"}
+RULES = {"ref": "haiku", "effort": "low", "model": "claude-haiku-5-5"}
 RATED = {"ref": "opus", "effort": "high", "model": "claude-opus-5-5"}
 
 
@@ -226,7 +226,7 @@ async def test_a_waiting_message_goes_on_the_rated_route(hub, tmp_path):
     await hub.handle(waiting("rename x", token="rw-second-token"))
     await hub.handle({"type": "model_router_route", "token": "rw-second-token"})
     assert await until(lambda: len(calls) == 2, seconds=1.0)  # (not ROUTE_WAIT_SECONDS)
-    assert calls[-1] == (7, "rename x", "claude-haiku-4-5", "low")
+    assert calls[-1] == (7, "rename x", "claude-haiku-5-5", "low")
 
 
 async def test_no_rating_in_time_the_message_goes_on_its_own(hub, tmp_path, monkeypatch):
@@ -235,7 +235,7 @@ async def test_no_rating_in_time_the_message_goes_on_its_own(hub, tmp_path, monk
     calls = sent_to_sessions(hub)
     await hub.handle(waiting("rename x"))
     assert await until(lambda: calls, seconds=2.0)
-    assert calls == [(7, "rename x", "claude-haiku-4-5", "low")]
+    assert calls == [(7, "rename x", "claude-haiku-5-5", "low")]
     assert no_tokens_left(hub)  # (nothing kept for it)
     # The rating, late: it changes nothing, and isn't kept.
     await hub.handle({"type": "model_router_route", "token": TOKEN, "route": RATED})
@@ -243,7 +243,7 @@ async def test_no_rating_in_time_the_message_goes_on_its_own(hub, tmp_path, monk
     # Nor is the same token taken again: that message goes on its route, without waiting.
     await hub.handle(waiting("again"))
     assert await until(lambda: len(calls) == 2, seconds=0.15)
-    assert calls[-1][2] == "claude-haiku-4-5"
+    assert calls[-1][2] == "claude-haiku-5-5"
 
 
 async def test_unknown_and_malformed_tokens_change_nothing(hub, tmp_path):
@@ -257,7 +257,7 @@ async def test_unknown_and_malformed_tokens_change_nothing(hub, tmp_path):
     # A message whose token isn't one the window makes goes on its route, without waiting.
     await hub.handle(waiting("plain", token="no good"))
     assert await until(lambda: calls, seconds=0.5)
-    assert calls == [(7, "plain", "claude-haiku-4-5", "low")]
+    assert calls == [(7, "plain", "claude-haiku-5-5", "low")]
     # Kept for a while (a message still to come), a few at most.
     for i in range(code_router.MAX_TOKENS + 10):
         await hub.handle({"type": "model_router_route", "token": f"rw-early-{i:04d}"})

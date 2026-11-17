@@ -83,7 +83,10 @@ async def test_a_full_queue_says_no_and_keeps_order(settings, tmp_path):
     await asyncio.gather(task.handle, return_exceptions=True)
 
 
-async def test_a_long_session_keeps_its_bounds(settings, tmp_path):
+async def test_a_long_session_keeps_its_bounds(settings, tmp_path, monkeypatch):
+    # The window keeps TRANSCRIPT_KEEP (5000) entries now; made small here, as in
+    # test_code_history_kept, so 300 turns (900 entries) still cross the bound.
+    monkeypatch.setattr(tasks_mod, "TRANSCRIPT_KEEP", 400)
     (tmp_path / "proj").mkdir()
     tm, _ = stream_manager(settings)
     task = await _open(tm)
@@ -91,7 +94,7 @@ async def test_a_long_session_keeps_its_bounds(settings, tmp_path):
         for k in range(50):
             assert tm.send(task.id, f"m{batch * 50 + k}")
         assert await until(lambda: task.inbox.empty() and not task.busy, tries=3000)
-    assert len(task.transcript) == 400  # the kept entries
+    assert len(task.transcript) == tasks_mod.TRANSCRIPT_KEEP  # the kept entries
     assert len(task.checkpoints) == 50 and task.checkpoints[-1] == "u-300"
     assert len(task.fork_points) <= 200
     assert abs(task.cost_usd - 30.0) < 1e-6

@@ -74,17 +74,17 @@ async def test_the_pick_is_the_cheapest_model_that_passed_here_else_the_router_s
     card["route"] = {"ref": "sonnet", "model": "claude-sonnet-5-5"}
     assert await queue.pick(folder, card) == ("sonnet", "router")
     learned(hub, folder, [
-        ("claude-haiku-4-5", {"verified": False}),  # Haiku: 1 of 3 passed here
-        ("claude-haiku-4-5", {"verified": True}),
-        ("claude-haiku-4-5", {"testsPassed": True, "reverted": True}),  # (undone: not a pass)
+        ("claude-haiku-5-5", {"verified": False}),  # Haiku: 1 of 3 passed here
+        ("claude-haiku-5-5", {"verified": True}),
+        ("claude-haiku-5-5", {"testsPassed": True, "reverted": True}),  # (undone: not a pass)
         ("claude-opus-5-5", {"verified": True}),
         ("claude-sonnet-5-5", {"testsPassed": True}),
         ("claude-sonnet-5-5", {"verified": True}),
         ("claude-sonnet-5-5", {"completed": True}),  # (says nothing of how it went)
     ])  # fmt: skip
-    learned(hub, str(tmp_path / "elsewhere"), [("claude-haiku-4-5", {"verified": True})] * 5)
+    learned(hub, str(tmp_path / "elsewhere"), [("claude-haiku-5-5", {"verified": True})] * 5)
     assert await queue.learned(folder) == {
-        "claude-haiku-4-5": (1, 2),
+        "claude-haiku-5-5": (1, 2),
         "claude-opus-5-5": (1, 0),
         "claude-sonnet-5-5": (2, 0),
     }
@@ -95,7 +95,7 @@ async def test_the_pick_is_the_cheapest_model_that_passed_here_else_the_router_s
 
 async def test_run_my_queue_runs_the_cards_one_at_a_time_on_the_learned_model(hub, tmp_path):
     folder = str(tmp_path / "proj")
-    learned(hub, folder, [("claude-haiku-4-5", {"verified": True})])
+    learned(hub, folder, [("claude-haiku-5-5", {"verified": True})])
     seen = events_of(hub)
     first, second = await add(hub, "first job", "second job")
     queue, most = hub.code_queue, []
@@ -131,7 +131,7 @@ async def test_run_my_queue_runs_the_cards_one_at_a_time_on_the_learned_model(hu
         for r in hub.code_router_events.log.read()
         if (r.get("route") or {}).get("source") == "queue"
     ]
-    assert len(records) == 2 and {r["applied"]["model"] for r in records} == {"claude-haiku-4-5"}
+    assert len(records) == 2 and {r["applied"]["model"] for r in records} == {"claude-haiku-5-5"}
     await end_all(hub)
 
 
@@ -203,7 +203,7 @@ async def test_failed_checks_move_the_card_up_the_ladder_and_teach_the_next_pick
     # What the checks said is in the router's log: in this project Sonnet passes, Haiku didn't.
     folder = str(tmp_path / "proj")
     assert await hub.code_queue.learned(folder) == {
-        "claude-haiku-4-5": (0, 1),
+        "claude-haiku-5-5": (0, 1),
         "claude-sonnet-5-5": (1, 0),
     }
     again = (await add(hub, "and the cart too"))[-1]

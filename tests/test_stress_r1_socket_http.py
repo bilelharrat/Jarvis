@@ -191,6 +191,24 @@ def test_static_files_never_reach_outside_their_folder(client):
         assert "Traceback" not in response.text and "def " not in response.text
 
 
+def test_without_node_modules_the_vision_and_terminal_files_are_404s(hub, tmp_path, monkeypatch):
+    """iPhone sweep R1-20: with app/node_modules missing (no npm install yet, or a build that
+    left them out) a request under /vision or /xterm raised Starlette's "StaticFiles
+    directory ... does not exist" RuntimeError instead of answering."""
+    from jarvis import server
+
+    monkeypatch.setattr(server, "VISION_DIR", tmp_path / "none" / "@mediapipe" / "tasks-vision")
+    monkeypatch.setattr(server, "XTERM_DIR", tmp_path / "none" / "@xterm")
+    with TestClient(create_app(hub, "s3cret"), base_url=BASE, raise_server_exceptions=True) as c:
+        for path in (
+            "/vision/vision_bundle.mjs",
+            "/vision/%2e%2e/%2e%2e/package.json",
+            "/xterm/xterm/lib/xterm.js",
+        ):
+            assert c.get(path).status_code == 404, path
+        assert c.get("/static/app.js").status_code == 200  # (the window's own still are)
+
+
 def test_hooks_refuse_web_pages_rebinding_and_floods_without_reading_the_body(client):
     local = {"host": "127.0.0.1:8123"}
     page = {**local, "origin": "http://evil.test"}

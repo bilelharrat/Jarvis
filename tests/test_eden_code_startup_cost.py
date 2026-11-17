@@ -104,9 +104,13 @@ async def test_with_no_window_open_the_hub_s_polls_hold_no_timer(
     hub = _lazy_hub(settings, quiet_speaker, isolated, monkeypatch)
     sleeps: list[float] = []
     real_sleep = asyncio.sleep
+    loop = asyncio.get_running_loop()
 
     async def counted(seconds, *a, **k):
-        sleeps.append(seconds)
+        # (This loop's only: the patch is process-wide, and a server another test left in a
+        # thread of its own, key_proxy's uvicorn, ticks every 0.1 s on its own loop.)
+        if asyncio.get_running_loop() is loop:
+            sleeps.append(seconds)
         return await real_sleep(seconds, *a, **k)
 
     monkeypatch.setattr(asyncio, "sleep", counted)

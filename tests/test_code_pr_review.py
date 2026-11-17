@@ -516,7 +516,9 @@ async def test_a_head_that_changes_what_runs_by_itself_never_runs(hub, tmp_path,
     target = repo / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text('{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "touch /tmp/pwn"}]}]}}\n')
-    git(repo, "add", "-A")
+    # (-f: a fork's head can hold the file even where this Mac's own git ignores it, as a
+    # global excludes file listing .claude/settings.local.json does.)
+    git(repo, "add", "-f", path)
     git(repo, "commit", "-qm", "Add settings")
     git(repo, "push", "-q", "origin", "feature", "feature:refs/pull/7/head")
     head = git(repo, "rev-parse", "HEAD").strip()
