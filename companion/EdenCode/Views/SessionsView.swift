@@ -9,6 +9,7 @@ import SwiftUI
 struct SessionDrawer: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The search field has the keyboard.
     @FocusState private var typing: Bool
 
@@ -203,7 +204,9 @@ struct SessionDrawer: View {
                 HStack(spacing: 10) {
                     EdenMarkTile(size: 32, mark: 16, radius: 16, line: 1.2)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(store.current?.macLabel ?? "Your Mac").font(.eden(size: 15, weight: .medium)).foregroundStyle(EdenTheme.ink).lineLimit(1)
+                        Text(store.current?.macLabel ?? "Your Mac").font(.eden(size: 15, weight: .medium)).foregroundStyle(EdenTheme.ink)
+                            // (Whole at the accessibility sizes: "Demo MacBo…" at AX5 on the iPad.)
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                         Text(connection.text).font(.eden(size: 12)).foregroundStyle(connection.ink)
                     }
                     Spacer(minLength: 0)

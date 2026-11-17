@@ -6,6 +6,12 @@ import XCTest
 final class AccessibilityUITests: EdenUITestCase {
     private let biggest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
 
+    /// (The iPhone's screens, at its sizes: the iPad's have their own tests.)
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        try phoneLayout()
+    }
+
     /// The audit's findings of these kinds on the screen now, in words.
     private func findings(_ kinds: XCUIAccessibilityAuditType) throws -> [String] {
         var found: [String] = []
@@ -217,11 +223,14 @@ final class AccessibilityUITests: EdenUITestCase {
         let footer = element("On top of the text size")
         XCTAssertTrue(reveal(footer))
         let before = footer.frame.height
-        slider.adjust(toNormalizedSliderPosition: 1)
-        pause(1.5)
-        // (Settings grew with it: its rows moved down, and those off the screen aren't made.)
-        XCTAssertTrue(app.buttons["Done"].firstMatch.exists, "Settings closed as the size changed")
-        XCTAssertTrue(reveal(slider), "the slider went")
+        // (A drag that lands as the screen settles can be lost: once more if so.)
+        for _ in 0..<3 where (slider.value as? String) == "This \(device)’s size" {
+            slider.adjust(toNormalizedSliderPosition: 1)
+            pause(1.5)
+            // (Settings grew with it: its rows moved down, and those off the screen aren't made.)
+            XCTAssertTrue(app.buttons["Done"].firstMatch.exists, "Settings closed as the size changed")
+            XCTAssertTrue(reveal(slider), "the slider went")
+        }
         // (Several steps up from the simulator's Large, 7 or 8 as the drag lands. Were the
         // window's new size taken for the device's own, the steps would fall back to none.)
         let moved = slider.value as? String ?? ""

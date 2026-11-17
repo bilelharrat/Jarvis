@@ -175,6 +175,7 @@ final class HuntTests: EdenUITestCase {
     /// it, and each finding's long description (the audit names no element for most contrast
     /// findings; the picture and the tree show which words they are).
     func testAccessibilityAudit() throws {
+        try phoneLayout()
         var found: [String] = [], details: [String] = [], counts: [String] = [], system: [String] = [], covered: [String] = []
         let folder = ProcessInfo.processInfo.environment["EDEN_SHOTS"].flatMap { $0.isEmpty ? nil : $0 }
         // (EDEN_AUDIT_ONLY="home,dark home": just those, while fixing them.)

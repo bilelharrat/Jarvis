@@ -41,6 +41,7 @@ final class ChangesUITests: EdenUITestCase {
     }
 
     func testAnEdgeSwipeGoesBackToTheSession() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(header.waitForExistence(timeout: 10))
         edgeSwipe()
@@ -52,6 +53,7 @@ final class ChangesUITests: EdenUITestCase {
     /// 06-changes-a-1: the receipt with what the turn took, cost and ran on; four files, each
     /// with its folder, what's left and its +/−; what Discard would undo; the bar.
     func testTheListShowsEachFileWithWhatsLeftAndTheBar() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         XCTAssertEqual(row("share.js").label, "share.js in web/chat. 2 changes to review. 14 added, 3 removed.")
@@ -72,6 +74,7 @@ final class ChangesUITests: EdenUITestCase {
     /// 06-changes-a-2: a file on its own screen, a comment under line 42, then the next file
     /// by the hint and by a swipe, and back to the list, which counts the comment.
     func testAFileOpensOnItsOwnScreenWithCommentsUnderTheirLines() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         row("share.js").tap()
@@ -117,6 +120,7 @@ final class ChangesUITests: EdenUITestCase {
     }
 
     func testKeepAndUndoOnAFileAndKeptTappedAgain() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))
         row("upload.js").tap()
@@ -143,6 +147,7 @@ final class ChangesUITests: EdenUITestCase {
     /// A file's last change undone: the file goes, and the one that slid into its place shows
     /// (it used to jump back to the first file).
     func testWhenAFilesLastChangeIsUndoneTheNextFileShows() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))
         row("upload.js").tap()
@@ -159,6 +164,7 @@ final class ChangesUITests: EdenUITestCase {
 
     /// Mark reviewed, at the end of a file: every change left in it is kept at once.
     func testMarkReviewedAtTheEndOfAFileKeepsWhatsLeft() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         row("share.js").tap()
@@ -184,6 +190,7 @@ final class ChangesUITests: EdenUITestCase {
     /// Commit from a file's screen: every file leaves the view, so it goes back to the list,
     /// which says so (never further back, to the session).
     func testCommitFromAFileGoesBackToTheEmptyList() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         row("share.js").tap()
@@ -201,6 +208,7 @@ final class ChangesUITests: EdenUITestCase {
     }
 
     func testDiscardAsksFirstAndUndoesOnlyWhatsNotKept() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("upload.js").waitForExistence(timeout: 10))
         app.buttons["Discard"].tap()
@@ -217,6 +225,7 @@ final class ChangesUITests: EdenUITestCase {
     }
 
     func testCommitWritesAMessageAndCommitsTheSessionsChanges() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         app.buttons["Commit"].tap()
@@ -242,6 +251,7 @@ final class ChangesUITests: EdenUITestCase {
     }
 
     func testCreatePROpensADraftPullRequest() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         app.buttons["Create PR"].tap()
@@ -251,6 +261,7 @@ final class ChangesUITests: EdenUITestCase {
     /// A big file (-EDENCODEBigDiff: 4,000 lines in 40 changes) reads to its end: its rows
     /// come lazily, a page at a time, as it's read down.
     func testABigFileReadsToItsEnd() throws {
+        try phoneLayout()
         launch("changes:5", ["-EDENCODEBigDiff", "YES"])
         XCTAssertTrue(row("generated.js").waitForExistence(timeout: 10))
         row("generated.js").tap()
@@ -273,6 +284,7 @@ final class ChangesUITests: EdenUITestCase {
 
     /// A fold opens: the unchanged lines between two changes, from the Mac.
     func testAFoldOpensTheUnchangedLines() throws {
+        try phoneLayout()
         launch("changes:5")
         XCTAssertTrue(row("share.js").waitForExistence(timeout: 10))
         row("share.js").tap()

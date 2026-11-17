@@ -39,6 +39,7 @@ final class ComposerUITests: EdenUITestCase {
     // MARK: - The card (4 A)
 
     func testThePlusOffersPhotosAndVideosAndAnyFile() throws {
+        try phoneLayout()
         launch("session:99")
         let plus = app.buttons["Attach photos, videos or files"]
         XCTAssertTrue(plus.waitForExistence(timeout: 10), "no + in the input bar")
@@ -60,6 +61,7 @@ final class ComposerUITests: EdenUITestCase {
     }
 
     func testTheCardSitsOnTheInputBoxWhichStays() throws {
+        try phoneLayout()
         launch("session:6")
         let allow = app.buttons["Allow, with Face ID"]
         XCTAssertTrue(allow.waitForExistence(timeout: 10))
@@ -87,6 +89,7 @@ final class ComposerUITests: EdenUITestCase {
     }
 
     func testWordsTypedUnderTheCardAnswerIt() throws {
+        try phoneLayout()
         launch("session:6")
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
@@ -112,6 +115,7 @@ final class ComposerUITests: EdenUITestCase {
     }
 
     func testAlwaysForThisCommandAnswersTheCard() throws {
+        try phoneLayout()
         // (The simulator's passcode isn't ours: Face ID is skipped, as MacWindowView's tests do.)
         launch("session:6", ["-EDENCODESkipUnlock", "YES"])
         let always = app.buttons["Always for this command"]
@@ -131,6 +135,7 @@ final class ComposerUITests: EdenUITestCase {
     // MARK: - The box (5 A)
 
     func testTypingWhileItWorksOffersSteerAndQueueInstead() throws {
+        try phoneLayout()
         launch("session:5")
         XCTAssertTrue(label.waitForExistence(timeout: 10))
         XCTAssertEqual(label.label, "Model, effort and mode: Opus 5.5, Medium effort")
@@ -167,6 +172,7 @@ final class ComposerUITests: EdenUITestCase {
     }
 
     func testTheLabelOpensOneSheetForTheModelEffortAndMode() throws {
+        try phoneLayout()
         launch("session:5")
         XCTAssertTrue(label.waitForExistence(timeout: 10))
         label.tap()
@@ -201,6 +207,7 @@ final class ComposerUITests: EdenUITestCase {
     }
 
     func testMoreModelsPicksAModelFromTheRest() throws {
+        try phoneLayout()
         launch("session:4")
         XCTAssertTrue(label.waitForExistence(timeout: 10))
         label.tap()
@@ -217,6 +224,7 @@ final class ComposerUITests: EdenUITestCase {
     }
 
     func testAtRestTheRoundButtonReadsTheLastReplyAloud() throws {
+        try phoneLayout()
         launch("session:4")
         XCTAssertTrue(label.waitForExistence(timeout: 10))
         XCTAssertEqual(label.label, "Model, effort and mode: Sonnet 5.5, Medium effort")
@@ -232,6 +240,7 @@ final class ComposerUITests: EdenUITestCase {
     // MARK: - The largest text size (AX3: the app's cap)
 
     func testNoWordsCutShortAtTheLargestTextSize() throws {
+        try phoneLayout()
         launch("session:6", biggest)
         XCTAssertTrue(app.buttons["Allow, with Face ID"].waitForExistence(timeout: 10))
         pause(1.5)

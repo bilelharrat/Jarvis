@@ -19,6 +19,7 @@ final class HomeUITests: EdenUITestCase {
     private var taskField: XCUIElement { app.textFields["New task"] }
 
     func testTheAppOpensOnItsListOfSessions() throws {
+        try phoneLayout()
         launch()
         XCTAssertTrue(row("Passkey sign-in").waitForExistence(timeout: 10), "the app didn't open on its list")
         for title in ["Sessions", "Needs you", "Working", "Recent"] {
@@ -62,6 +63,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testARowPushesItsSessionAndBackComesHome() throws {
+        try phoneLayout()
         launch()
         XCTAssertTrue(row("Fix share-sheet crash").waitForExistence(timeout: 10))
         row("Fix share-sheet crash").tap()
@@ -79,6 +81,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testTheEdgeSwipeGoesBackToTheList() throws {
+        try phoneLayout()
         launch()
         XCTAssertTrue(row("Chat list redesign").waitForExistence(timeout: 10))
         row("Chat list redesign").tap()
@@ -91,6 +94,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testASwipeLeftShowsStopAndArchive() throws {
+        try phoneLayout()
         launch()
         let voice = row("VoiceOver labels")
         XCTAssertTrue(voice.waitForExistence(timeout: 10))
@@ -124,6 +128,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testANewTaskStartsFromTheList() throws {
+        try phoneLayout()
         launch()
         XCTAssertTrue(taskField.waitForExistence(timeout: 10))
         pause(0.8)
@@ -179,6 +184,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testTheStartersSitUnderTheEmptyBox() throws {
+        try phoneLayout()
         launch()
         XCTAssertTrue(taskField.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Fix a bug. Exterminator Mode"].exists, "the starters show at rest")
@@ -195,6 +201,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testThePencilInASessionGoesBackToTheBar() throws {
+        try phoneLayout()
         launch("session:5")
         let pencil = app.buttons["New session"]
         XCTAssertTrue(pencil.waitForExistence(timeout: 10))
@@ -206,6 +213,7 @@ final class HomeUITests: EdenUITestCase {
     }
 
     func testSearchCoversTheListAndOpensWhatItFinds() throws {
+        try phoneLayout()
         launch()
         let open = app.buttons["Search sessions, chats and code"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
@@ -232,6 +240,7 @@ final class HomeUITests: EdenUITestCase {
     /// At the largest text size (the app stops at AX3) the rows wrap rather than cut words, and
     /// every control is a 44 pt target.
     func testTheLargestTextSizeCutsNoWords() throws {
+        try phoneLayout()
         launch(nil, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(row("Passkey sign-in").waitForExistence(timeout: 10))
         pause(1.5)

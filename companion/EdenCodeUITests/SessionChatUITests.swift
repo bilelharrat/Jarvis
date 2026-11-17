@@ -87,8 +87,14 @@ final class SessionChatUITests: EdenUITestCase {
         pause(1)
         shot("03-session-a-big-1")
         var clipped = try chatClipped()
-        app.swipeDown(velocity: .fast)
-        app.swipeDown(velocity: .fast)
+        // (At AX5, past the old AX3 stop, the session is longer and the title pill taller: the
+        // swipes go on the transcript, between the pill and the input bar, as many as it takes.)
+        let pill = app.buttons["session-title"].frame, bar = app.buttons["model-label"].frame
+        let middle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: (pill.maxY + bar.minY) / 2))
+        let reach = max(60, (bar.minY - pill.maxY) / 2 - 10)
+        for _ in 0..<12 where !firstWork.exists {
+            middle.withOffset(CGVector(dx: 0, dy: -reach / 2)).press(forDuration: 0.02, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: reach)), withVelocity: .fast, thenHoldForDuration: 0)
+        }
         XCTAssertTrue(firstWork.waitForExistence(timeout: 5))
         pause(1)
         shot("03-session-a-big-2")

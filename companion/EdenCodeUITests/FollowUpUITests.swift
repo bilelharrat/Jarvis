@@ -11,6 +11,7 @@ final class FollowUpUITests: EdenUITestCase {
     }
 
     func testAQueuedFollowUpSaysSo() throws {
+        try phoneLayout()
         launch("session:5")
         let field = app.textFields["Message Eden Code"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))

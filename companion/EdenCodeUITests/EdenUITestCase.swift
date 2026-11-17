@@ -17,6 +17,12 @@ class EdenUITestCase: XCTestCase {
         super.tearDown()
     }
 
+    /// For a test of the iPhone's own layout (its list, its Changes screen, its input box):
+    /// skipped on the iPad, which lays these out its own way (IPadHome), and has its own tests.
+    func phoneLayout() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("the iPhone's layout: the iPad has its own") }
+    }
+
     /// Launches the demo on `open` (session:5, changes:5, home, search, newtask, inbox, queue,
     /// settings, …; nothing: the list of sessions, where the iPhone opens).
     @discardableResult
