@@ -5,13 +5,15 @@ import SwiftUI
 /// (IPadHome, or the Mac's own window). Pairing shows until a Mac is paired.
 struct RootView: View {
     @Environment(EdenCodeStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
+    /// The device's own text size (iOS's setting, not the app's: the window's size is the
+    /// app's once Settings › Text size moves it).
+    @State private var system = EdenType.deviceSize()
 
     var body: some View {
         @Bindable var store = store
         // (First: the screens' fonts read it.)
-        let size = EdenType.show(system: typeSize, steps: store.textSteps)
+        let size = EdenType.show(system: system, steps: store.textSteps)
         Group {
             if store.paired {
                 VStack(spacing: 0) {
@@ -36,10 +38,17 @@ struct RootView: View {
             NavigationStack { PairingView(first: false) }
         }
         // The device's text size, every one up to AX5, moved by Settings › Text size (R3-85).
-        // A new device size redraws everything with it; Settings' steps redraw each screen
-        // that uses Font.eden (EdenType.shown is observed), keeping the open sheet up.
-        .id(typeSize)
+        // Each screen that uses Font.eden draws again when it changes (EdenType.shown is
+        // observed), so an open sheet stays up. The window takes the size too
+        // (EdenType.applyToWindows): sheets, menus and alerts are UIKit's, and a
+        // .dynamicTypeSize here didn't reach them (Settings stayed at the device's size as its
+        // own slider moved).
         .dynamicTypeSize(size)
+        .onChange(of: size, initial: true) { _, now in EdenType.applyToWindows(now, steps: store.textSteps) }
+        .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
+            let now = EdenType.deviceSize()
+            if now != system { system = now }
+        }
     }
 
     /// The App Store's pictures (Debug builds only, -EDENCODEStoreShots): no demo strip.

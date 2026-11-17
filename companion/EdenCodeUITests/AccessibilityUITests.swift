@@ -85,11 +85,12 @@ final class AccessibilityUITests: EdenUITestCase {
         XCTAssertEqual(try findings(.textClipped), [])
     }
 
-    /// At the largest text size the approval card shows its line and its whole command at once
-    /// when they fit (session 6's do on a 6.1-inch iPhone or bigger): its words scrolled inside
-    /// the card, the command one scroll below the line. On an SE they still scroll, under the line.
+    /// At AX3 the approval card shows its line and its whole command at once when they fit
+    /// (session 6's do on a 6.1-inch iPhone or bigger): its words scrolled inside the card, the
+    /// command one scroll below the line. On an SE they still scroll, under the line. (Past AX3
+    /// they scroll on any iPhone: testTheCardKeepsItsButtonsWholeAtAX5.)
     func testTheCardShowsItsCommandWithoutAScrollAtTheLargestTextSize() throws {
-        launch("session:6", biggest)
+        launch("session:6", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
         let words = NSPredicate(format: "label BEGINSWITH %@", "Run a database migration. Command: ")
         let top = app.descendants(matching: .any).matching(words).firstMatch
         XCTAssertTrue(top.waitForExistence(timeout: 10))
@@ -169,6 +170,34 @@ final class AccessibilityUITests: EdenUITestCase {
 
     // MARK: - Every text size, and Settings › Text size (R3-85)
 
+    /// Settings' rows past the screen aren't made until scrolled to.
+    private func reveal(_ element: XCUIElement) -> Bool {
+        for _ in 0..<8 {
+            if element.exists && element.isHittable { return true }
+            app.swipeUp()
+            pause(0.5)
+        }
+        return element.exists
+    }
+
+    /// At AX5 the card's words scroll inside it (the header, the card and the box are taller
+    /// than an iPhone together), and Deny, Allow, its link and the box stay whole, the link
+    /// below the buttons, not over them.
+    func testTheCardKeepsItsButtonsWholeAtAX5() throws {
+        launch("session:6", biggest)
+        let no = app.buttons["Deny"], yes = app.buttons["Allow, with Face ID"]
+        XCTAssertTrue(no.waitForExistence(timeout: 10))
+        pause(1.5)
+        shot("big-card-ax5")
+        let link = app.buttons["Always for this command"]
+        for button in [no, yes, link] {
+            XCTAssertTrue(button.isHittable, "\(button.label) went off the screen")
+        }
+        XCTAssertGreaterThanOrEqual(link.frame.minY, max(no.frame.maxY, yes.frame.maxY) - 1, "the link runs over Deny and Allow")
+        XCTAssertTrue(app.textFields.firstMatch.isHittable, "the input box went off the screen")
+        XCTAssertGreaterThanOrEqual(app.textFields.firstMatch.frame.minY, link.frame.maxY - 1, "the box is over the card")
+    }
+
     /// Settings' Text size moves the whole app a step at a time on top of the device's size:
     /// Settings stays open while it moves, the screens behind it draw bigger, and "Use This
     /// iPhone's Text Size" puts it back.
@@ -181,17 +210,25 @@ final class AccessibilityUITests: EdenUITestCase {
 
         launch("settings")
         let slider = app.sliders["text-size"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 10), "no Text size in Settings")
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(slider), "no Text size in Settings")
         let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        XCTAssertTrue(element("This \(device)’s size").exists, "the device's size isn't the default")
-        let heading = app.staticTexts["Text size"]
-        let before = heading.frame.height
+        XCTAssertEqual(slider.value as? String, "This \(device)’s size", "the device's size isn't the default")
+        let footer = element("On top of the text size")
+        XCTAssertTrue(reveal(footer))
+        let before = footer.frame.height
         slider.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertTrue(element("steps larger").waitForExistence(timeout: 5), "the slider didn't move the size")
-        pause(1)
+        pause(1.5)
+        // (Settings grew with it: its rows moved down, and those off the screen aren't made.)
+        XCTAssertTrue(app.buttons["Done"].firstMatch.exists, "Settings closed as the size changed")
+        XCTAssertTrue(reveal(slider), "the slider went")
+        // (Several steps up from the simulator's Large, 7 or 8 as the drag lands. Were the
+        // window's new size taken for the device's own, the steps would fall back to none.)
+        let moved = slider.value as? String ?? ""
+        XCTAssertTrue(moved.hasSuffix("steps larger"), "the slider didn't move the size: \(moved)")
+        XCTAssertTrue(reveal(footer))
         shot("settings-text-size-largest")
-        XCTAssertTrue(slider.exists, "Settings closed as the size changed")
-        XCTAssertGreaterThan(heading.frame.height, before * 1.5, "Settings' own words didn't grow")
+        XCTAssertGreaterThan(footer.frame.height, before * 1.5, "Settings' own words didn't grow")
         // The screens behind draw at it too: the list's title, once Settings closes.
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(sessions.waitForExistence(timeout: 5))
@@ -203,18 +240,23 @@ final class AccessibilityUITests: EdenUITestCase {
         again.launchArguments = ["-EDENCODEFixtures", "YES", "-EDENCODEOpen", "settings"]
         again.launch()
         app = again
-        XCTAssertTrue(element("steps larger").waitForExistence(timeout: 10), "the size wasn't kept")
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(slider))
+        XCTAssertEqual(slider.value as? String, moved, "the size wasn't kept")
         let reset = app.buttons["Use This \(device)’s Text Size"]
-        if !reset.isHittable { app.swipeUp() }
+        XCTAssertTrue(reveal(reset), "the size wasn't kept")
         reset.tap()
-        XCTAssertTrue(element("This \(device)’s size").waitForExistence(timeout: 5), "the button didn't put it back")
+        pause(1.5)
+        XCTAssertTrue(reveal(slider))
+        XCTAssertEqual(slider.value as? String, "This \(device)’s size", "the button didn't put it back")
     }
 
     /// AX5, the largest size, past the app's old AX3 stop: Settings, the Inbox and the iPhone's
     /// terminal keep their words whole and their buttons on screen.
     func testSettingsTheInboxAndTheTerminalAtTheLargestTextSize() throws {
         launch("settings", biggest)
-        XCTAssertTrue(app.sliders["text-size"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(app.sliders["text-size"]), "no Text size in Settings")
         pause(1)
         shot("big-settings")
         XCTAssertTrue(app.buttons["Done"].firstMatch.isHittable, "Settings' Done went off the screen")

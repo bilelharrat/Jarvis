@@ -535,6 +535,24 @@ enum EdenType {
         return drawn
     }
 
+    /// The device's own text size: iOS's setting (or the launch's
+    /// -UIPreferredContentSizeCategoryName), whatever the app's windows were told.
+    @MainActor static func deviceSize() -> DynamicTypeSize {
+        DynamicTypeSize(UIApplication.shared.preferredContentSizeCategory) ?? .large
+    }
+
+    /// The app's windows at `size` when Settings moved it, so what UIKit presents (sheets,
+    /// menus, alerts) draws at it too; at none, the device's own size, as iOS sets it.
+    @MainActor static func applyToWindows(_ size: DynamicTypeSize, steps: Int) {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            if steps == 0 {
+                scene.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
+            } else {
+                scene.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(size)
+            }
+        }
+    }
+
     /// The phone's size moved by `steps`, no smaller than xSmall nor larger than AX5.
     static func drawn(system: DynamicTypeSize, steps: Int) -> DynamicTypeSize {
         let at = sizes.firstIndex(of: system) ?? sizes.firstIndex(of: .large)!
