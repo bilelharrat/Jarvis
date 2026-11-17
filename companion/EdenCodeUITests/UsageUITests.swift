@@ -16,6 +16,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testTodaysCostBesideSettingsOpensUsage() throws {
+        try phoneLayout()
         openHome()
         XCTAssertEqual(usageButton.label, "Usage: $4.51 today")
         XCTAssertTrue(app.buttons["Settings"].exists, "Settings left the home's header")
@@ -53,6 +54,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testCloseToALimitTheButtonShowsTheLimitInOrange() throws {
+        try phoneLayout()
         openHome(["-EDENCODEUsageNear", "YES"])
         // (Among several subscriptions the button names whose limit it is.)
         XCTAssertEqual(usageButton.label, "Usage: 86% of the Claude 5-hour limit used (you@example.com)")
@@ -146,6 +148,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testTheMacsLineOnTheSameNetworkAndThroughTheRelay() throws {
+        try phoneLayout()
         openHome(["-EDENCODEMacLink", "direct"])
         let line = app.buttons["mac.line"]
         XCTAssertTrue(line.exists)
@@ -161,6 +164,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testWhileTheMacSleepsTheWakeCardTakesNewSessionsPlace() throws {
+        try phoneLayout()
         openHome(["-EDENCODEMacLink", "asleep"])
         XCTAssertEqual(app.buttons["mac.line"].label, "Reconnecting… Demo MacBook Air is asleep")
         XCTAssertTrue(app.staticTexts["Wake your Mac to carry on"].exists, "no wake card")
@@ -178,6 +182,7 @@ final class UsageUITests: EdenUITestCase {
     }
 
     func testOnTheIPhoneUsageIsNoLongerAtTheEndOfSettingsOrTheQueue() throws {
+        try phoneLayout()
         launch("settings")
         XCTAssertTrue(app.staticTexts["Macs"].waitForExistence(timeout: 10))
         app.swipeUp()
@@ -197,6 +202,7 @@ final class UsageUITests: EdenUITestCase {
     /// (Apple's audit draws the page again at other sizes, which takes it back to the top: it
     /// looks at the top and at the end; the pictures go down the page in between.)
     func testUsageAtTheLargestTextSizeKeepsEveryWord() throws {
+        try phoneLayout()
         launch("usage", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.staticTexts["usage.today"].waitForExistence(timeout: 10))
         pause(1.5)

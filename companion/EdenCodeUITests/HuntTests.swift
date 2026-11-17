@@ -6,6 +6,7 @@ import XCTest
 /// pictures; the tests beside them check what was fixed.
 final class HuntTests: EdenUITestCase {
     func testWalkThroughTheScreens() throws {
+        try phoneLayout()
         launch("session:5")
         XCTAssertTrue(element("Running tests").waitForExistence(timeout: 10))
         shot("hunt-01-session5")
@@ -54,6 +55,7 @@ final class HuntTests: EdenUITestCase {
     }
 
     func testApprovalAndQueue() throws {
+        try phoneLayout()
         launch("session:6")
         XCTAssertTrue(element("Run a database migration").waitForExistence(timeout: 10))
         shot("hunt-10-approval")
@@ -81,6 +83,7 @@ final class HuntTests: EdenUITestCase {
     }
 
     func testBigText() throws {
+        try phoneLayout()
         let big = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         launch("session:6", big)
         XCTAssertTrue(element("Run a database migration").waitForExistence(timeout: 10))

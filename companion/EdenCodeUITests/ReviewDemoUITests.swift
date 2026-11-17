@@ -12,6 +12,7 @@ final class ReviewDemoUITests: EdenUITestCase {
     private var strip: XCUIElement { element("Demo. Sample sessions. Nothing reaches a Mac.") }
 
     func testTryADemoOnTheFirstScreenShowsTheWholeAppAndExitDemoLeavesIt() throws {
+        try phoneLayout()
         let app = XCUIApplication()
         app.launchArguments = ["-EDENCODEReset", "YES", "-edencode.textSteps", "0"]  // (nothing paired: the first screen)
         app.launch()

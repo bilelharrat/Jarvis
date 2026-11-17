@@ -16,6 +16,7 @@ final class SwipeUITests: EdenUITestCase {
     }
 
     func testSwipingARowLeftOpensNoSession() throws {
+        try phoneLayout()
         launch()
         let chat = row("Chat list redesign")
         XCTAssertTrue(chat.waitForExistence(timeout: 10), "no list")
@@ -43,6 +44,7 @@ final class SwipeUITests: EdenUITestCase {
     }
 
     func testSwipingAcrossAllowAnswersNothing() throws {
+        try phoneLayout()
         launch("session:6")
         // (Allow on its card: a swipe that starts there must never answer it.)
         let allow = app.buttons["Allow, with Face ID"]

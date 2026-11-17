@@ -9,6 +9,7 @@ final class SessionChatUITests: EdenUITestCase {
 
     /// 03-session-a: two turns, four short pieces each, on one screen.
     func testEachTurnReadsAsItsWordsAWorkLineTheReplyAndItsReceipt() throws {
+        try phoneLayout()
         launch("session:11")
         XCTAssertTrue(firstWork.waitForExistence(timeout: 10), "no work line for the first turn")
         XCTAssertTrue(app.buttons["Worked 1 minute, 3 steps"].exists)
@@ -32,6 +33,7 @@ final class SessionChatUITests: EdenUITestCase {
     /// 03-session-a-2: a tap opens the turn's steps (an icon, the words, a check), the failed
     /// run with its ✗; another shuts them.
     func testTheWorkLineOpensIntoItsStepsAndShutsAgain() throws {
+        try phoneLayout()
         launch("session:11")
         XCTAssertTrue(firstWork.waitForExistence(timeout: 10))
         firstWork.tap()
@@ -47,6 +49,7 @@ final class SessionChatUITests: EdenUITestCase {
     }
 
     func testTheFilesChipOpensTheChanges() throws {
+        try phoneLayout()
         launch("session:11")
         let chip = app.buttons["4 files changed, 42 lines added, 7 removed. See the changes"]
         XCTAssertTrue(chip.waitForExistence(timeout: 10))
@@ -57,6 +60,7 @@ final class SessionChatUITests: EdenUITestCase {
     /// 03-session-a-3: while the second turn runs, its line is live: the time so far and the
     /// step it's on. The input bar steers.
     func testWhileATurnRunsItsLineIsLive() throws {
+        try phoneLayout()
         launch("session:11", ["-EDENCODELiveTurn", "YES"])
         let live = element("Working 1 minute: Restarting Eden Code")
         XCTAssertTrue(live.waitForExistence(timeout: 10), "no live line")
@@ -82,6 +86,7 @@ final class SessionChatUITests: EdenUITestCase {
     /// (where it opens), then the first. (The header's title pill and the input bar are other
     /// screens' parts: BUILD-11-NOTES lists the pill as still cut at this size.)
     func testNoWordsCutShortAtTheLargestTextSize() throws {
+        try phoneLayout()
         launch("session:11", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Worked 1 minute, 3 steps"].waitForExistence(timeout: 10))
         pause(1)

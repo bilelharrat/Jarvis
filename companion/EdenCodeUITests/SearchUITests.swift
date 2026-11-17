@@ -34,6 +34,7 @@ final class SearchUITests: EdenUITestCase {
     // MARK: - Before anything is typed (02-search-a-2)
 
     func testBeforeTypingTheRecentSessionsShowWithWhatTheyDo() throws {
+        try phoneLayout()
         let field = openSearch()
         XCTAssertTrue(app.staticTexts["Recent"].waitForExistence(timeout: 5), "no Recent")
         wait("the keyboard") { self.app.keyboards.firstMatch.exists }
@@ -69,6 +70,7 @@ final class SearchUITests: EdenUITestCase {
     // MARK: - The results (02-search-a)
 
     func testTheResultsComeInTheMacsGroupsTwoEachWithShowAll() throws {
+        try phoneLayout()
         let field = openSearch()
         field.typeText("passkey")
         XCTAssertTrue(app.staticTexts["Symbols"].waitForExistence(timeout: 10), "no Symbols group")
@@ -115,6 +117,7 @@ final class SearchUITests: EdenUITestCase {
     /// "Searching…" on its title, with the lines found so far, and everything already found
     /// can be tapped (02-search-a-3, then 02-search-a with the keyboard away).
     func testAGroupStillBeingSearchedSaysSoAndTheRestCanBeTapped() throws {
+        try phoneLayout()
         let field = openSearch(["-EDENCODESearchSlowCode", "30000"])
         field.typeText("passkey")
         let busy = app.descendants(matching: .any)["Still searching the code"]
@@ -134,6 +137,7 @@ final class SearchUITests: EdenUITestCase {
     }
 
     func testASearchFindsTheSessionAndItsMessagesAndOpensIt() throws {
+        try phoneLayout()
         let field = openSearch()
         field.typeText("share")
         XCTAssertTrue(app.staticTexts["Chats"].waitForExistence(timeout: 10), "no Chats group")
@@ -150,6 +154,7 @@ final class SearchUITests: EdenUITestCase {
 
     /// A file, a line of code or a symbol: the list of sessions narrowed to its project.
     func testAFileKeepsTheSearchToItsProject() throws {
+        try phoneLayout()
         let field = openSearch()
         field.typeText("cart")
         XCTAssertTrue(app.staticTexts["Files"].waitForExistence(timeout: 10), "no Files group")
@@ -178,6 +183,7 @@ final class SearchUITests: EdenUITestCase {
 
     /// Close (✕ beside the field) puts the search away and the list is back, nothing typed.
     func testClosingTheSearchBringsTheListBack() throws {
+        try phoneLayout()
         let field = openSearch()
         field.typeText("share")
         XCTAssertTrue(app.staticTexts["Chats"].waitForExistence(timeout: 10), "no Chats group")
@@ -195,6 +201,7 @@ final class SearchUITests: EdenUITestCase {
     /// At the largest text size (AX5; the search field itself stops at AX3) nothing is cut: the recent sessions and
     /// the results wrap, and the group titles put Show all and Searching… under them.
     func testTheLargestTextSizeCutsNoWords() throws {
+        try phoneLayout()
         let big = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         launch("search", big)
         XCTAssertTrue(app.staticTexts["Recent"].waitForExistence(timeout: 10))
