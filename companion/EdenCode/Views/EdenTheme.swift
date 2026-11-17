@@ -507,6 +507,17 @@ extension Font {
     }
 }
 
+extension View {
+    /// Settings' text size on what's presented over the app (a sheet, a popover, the
+    /// terminal): RootView's .dynamicTypeSize doesn't reach UIKit's presentations, so
+    /// Settings stayed at the device's size as its own slider moved. Observed: it follows.
+    func edenTextSize() -> some View { modifier(EdenTextSize()) }
+}
+
+private struct EdenTextSize: ViewModifier {
+    func body(content: Content) -> some View { content.dynamicTypeSize(EdenType.shown.drawn) }
+}
+
 /// The text size the app draws at: the phone's Dynamic Type setting, every size up to AX5,
 /// moved by the steps chosen in Settings › Text size (none by default: the phone's own size).
 /// RootView applies it (.dynamicTypeSize) to the whole app, and Font.eden scales by it.
@@ -539,18 +550,6 @@ enum EdenType {
     /// -UIPreferredContentSizeCategoryName), whatever the app's windows were told.
     @MainActor static func deviceSize() -> DynamicTypeSize {
         DynamicTypeSize(UIApplication.shared.preferredContentSizeCategory) ?? .large
-    }
-
-    /// The app's windows at `size` when Settings moved it, so what UIKit presents (sheets,
-    /// menus, alerts) draws at it too; at none, the device's own size, as iOS sets it.
-    @MainActor static func applyToWindows(_ size: DynamicTypeSize, steps: Int) {
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            if steps == 0 {
-                scene.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
-            } else {
-                scene.traitOverrides.preferredContentSizeCategory = UIContentSizeCategory(size)
-            }
-        }
     }
 
     /// The phone's size moved by `steps`, no smaller than xSmall nor larger than AX5.

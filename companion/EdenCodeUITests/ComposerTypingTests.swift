@@ -13,7 +13,7 @@ final class ComposerTypingTests: XCTestCase {
 
     func testTypingFortyCharactersInALongSession() throws {
         let app = XCUIApplication()
-        app.launchArguments += ["-EDENCODEFixtures", "YES", "-EDENCODEOpen", "session:99"]
+        app.launchArguments += ["-EDENCODEFixtures", "YES", "-EDENCODEOpen", "session:99", "-edencode.textSteps", "0"]
         app.launch()
         let field = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Message Eden Code")).firstMatch

@@ -24,7 +24,9 @@ struct DrawerSearchField: View {
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
             TextField("", text: $search.text, prompt: Text(prompt).foregroundStyle(EdenTheme.muted))
-                .font(.eden(size: 16))
+                // (A field is one line: past AX3 its words were cut at the top and bottom. The
+                // results under it go on growing.)
+                .font(.system(size: min(EdenType.scaled(16), EdenType.scaled(16, at: .accessibilityExtraLarge))))
                 .foregroundStyle(EdenTheme.ink)
                 .submitLabel(.search)
                 .autocorrectionDisabled()

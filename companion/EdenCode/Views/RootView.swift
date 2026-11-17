@@ -6,8 +6,8 @@ import SwiftUI
 struct RootView: View {
     @Environment(EdenCodeStore.self) private var store
     @Environment(\.horizontalSizeClass) private var width
-    /// The device's own text size (iOS's setting, not the app's: the window's size is the
-    /// app's once Settings › Text size moves it).
+    /// The device's own text size (iOS's setting; the app's own is it moved by Settings'
+    /// steps).
     @State private var system = EdenType.deviceSize()
 
     var body: some View {
@@ -35,16 +35,14 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $store.showPairing) {
-            NavigationStack { PairingView(first: false) }
+            NavigationStack { PairingView(first: false) }.edenTextSize()
         }
         // The device's text size, every one up to AX5, moved by Settings › Text size (R3-85).
         // Each screen that uses Font.eden draws again when it changes (EdenType.shown is
-        // observed), so an open sheet stays up. The window takes the size too
-        // (EdenType.applyToWindows): sheets, menus and alerts are UIKit's, and a
-        // .dynamicTypeSize here didn't reach them (Settings stayed at the device's size as its
-        // own slider moved).
+        // observed), so an open sheet stays up; sheets take it with .edenTextSize(). A new
+        // device size draws everything again, as before.
+        .id(system)
         .dynamicTypeSize(size)
-        .onChange(of: size, initial: true) { _, now in EdenType.applyToWindows(now, steps: store.textSteps) }
         .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
             let now = EdenType.deviceSize()
             if now != system { system = now }
@@ -236,6 +234,7 @@ struct GHome: View {
                 ArtifactPane(shown: shown)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { store.artifact = nil } } }
             }
+            .edenTextSize()
         }
     }
 }
@@ -272,6 +271,7 @@ struct PanelSheet: View {
                 }
             }
         }
+        .edenTextSize()
     }
 }
 

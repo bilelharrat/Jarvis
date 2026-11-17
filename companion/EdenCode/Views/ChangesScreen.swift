@@ -96,6 +96,7 @@ struct ChangesStack: View {
                 Task { await comment(target, text) }
             }
             .presentationDetents([.height(260)])
+            .edenTextSize()
         }
         .confirmationDialog("Undo every change in this view that you haven’t kept?", isPresented: $confirmUndoAll, titleVisibility: .visible) {
             Button("Undo all", role: .destructive) { act(changes?.unkeptHunks ?? [], "undo") }

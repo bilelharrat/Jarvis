@@ -13,7 +13,7 @@ final class ReviewDemoUITests: EdenUITestCase {
 
     func testTryADemoOnTheFirstScreenShowsTheWholeAppAndExitDemoLeavesIt() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-EDENCODEReset", "YES"]  // (nothing paired: the first screen)
+        app.launchArguments = ["-EDENCODEReset", "YES", "-edencode.textSteps", "0"]  // (nothing paired: the first screen)
         app.launch()
         self.app = app
 

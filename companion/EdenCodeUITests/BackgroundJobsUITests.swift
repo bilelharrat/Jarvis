@@ -122,13 +122,20 @@ final class BackgroundJobsUITests: EdenUITestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 15), "no folded line above the input bar")
         line.tap()
         let oldest = app.buttons["Stop: npm test -- --watch"]
-        XCTAssertTrue(oldest.waitForExistence(timeout: 5))
+        // (At AX5 a row is taller than at AX3: the list makes the fourth as it scrolls to it.)
+        XCTAssertTrue(app.buttons["Stop: tail -f server.log"].waitForExistence(timeout: 5), "the list didn't open")
+        for _ in 0..<6 where !oldest.exists {
+            let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: line.frame.midX, dy: line.frame.minY - 24))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -70)))
+            pause(0.6)
+        }
+        XCTAssertTrue(oldest.waitForExistence(timeout: 5), "the oldest job isn't in the list")
         XCTAssertTrue(reach(oldest, under: line), "the oldest job's Stop can't be brought into the list's box")
         XCTAssertGreaterThanOrEqual(oldest.frame.width, (width("Stop", size: 12, weight: .semibold) + 22) * 0.95, "Stop was cut")
         XCTAssertTrue(whole(app.staticTexts["npm test -- --watch"], "npm test -- --watch", size: 13, weight: .medium), "the name was cut")
         XCTAssertTrue(app.textFields["Message Eden Code"].isHittable, "the open list pushed the input bar off the screen")
         pause(0.5)
-        shot("jobs-ax3-4-four-scrolled")
+        shot("jobs-ax5-4-four-scrolled")
         oldest.tap()
         let three = app.buttons["3 running in the background"]
         XCTAssertTrue(three.waitForExistence(timeout: 8), "the stopped job left the line")
@@ -151,13 +158,14 @@ final class BackgroundJobsUITests: EdenUITestCase {
         return inside()
     }
 
-    /// The width of the words on one line, in the app's font at AX3 (EdenType.scaled's cap).
+    /// The width of the words on one line, in the app's font at AX5 (the largest size, which
+    /// the app no longer stops at AX3).
     private func width(_ words: String, size: CGFloat, weight: UIFont.Weight) -> CGFloat {
         (words as NSString).size(withAttributes: [.font: font(size, weight)]).width
     }
 
     private func font(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
-        let largest = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)
+        let largest = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
         return UIFont.systemFont(ofSize: UIFontMetrics.default.scaledValue(for: size, compatibleWith: largest), weight: weight)
     }
 

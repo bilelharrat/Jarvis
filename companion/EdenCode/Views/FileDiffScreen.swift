@@ -82,9 +82,10 @@ struct FileDiffScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(260)])
+            .edenTextSize()
         }
         .discardDialog(model: model, isPresented: $confirmDiscard)
-        .sheet(isPresented: $committing) { CommitSheet(model: model) }
+        .sheet(isPresented: $committing) { CommitSheet(model: model).edenTextSize() }
     }
 
     // MARK: - The pages
@@ -382,6 +383,7 @@ enum DiffMetrics {
 /// The card's first line: the file's path and its +/−.
 struct FileTop: View {
     var file: PhoneChanges.File
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 8) {
@@ -389,8 +391,10 @@ struct FileTop: View {
                 .font(.eden(size: 12, design: .monospaced))
                 .tracking(0.2)
                 .foregroundStyle(EdenTheme.ink)
-                .lineLimit(1)
+                // (Whole at the accessibility sizes: "…/share.js" at AX5.)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                 .truncationMode(.head)
+                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
                 .frame(maxWidth: .infinity, alignment: .leading)
             LineCounts(added: file.added, removed: file.removed)
         }

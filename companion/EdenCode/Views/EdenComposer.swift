@@ -73,6 +73,7 @@ struct EdenComposer: View {
             }
             .presentationCompactAdaptation(.popover)
             .presentationBackground(.regularMaterial)
+            .edenTextSize()
         }
         .shadow(color: .black.opacity(dark ? 0.6 : 0.2), radius: dark ? 11 : 8, y: dark ? 14 : 10)
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: expanded)

@@ -69,7 +69,7 @@ struct ChangesFilesScreen: View {
         }
         .discardDialog(model: model, isPresented: $confirmDiscard)
         .sheet(isPresented: $committing) {
-            CommitSheet(model: model)
+            CommitSheet(model: model).edenTextSize()
         }
     }
 

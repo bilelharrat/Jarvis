@@ -378,6 +378,7 @@ struct GitPane: View {
                     run("pr_open", ["title": .string(title), "body": .string(body), "base": .string(base), "draft": .bool(false)], timeout: 155)
                 } onCancel: { draft = nil }
             }
+            .edenTextSize()
         }
         .confirmationDialog("Merge this pull request?", isPresented: $confirmMerge, titleVisibility: .visible) {
             Button("Merge", role: .destructive) { run("pr_merge", [:], timeout: 125) }

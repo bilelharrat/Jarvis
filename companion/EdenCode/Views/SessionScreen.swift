@@ -135,6 +135,7 @@ struct SessionScreen: View {
             TerminalPane(sessionID: id, dismiss: { store.phoneTerminal = nil })
                 .environment(store)
                 .background(EdenBackground())
+                .edenTextSize()
         }
         .sheet(isPresented: $choosingSettings) {
             if let model {
@@ -143,6 +144,7 @@ struct SessionScreen: View {
                     // and its three groups whole on a 6.3" iPhone, Bypass included.)
                     .presentationDetents([.fraction(0.92), .large])
                     .presentationBackground(.regularMaterial)
+                    .edenTextSize()
             }
         }
     }

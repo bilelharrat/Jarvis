@@ -91,10 +91,12 @@ struct NewTaskBar: View {
             NewTaskSettingsSheet()
                 .presentationDetents([.fraction(0.92), .large])
                 .presentationBackground(.regularMaterial)
+                .edenTextSize()
         }
         .sheet(isPresented: $choosingProject) {
             AllProjectsSheet()
                 .presentationDetents([.large])
+                .edenTextSize()
         }
         #if DEBUG
         .onAppear {
