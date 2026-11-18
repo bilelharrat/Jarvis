@@ -26,6 +26,22 @@ final class SweepUITests: EdenUITestCase {
         XCTAssertFalse(element("Pairing with Studio").exists)
     }
 
+    /// The owner, 2026-11-17 ("the pair another Mac button doesn't even work"): from Settings (a sheet, as Usage
+    /// is: the same PanelSheet) it opens pairing over the sheet; before, it tried to open it behind and nothing happened.
+    func testPairAnotherMacOpensFromSettings() throws {
+        for panel in ["settings"] {
+            launch(panel)
+            let pair = app.buttons["Pair another Mac"]
+            XCTAssertTrue(pair.waitForExistence(timeout: 10), "no Pair another Mac in \(panel)")
+            if !pair.isHittable { app.swipeUp() }
+            pair.tap()
+            let howTo = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "scan its code")).firstMatch
+            XCTAssertTrue(howTo.waitForExistence(timeout: 5), "Pair another Mac did nothing in \(panel)")
+            shot("pair-another-mac-\(panel)")
+            app.terminate()
+        }
+    }
+
     /// R3-87: VoiceOver hears which Mac is in use (the row is selected, its value says so).
     func testSettingsSaysWhichMacIsInUse() throws {
         launch("settings")

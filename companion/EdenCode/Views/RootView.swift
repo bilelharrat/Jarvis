@@ -34,7 +34,10 @@ struct RootView: View {
                 PairingView(first: true)
             }
         }
-        .sheet(isPresented: $store.showPairing) {
+        // Not while a panel (Settings, Usage…) is up: iOS shows one sheet at a time from here, so the panel shows
+        // it over itself instead (PanelSheet). Before, "Pair another Mac" in Settings did nothing (the owner,
+        // 2026-11-17: "the pair another Mac button doesn't even work").
+        .sheet(isPresented: Binding(get: { store.showPairing && store.panel == nil }, set: { if !$0 { store.showPairing = false } })) {
             NavigationStack { PairingView(first: false) }.edenTextSize()
         }
         // The device's text size, every one up to AX5, moved by Settings › Text size (R3-85).
@@ -256,6 +259,7 @@ struct PanelSheet: View {
     @Environment(EdenCodeStore.self) private var store
 
     var body: some View {
+        @Bindable var store = store
         NavigationStack {
             Group {
                 switch panel {
@@ -272,6 +276,10 @@ struct PanelSheet: View {
             }
         }
         .edenTextSize()
+        // "Pair another Mac" from Settings or Usage: over this sheet (RootView's can't show while it's up).
+        .sheet(isPresented: $store.showPairing) {
+            NavigationStack { PairingView(first: false) }.edenTextSize()
+        }
     }
 }
 
