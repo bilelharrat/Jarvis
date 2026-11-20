@@ -28,6 +28,9 @@ struct TerminalPane: View {
     @State private var line = ""
     /// Face ID said no (or was cancelled): said under the button.
     @State private var unlockFailed = false
+    /// What this device can check the owner with: with no passcode the terminal stays locked
+    /// and says why (R2-62). Read again on coming back, as a passcode may have been set.
+    @State private var deviceLock = OwnerCheck.Lock.ask
     /// The ✕ asks first: it ends the shell and whatever runs in it.
     @State private var confirmingClose = false
     /// The console is scrolled to its end: new output keeps it there; scrolled up, it stays put.
@@ -79,8 +82,28 @@ struct TerminalPane: View {
                 .accessibilityHidden(true)
             }
         }
-        .onAppear { shell.backend = store.backend }
+        .onAppear {
+            shell.backend = store.backend
+            deviceLock = Self.currentLock()
+        }
+        .onChange(of: phase) { _, now in if now == .active { deviceLock = Self.currentLock() } }
         .onDisappear { shell.stopReading() }
+    }
+
+    private var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+
+    private static func currentLock() -> OwnerCheck.Lock {
+        #if DEBUG
+        if let forced = EdenDebug.deviceLock { return forced }
+        #endif
+        return OwnerCheck.lock()
+    }
+
+    /// The locked terminal's words on a device that can't check the owner: nil when Face ID or
+    /// the passcode can (the unlock button shows instead).
+    nonisolated static func lockedWords(_ lock: OwnerCheck.Lock, device: String) -> String? {
+        guard lock == .noPasscode else { return nil }
+        return "This \(device) has no passcode, so nothing can check it’s you. Set one in Settings › Face ID & Passcode to unlock the terminal."
     }
 
     /// The iPhone's way back to the session (on the console's dark bar, or over the lock).
@@ -104,22 +127,34 @@ struct TerminalPane: View {
         return VStack(spacing: 14) {
             Image(systemName: "lock.shield").font(.system(size: 38)).foregroundStyle(EdenTheme.muted)
             Text("The terminal runs commands on your Mac.").font(.eden(size: 16, weight: .semibold)).foregroundStyle(EdenTheme.ink)
-            Text("Unlock it once for this session.").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
-            Button {
-                Task {
-                    unlockFailed = false
-                    if await OwnerCheck.confirm("Open your Mac’s terminal for this session") {
-                        // (The console opens the shell as it appears: once.)
-                        shell.backend = store.backend
-                        store.terminalUnlocked.insert(sessionID)
-                    } else {
-                        unlockFailed = true
+            if let words = Self.lockedWords(deviceLock, device: device) {
+                // (Fails closed: no passcode, nothing to unlock with, so no button.)
+                Image(systemName: "lock.trianglebadge.exclamationmark").font(.system(size: 20))
+                    .foregroundStyle(EdenTheme.failInk).accessibilityHidden(true)
+                Text(words)
+                    .font(.eden(size: 14)).foregroundStyle(EdenTheme.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("terminal-no-passcode")
+            } else {
+                Text("Unlock it once for this session.").font(.eden(size: 14)).foregroundStyle(EdenTheme.muted)
+                Button {
+                    Task {
+                        unlockFailed = false
+                        if await OwnerCheck.confirm("Open your Mac’s terminal for this session") {
+                            // (The console opens the shell as it appears: once.)
+                            shell.backend = store.backend
+                            store.terminalUnlocked.insert(sessionID)
+                        } else {
+                            deviceLock = Self.currentLock()  // (a passcode taken off meanwhile says so)
+                            unlockFailed = deviceLock != .noPasscode
+                        }
                     }
+                } label: {
+                    Label(Self.unlockTitle(kind), systemImage: Self.unlockSymbol(kind)).padding(.horizontal, 6)
                 }
-            } label: {
-                Label(Self.unlockTitle(kind), systemImage: Self.unlockSymbol(kind)).padding(.horizontal, 6)
+                .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
             }
-            .buttonStyle(.borderedProminent).tint(EdenTheme.accentFill)
             if unlockFailed {
                 Text("Not unlocked. Try again.").font(.eden(size: 14)).foregroundStyle(EdenTheme.failInk)
                     .accessibilityAddTraits(.updatesFrequently)

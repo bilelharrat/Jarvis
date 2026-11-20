@@ -434,16 +434,17 @@ struct JarvisAPI: Sendable {
 
     /// Any call, for the iPhone's own screens (Eden Code's): a GET, or a POST with a body.
     /// A status in `accepting` answers its body as a 2xx does (an upload's 409 says where to
-    /// resume in it), for the caller to read.
+    /// resume in it), for the caller to read. With `idle` (an upload's piece) there's no
+    /// whole-request time: it's cut only after that long with no bytes moving (R2-64).
     func request(
-        _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval, headers: [String: String] = [:],
-        accepting: Set<Int> = []
+        _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval, idle: TimeInterval? = nil,
+        headers: [String: String] = [:], accepting: Set<Int> = []
     ) async throws -> Data {
-        try await send(path, query: query, body: body, timeout: timeout, headers: headers, accepting: accepting)
+        try await send(path, query: query, body: body, timeout: timeout, idle: idle, headers: headers, accepting: accepting)
     }
 
     private func send(
-        _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval,
+        _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval, idle: TimeInterval? = nil,
         authorized: Bool = true, pairing: Bool = false, headers: [String: String] = [:], accepting: Set<Int> = []
     ) async throws -> Data {
         guard baseURL.scheme == "https" else { throw JarvisError.notPinned }
@@ -452,7 +453,7 @@ struct JarvisAPI: Sendable {
         let router = MacRoute.router
         let base = await router?.base(for: baseURL) ?? baseURL
         let attempt = { (base: URL) in
-            try await perform(path, base: base, relayed: base != baseURL, query: query, body: body, timeout: timeout,
+            try await perform(path, base: base, relayed: base != baseURL, query: query, body: body, timeout: timeout, idle: idle,
                               authorized: authorized, pairing: pairing, headers: headers, accepting: accepting)
         }
         do {
@@ -465,14 +466,16 @@ struct JarvisAPI: Sendable {
     }
 
     private func perform(
-        _ path: String, base: URL, relayed: Bool, query: [URLQueryItem], body: Data?, timeout: TimeInterval,
+        _ path: String, base: URL, relayed: Bool, query: [URLQueryItem], body: Data?, timeout: TimeInterval, idle: TimeInterval? = nil,
         authorized: Bool, pairing: Bool, headers: [String: String], accepting: Set<Int> = []
     ) async throws -> Data {
         guard let fingerprint = fingerprint.flatMap(CertificatePin.normalize) else { throw JarvisError.notPinned }
         var components = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw JarvisError.invalidAddress }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        // (An idle request's only time limit is its watch's; the backstop is hours.)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: idle == nil ? timeout : PinnedSessions.transferBackstop)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpMethod = "POST"
@@ -488,7 +491,17 @@ struct JarvisAPI: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await PinnedSessions.session(for: fingerprint).data(for: request, delegate: delegate)
+            if let idle {
+                let watched = request
+                let reply = try await TransferWatch.run(idle: idle) { watch in
+                    delegate.watch = watch
+                    let (data, response) = try await PinnedSessions.transferSession(for: fingerprint).data(for: watched, delegate: delegate)
+                    return Reply(data: data, response: response)
+                }
+                (data, response) = (reply.data, reply.response)
+            } else {
+                (data, response) = try await PinnedSessions.session(for: fingerprint).data(for: request, delegate: delegate)
+            }
         } catch let error as URLError {
             let mapped = Self.map(error, delegate: delegate)
             // Through the relay, a connection that broke before the Mac said anything (the
@@ -508,6 +521,12 @@ struct JarvisAPI: Sendable {
         guard let http = response as? HTTPURLResponse else { throw JarvisError.notJarvis }
         if accepting.contains(http.statusCode) { return data }
         return try Self.check(status: http.statusCode, data: data, pairing: pairing)
+    }
+
+    /// An idle request's answer, out of its watch.
+    private struct Reply: @unchecked Sendable {
+        let data: Data
+        let response: URLResponse
     }
 
     /// The errors a relay stream that closed before the Mac answered shows up as.

@@ -68,9 +68,10 @@ struct ChunkedUpload: Sendable {
 
     let backend: any CodeBackend
     var pieceBytes = ChunkedUpload.pieceBytes
-    /// The smallest a piece gets: a piece that times out (a slow uplink can't send 4 MiB inside
-    /// a request's 180 s) is tried again at half the size, down to this. The Mac takes any piece
-    /// up to 4 MiB.
+    /// The smallest a piece gets: a piece that times out (its bytes stopped moving for
+    /// JarvisAPI.uploadIdle: there's no whole-request cap, R2-64) is tried again at half the
+    /// size, down to this, so a flaky link loses less each time. The Mac takes any piece up to
+    /// 4 MiB.
     var smallestPiece = 256 * 1024
     /// Tries of one piece after the first.
     var retries = 4
@@ -150,7 +151,7 @@ struct ChunkedUpload: Sendable {
                 case _ where Self.worthRetrying(error):
                     failures += 1
                     guard failures <= retries else { throw error }
-                    // (Too slow for the piece: smaller ones, each inside the request's time.)
+                    // (It stalled: smaller ones, so less goes again if it stalls once more.)
                     if error == .timedOut { pieceSize = max(min(smallestPiece, pieceSize), pieceSize / 2) }
                     try await pause(Self.backoff(failures))
                     continue

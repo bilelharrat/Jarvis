@@ -128,6 +128,10 @@ enum LockScreen {
 
     /// The tests' backends (nil: the real ones).
     static var backendsForTests: [any CodeBackend]?
+    /// The tests' owner check (nil: OwnerCheck.confirm, Face ID or the passcode).
+    nonisolated(unsafe) static var ownerCheckForTests: ((String) async -> Bool)?
+    /// The tests' answer to whether the app is in front (nil: UIApplication's state).
+    nonisolated(unsafe) static var inFrontForTests: Bool?
 
     /// Where answers go: the store's backend while the app runs (the demo's, in the demo), else
     /// the Mac in use, then the other pinned Macs.
@@ -162,12 +166,26 @@ enum LockScreen {
     nonisolated static func answer(action: String, text: String?, userInfo: [AnyHashable: Any]) async {
         guard let push = JarvisPush(userInfo: userInfo),
               let request = NotificationActionHandler.request(actionIdentifier: action, text: text, userInfo: userInfo) else { return }
-        // Allow on a card that asks Face ID in the app: not from the banner (iOS only asked for
-        // the phone to be unlocked). A tap on what comes instead opens it in the app.
-        if action == NotificationCategories.allow, await needsOwnerCheck(card: request.id, choice: request.sent.choice) {
-            await notify(push, userInfo: userInfo, id: "faceid-\(push.id)", body: "Open Eden Code to allow this with Face ID.",
-                         category: EdenCodeNotifications.headsUp)
-            return
+        // Allow takes the same check as the app's card (R2-63). iOS asked for the phone to be
+        // unlocked (.authenticationRequired); this checks it is. On a card that asks Face ID in
+        // the app (a command, an "always"), the card's own check runs here when the app is in
+        // front; in the background Face ID can't ask, so nothing goes and a tap on what comes
+        // instead opens the app on it.
+        if action == NotificationCategories.allow {
+            guard await MainActor.run(body: { DeviceLock.isUnlocked() }) else {
+                await notify(push, userInfo: userInfo, id: "locked-\(push.id)", body: "Unlock your iPhone to allow this, or open Eden Code.",
+                             category: EdenCodeNotifications.headsUp)
+                return
+            }
+            if await needsOwnerCheck(card: request.id, choice: request.sent.choice) {
+                let inFront = await MainActor.run { inFrontForTests ?? (UIApplication.shared.applicationState == .active) }
+                let check = ownerCheckForTests ?? { await OwnerCheck.confirm($0) }
+                guard inFront, await check("Allow this on your Mac") else {
+                    await notify(push, userInfo: userInfo, id: "faceid-\(push.id)", body: "Open Eden Code to allow this with Face ID.",
+                                 category: EdenCodeNotifications.headsUp)
+                    return
+                }
+            }
         }
         do {
             try await answer(card: request.id, choice: request.sent.choice, feedback: request.sent.feedback, session: push.taskID)

@@ -87,6 +87,9 @@ struct CodeAttachment: Identifiable, Equatable, Sendable {
 }
 
 extension JarvisAPI {
+    /// How long an upload piece may move no bytes before it's cut and tried again.
+    static let uploadIdle: TimeInterval = 60
+
     func codeOptions() async throws -> CodeOptions {
         let data = try await request("api/code/options", timeout: 20)
         return CodeOptions((try? JSONDecoder().decode(JSONValue.self, from: data)) ?? [:])
@@ -140,12 +143,15 @@ extension JarvisAPI {
     /// One piece of a video or big document (POST /api/code/upload): `piece` is the file's
     /// bytes from `offset` (at most 4 MiB), `upload` the id the first piece's answer named. A
     /// piece at the wrong offset is answered 409 with where the Mac is (UploadReply.offset).
+    /// A piece takes as long as its bytes keep going: it's cut only after `uploadIdle` seconds
+    /// with none moving, not at a whole-request time a slow uplink can't meet (R2-64).
     func codeUpload(name: String, size: Int, offset: Int, piece: Data, upload: String?) async throws -> JSONValue {
         var fields: [String: JSONValue] = [
             "name": .string(name), "size": .int(size), "offset": .int(offset), "data": .string(piece.base64EncodedString()),
         ]
         if let upload { fields["upload"] = .string(upload) }
-        let data = try await request("api/code/upload", body: try JSONValue.object(fields).encoded(), timeout: 120, accepting: [409])
+        let data = try await request("api/code/upload", body: try JSONValue.object(fields).encoded(), timeout: 120,
+                                     idle: Self.uploadIdle, accepting: [409])
         return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? [:]
     }
 }

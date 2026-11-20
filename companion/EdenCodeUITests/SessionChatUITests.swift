@@ -115,7 +115,7 @@ final class SessionChatUITests: EdenUITestCase {
     func testTheTitleMenuOpensTheTerminalLockedUntilFaceID() throws {
         // (The title's menu has Terminal only outside the iPad's split, which has its own pane.)
         guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("the iPad's terminal is its pane") }
-        launch("session:11")
+        launch("session:11", ["-EDENCODEDeviceLock", "ask"])  // (a phone with a passcode)
         let title = app.buttons["session-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 10), "no session title")
         title.tap()
@@ -129,6 +129,22 @@ final class SessionChatUITests: EdenUITestCase {
         XCTAssertTrue(app.textFields["Message Eden Code"].waitForExistence(timeout: 5), "Done didn't go back to the session")
         // (The cover may still be animating away.)
         XCTAssertTrue(app.buttons["Unlock with Face ID"].waitForNonExistence(timeout: 5), "the terminal stayed up after Done")
+    }
+
+    /// On a phone with no passcode the terminal fails closed (Exterminator 57142e6a, R2-62): it
+    /// stays locked, says why, and offers no unlock that can't happen.
+    func testOnAPhoneWithNoPasscodeTheTerminalStaysLockedAndSaysWhy() throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("the iPad's terminal is its pane") }
+        launch("terminal-locked:11", ["-EDENCODEDeviceLock", "noPasscode"])
+        XCTAssertTrue(element("The terminal runs commands on your Mac.").waitForExistence(timeout: 10), "the terminal didn't open locked")
+        let why = app.staticTexts["terminal-no-passcode"]
+        XCTAssertTrue(why.waitForExistence(timeout: 5), "the locked terminal didn't say it needs a passcode")
+        XCTAssertTrue(why.label.contains("has no passcode"), why.label)
+        XCTAssertFalse(app.buttons["Unlock with Face ID"].exists, "an unlock was offered with nothing to check the owner")
+        XCTAssertFalse(app.textFields["Type a command"].exists, "the terminal opened")
+        shot("terminal-no-passcode")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.textFields["Message Eden Code"].waitForExistence(timeout: 5), "Done didn't go back to the session")
     }
 
     /// Unlocked: a command typed at the prompt goes to the Mac's shell and its answer shows;

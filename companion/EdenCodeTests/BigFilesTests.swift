@@ -373,8 +373,8 @@ final class BigFilesTests: XCTestCase {
         }
     }
 
-    /// A piece that times out (a slow uplink: 4 MiB can't go inside a request's 180 s) is sent
-    /// again in smaller pieces, which the Mac takes (R2-64).
+    /// A piece that times out (its bytes stopped moving for the idle limit) is sent again in
+    /// smaller pieces, which the Mac takes (R2-64).
     func testAPieceThatTimesOutGoesAgainSmaller() async throws {
         let mac = Recorder()
         await mac.script([.failure(.timedOut), .failure(.timedOut)])
@@ -386,6 +386,50 @@ final class BigFilesTests: XCTestCase {
         let sizes = await mac.pieces.map { Int($0.split(separator: " ")[2])! }
         XCTAssertEqual(Array(sizes.prefix(3)), [10, 5, 2], "a piece that timed out went again at the same size")
         XCTAssertEqual(sizes.reduce(0, +) - 10 - 5, 25)
+    }
+
+    /// R2-64 (Exterminator 57142e6a): a piece is cut when it stops moving, not when a whole
+    /// request's time is up. A slow piece whose bytes keep going goes through though it takes
+    /// three times the idle limit; one that stalls is cut soon after the limit, with a timeout
+    /// (which ChunkedUpload tries again, from the bytes the Mac confirmed).
+    func testAnUploadPieceIsCutOnlyWhenItStopsMoving() async throws {
+        let slow = try await TransferWatch.run(idle: 0.3) { watch in
+            for _ in 0..<18 {
+                try await Task.sleep(for: .milliseconds(50))
+                watch.moved()
+            }
+            return "taken"
+        }
+        XCTAssertEqual(slow, "taken", "a piece still moving was cut")
+
+        let start = Date()
+        do {
+            _ = try await TransferWatch.run(idle: 0.3) { _ in
+                try await Task.sleep(for: .seconds(10))
+                return "late"
+            }
+            XCTFail("a stalled piece wasn't cut")
+        } catch let error as URLError {
+            XCTAssertEqual(error.code, .timedOut)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3, "a stalled piece waited far past the idle limit")
+    }
+
+    /// The bytes URLSession sends are what moves the watch, and an upload's session has no
+    /// whole-request cap (the pinned one's 180 s): only its idle time ends a piece.
+    func testUploadsHaveNoWholeRequestCapAndSentBytesAreProgress() async throws {
+        XCTAssertGreaterThanOrEqual(PinnedSessions.transferConfiguration().timeoutIntervalForResource, 3600,
+                                    "an upload piece is still capped as a whole")
+        let delegate = ServerTrustDelegate(.pin(String(repeating: "ab", count: 32)))
+        let watch = TransferWatch(idle: 60)
+        delegate.watch = watch
+        let before = watch.lastMoved
+        try await Task.sleep(for: .milliseconds(20))
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.dataTask(with: URL(string: "https://127.0.0.1:9")!)
+        delegate.urlSession(session, task: task, didSendBodyData: 65_536, totalBytesSent: 65_536, totalBytesExpectedToSend: 4_194_304)
+        XCTAssertGreaterThan(watch.lastMoved, before, "sent bytes didn't count as progress")
+        session.invalidateAndCancel()
     }
 
     /// A chip removed while it's copied in stops the copy (R2-47); a copy that's stopped leaves

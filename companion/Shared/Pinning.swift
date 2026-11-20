@@ -112,6 +112,62 @@ final class ServerTrustDelegate: NSObject, URLSessionTaskDelegate, @unchecked Se
             return (.cancelAuthenticationChallenge, presented)
         }
     }
+
+    private var watchValue: TransferWatch?
+
+    /// An upload's watch (JarvisAPI's idle requests): every body byte sent is progress.
+    var watch: TransferWatch? {
+        get { lock.withLock { watchValue } }
+        set { lock.withLock { watchValue = newValue } }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        watch?.moved()
+    }
+}
+
+/// A transfer cut only when it stops moving (R2-64): `idle` seconds with no byte sent or
+/// answered ends it with a timeout, however long the whole takes, so a 4 MiB upload piece on a
+/// slow uplink goes through as long as its bytes keep going, and a stalled one is tried again
+/// (ChunkedUpload's retries, from the bytes the Mac confirmed).
+final class TransferWatch: @unchecked Sendable {
+    let idle: TimeInterval
+    private let lock = NSLock()
+    private var last = Date()
+
+    init(idle: TimeInterval) { self.idle = idle }
+
+    /// When bytes last moved (or the watch began).
+    var lastMoved: Date { lock.withLock { last } }
+
+    func moved() { lock.withLock { last = Date() } }
+
+    /// Returns once nothing has moved for `idle` seconds (thrown out by cancellation).
+    func untilStalled() async throws {
+        let step = min(1, max(0.02, idle / 4))
+        while true {
+            let quiet = Date().timeIntervalSince(lastMoved)
+            if quiet >= idle { return }
+            try await Task.sleep(for: .seconds(min(step, idle - quiet)))
+        }
+    }
+
+    /// `operation`, given the watch to tell of its progress, cut with URLError(.timedOut) (and
+    /// cancelled) once it has moved nothing for `idle` seconds.
+    static func run<T: Sendable>(idle: TimeInterval, _ operation: @escaping @Sendable (TransferWatch) async throws -> T) async throws -> T {
+        let watch = TransferWatch(idle: idle)
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation(watch) }
+            group.addTask {
+                try await watch.untilStalled()
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
+        }
+    }
 }
 
 /// One URLSession per pinned certificate, so a connection trusted under one pin is never
@@ -135,6 +191,29 @@ enum PinnedSessions {
         let configuration = configuration()
         configuration.timeoutIntervalForResource = 15
         return URLSession(configuration: configuration)
+    }
+
+    nonisolated(unsafe) private static var transfers: [String: URLSession] = [:]
+
+    /// For an upload's pieces: the same, without the 180 s whole-request cap (R2-64). A piece
+    /// is cut by its TransferWatch when its bytes stop moving; this is only the backstop.
+    static func transferSession(for fingerprint: String) -> URLSession {
+        lock.withLock {
+            if let session = transfers[fingerprint] { return session }
+            let session = URLSession(configuration: transferConfiguration())
+            transfers[fingerprint] = session
+            return session
+        }
+    }
+
+    /// One piece as a whole, far past any idle limit: six hours.
+    static let transferBackstop: TimeInterval = 6 * 3600
+
+    static func transferConfiguration() -> URLSessionConfiguration {
+        let configuration = configuration()
+        configuration.timeoutIntervalForResource = transferBackstop
+        configuration.timeoutIntervalForRequest = transferBackstop
+        return configuration
     }
 
     private static func configuration() -> URLSessionConfiguration {

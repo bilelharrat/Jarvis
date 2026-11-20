@@ -90,8 +90,9 @@ Usage in Settings) skip themselves on an iPhone, and the iPhone-only ones on an 
 release needs both runs. The script builds once, unsigned, then tests on each in turn:
 
 ```sh
-scripts/test-edencode.sh             # iPhone 17 Pro, then iPad Pro 13-inch (M5)
+scripts/test-edencode.sh             # iPhone 17 Pro, then iPad Pro 13-inch (M5), made if missing
 scripts/test-edencode.sh ipad        # only the iPad (or: iphone)
+lockf /tmp/eden-heavy.lock scripts/test-edencode.sh   # where other suites share the Mac
 # by hand, the same runs:
 xcodebuild -project JarvisCompanion.xcodeproj -scheme EdenCode \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO test

@@ -264,18 +264,47 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(Set(TerminalPane.touchKeys.map(\.spoken)).count, TerminalPane.touchKeys.count)
     }
 
-    /// Face ID falls back to the passcode (.deviceOwnerAuthentication); only a phone with no
-    /// passcode at all goes through unchecked, and Settings asks for one there (R2-62).
-    func testOnlyAPhoneWithNoPasscodeGoesThroughUnchecked() {
+    /// Face ID falls back to the passcode (.deviceOwnerAuthentication); a phone with no passcode
+    /// at all is read as such, and Settings asks for one there (R2-62).
+    func testAPhoneWithNoPasscodeIsSaidInSettings() {
         XCTAssertEqual(OwnerCheck.lock(canEvaluate: true, error: nil), .ask)
         XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: .passcodeNotSet), .noPasscode)
         XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: .notInteractive), .unavailable)
         XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: .invalidContext), .unavailable)
         XCTAssertEqual(OwnerCheck.lock(canEvaluate: false, error: nil), .unavailable)
         XCTAssertEqual(OwnerCheck.passcodeNote(.noPasscode, device: "iPhone"),
-                       "Set a passcode on this iPhone so Face ID can protect the terminal and approvals.")
+                       "Set a passcode on this iPhone to use the terminal and approvals that need Face ID. Until then they stay locked.")
         XCTAssertNil(OwnerCheck.passcodeNote(.ask, device: "iPhone"))
         XCTAssertNil(OwnerCheck.passcodeNote(.unavailable, device: "iPhone"))
+    }
+
+    /// The check fails closed (Exterminator 57142e6a, R2-62): a phone with no passcode (so no
+    /// Face ID either) has nothing to check the owner with, so the terminal doesn't open, and
+    /// its lock says why instead of offering an unlock that can't happen. Only Face ID or the
+    /// passcode saying yes opens it.
+    func testAPhoneWithNoPasscodeKeepsTheTerminalLocked() async {
+        let asked = Box(false)
+        let opened = await OwnerCheck.confirm("Open your Mac’s terminal for this session", lock: .noPasscode) { _ in
+            asked.value = true
+            return true
+        }
+        XCTAssertFalse(opened, "the terminal opened on a phone with no passcode, unchecked")
+        XCTAssertFalse(asked.value)
+        let unavailable = await OwnerCheck.confirm("x", lock: .unavailable) { _ in true }
+        let yes = await OwnerCheck.confirm("x", lock: .ask) { _ in true }
+        let no = await OwnerCheck.confirm("x", lock: .ask) { _ in false }
+        XCTAssertFalse(unavailable)
+        XCTAssertTrue(yes)
+        XCTAssertFalse(no)
+        XCTAssertEqual(TerminalPane.lockedWords(.noPasscode, device: "iPhone"),
+                       "This iPhone has no passcode, so nothing can check it’s you. Set one in Settings › Face ID & Passcode to unlock the terminal.")
+        XCTAssertNil(TerminalPane.lockedWords(.ask, device: "iPhone"))
+        XCTAssertNil(TerminalPane.lockedWords(.unavailable, device: "iPhone"))
+    }
+
+    private final class Box<T>: @unchecked Sendable {
+        var value: T
+        init(_ value: T) { self.value = value }
     }
 
     func testTheUnlockSaysTheCheckThisPhoneDoes() {

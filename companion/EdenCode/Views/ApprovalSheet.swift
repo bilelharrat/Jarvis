@@ -236,6 +236,9 @@ struct AskCard: View {
                 if store.sheetCard?.id == card.id { store.sheetCard = nil }
             } else if !card.needsFaceID(choice) {
                 problem = "Your Mac didn’t take that answer. The card may have gone."
+            } else {
+                // (No passcode, nothing to check the owner with: refused, and said why. R2-62)
+                problem = OwnerCheck.passcodeNote(OwnerCheck.lock(), device: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")
             }
         }
     }
@@ -422,6 +425,9 @@ struct CompactAskCard: View {
                 if store.sheetCard?.id == card.id { store.sheetCard = nil }
             } else if !card.needsFaceID(choice) {
                 problem = "Your Mac didn’t take that answer. The card may have gone."
+            } else {
+                // (No passcode, nothing to check the owner with: refused, and said why. R2-62)
+                problem = OwnerCheck.passcodeNote(OwnerCheck.lock(), device: UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")
             }
         }
     }

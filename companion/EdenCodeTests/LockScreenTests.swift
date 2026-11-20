@@ -14,8 +14,14 @@ final class LockScreenTests: XCTestCase {
 
     override func tearDown() {
         LockScreen.backendsForTests = nil
+        LockScreen.ownerCheckForTests = nil
+        LockScreen.inFrontForTests = nil
         DeviceLock.unlockedForTests = nil
         super.tearDown()
+    }
+
+    private final class Said: @unchecked Sendable {
+        var reasons: [String] = []
     }
 
     private func bytes(_ key: SymmetricKey) -> Data { key.withUnsafeBytes { Data($0) } }
@@ -263,6 +269,7 @@ final class LockScreenTests: XCTestCase {
                                                 choices: Approval.defaultChoices, source: .code, taskID: 7), tool: "Edit")
         await mac.setArchives(true, home: PhoneHome(attention: [command, edit]))
         LockScreen.backendsForTests = [mac]
+        LockScreen.inFrontForTests = false  // (the banner answered in the background: no Face ID can ask)
         DeviceLock.unlockedForTests = true
         let allowID = try XCTUnwrap(command.yesChoices.first { !command.isStanding($0) }?.id)
         let outcome = try await LockScreen.handle(.allow(card: command.id, choice: allowID, session: 6))
@@ -275,6 +282,65 @@ final class LockScreenTests: XCTestCase {
         XCTAssertEqual(plain, .done)
         calls = await mac.calls
         XCTAssertEqual(calls.last, "answer e1 \(editAllow)")
+    }
+
+    /// R2-63 (Exterminator 57142e6a): the notification's Allow takes the same check as the
+    /// app's card. iOS asks for the phone to be unlocked first (.authenticationRequired), and the
+    /// handler checks again: on a locked phone nothing goes; on a card that asks Face ID, the
+    /// app's own check (OwnerCheck) runs when the app is in front, and the yes goes only once it
+    /// says yes; in the background, where Face ID can't ask, nothing goes and the check isn't
+    /// tried (a notification says to open the app).
+    func testANotificationsAllowTakesTheSameCheckAsTheAppsCard() async throws {
+        let ask = try XCTUnwrap(EdenCodeNotifications.categories().first { $0.identifier == EdenCodeNotifications.codeApproval })
+        let allow = try XCTUnwrap(ask.actions.first { $0.identifier == NotificationCategories.allow })
+        XCTAssertTrue(allow.options.contains(.authenticationRequired))
+
+        let mac = Recorder()
+        let command = PhoneCard(approval: Approval(id: "c0ffee000001", question: "Run a command", detail: "$ rm -rf build",
+                                                   choices: Approval.defaultChoices, source: .code, taskID: 6), faceID: true, tool: "Bash")
+        await mac.setArchives(true, home: PhoneHome(attention: [command]))
+        LockScreen.backendsForTests = [mac]
+        let said = Said()
+        func answers() async -> [String] { await mac.calls.filter { $0.hasPrefix("answer") } }
+
+        // Locked (whatever iOS let through): nothing goes, not even a card that asks no Face
+        // ID, and Face ID isn't asked.
+        let edit = PhoneCard(approval: Approval(id: "e1", question: "Edit a file", detail: "src/app.ts",
+                                                choices: Approval.defaultChoices, source: .code, taskID: 7), tool: "Edit")
+        await mac.setArchives(true, home: PhoneHome(attention: [command, edit]))
+        var editPush = edenCodePush
+        var fields = try XCTUnwrap(editPush["eden_code"] as? [String: Any])
+        fields["id"] = "e1"
+        editPush["eden_code"] = fields
+        DeviceLock.unlockedForTests = false
+        LockScreen.inFrontForTests = true
+        LockScreen.ownerCheckForTests = { said.reasons.append($0); return true }
+        await LockScreen.answer(action: NotificationCategories.allow, text: nil, userInfo: edenCodePush)
+        await LockScreen.answer(action: NotificationCategories.allow, text: nil, userInfo: editPush)
+        var sent = await answers()
+        XCTAssertEqual(sent, [], "Allow went from a locked phone")
+        XCTAssertEqual(said.reasons, [])
+
+        // Unlocked, the app in front: the card's check asks; a no sends nothing.
+        DeviceLock.unlockedForTests = true
+        LockScreen.ownerCheckForTests = { said.reasons.append($0); return false }
+        await LockScreen.answer(action: NotificationCategories.allow, text: nil, userInfo: edenCodePush)
+        sent = await answers()
+        XCTAssertEqual(sent, [], "Allow went though Face ID said no")
+        XCTAssertEqual(said.reasons.count, 1, "the notification's Allow didn't ask the card's Face ID")
+
+        // Face ID says yes: the yes goes, once.
+        LockScreen.ownerCheckForTests = { said.reasons.append($0); return true }
+        await LockScreen.answer(action: NotificationCategories.allow, text: nil, userInfo: edenCodePush)
+        sent = await answers()
+        XCTAssertEqual(sent, ["answer c0ffee000001 allow"])
+
+        // In the background Face ID can't ask: nothing goes, and it isn't tried.
+        LockScreen.inFrontForTests = false
+        await LockScreen.answer(action: NotificationCategories.allow, text: nil, userInfo: edenCodePush)
+        sent = await answers()
+        XCTAssertEqual(sent, ["answer c0ffee000001 allow"], "a background Allow went without Face ID")
+        XCTAssertEqual(said.reasons.count, 2)
     }
 
     func testANotificationsReplyInsteadIsANoWithWhatToDo() async throws {

@@ -17,6 +17,15 @@ enum EdenDebug {
     static var open: String? { defaults.string(forKey: "EDENCODEOpen") }
     /// -EDENCODESkipUnlock YES: no Face ID before the Mac's window (the simulator, for tests).
     static var skipUnlock: Bool { defaults.bool(forKey: "EDENCODESkipUnlock") }
+    /// -EDENCODEDeviceLock ask | noPasscode: what the terminal's lock takes this device's
+    /// passcode to be (the simulator has none of its own to set, for the UI tests).
+    static var deviceLock: OwnerCheck.Lock? {
+        switch defaults.string(forKey: "EDENCODEDeviceLock") {
+        case "ask": .ask
+        case "noPasscode": .noPasscode
+        default: nil
+        }
+    }
     static var server: String? { defaults.string(forKey: "EDENCODEServer") }
     static var code: String? { defaults.string(forKey: "EDENCODECode") }
     static var reset: Bool { defaults.bool(forKey: "EDENCODEReset") }
