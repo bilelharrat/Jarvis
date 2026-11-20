@@ -818,7 +818,13 @@ export async function chatApi(request, env, ctx, path) {
         return json(await localModels(request, env, ctx, who));
       case 'GET /api/chat/memory': // Eden's memory across chats, sealed in the account (memory.js)
       case 'POST /api/chat/memory':
-        return json(await memoryApi(request, env, who, { readBody }));
+        return json(await memoryApi(request, env, who, {
+          readBody, base: cfg.base,
+          ai: { // "Rebuild" of the profile: on the included AI, as the automatic memory is
+            allow: () => call(env, who.account, 'allow-ai', { eden: true }, who.token),
+            charge: (u, model, bucket) => memoryCharge(env, who, model === 'embed' ? u.usd : usageUSD(modelOf(model), u), bucket),
+          },
+        }));
       case 'GET /api/chat/keys': // the owner's own API keys, sealed in the account (accounts/user-keys.js)
       case 'POST /api/chat/keys':
         return json(await keysApi(request, env, who, { readBody }));
@@ -1413,7 +1419,7 @@ async function send(request, env, ctx, who, cfg) {
   const lastText = body.messages[body.messages.length - 1].content;
   const chatId = typeof raw.chatId === 'string' ? raw.chatId.slice(0, 80) : null;
   // never in a course: a study chat keeps the student's own memory out of the course's prompt
-  const mem = inCourse ? null : await memoryForTurn(env, who, { prompt: lastText, temporary: raw.temporary === true, source: chatId });
+  const mem = inCourse ? null : await memoryForTurn(env, who, { prompt: lastText, temporary: raw.temporary === true, source: chatId, base: cfg.base });
   // In a course: the passages that match this question and the previous one, and how to cite them.
   const prevUser = body.messages.slice(0, -1).reverse().find((m) => m.role === 'user');
   const lastMsg = body.messages[body.messages.length - 1];
@@ -1799,11 +1805,20 @@ async function send(request, env, ctx, who, cfg) {
         }
       }
     }, PING_MS);
-    // The automatic memory (memory.js): beside the reply, on the included AI's Gemini Flash-Lite;
-    // only with allowance left, and not when the message was itself about memory.
+    // The automatic memory (memory.js): beside the reply, on the included AI's Gemini 3.8 Flash, with
+    // the exchange before the message; only with allowance left. A message about memory itself
+    // (`explicit`) isn't read for facts, but the new memory is still embedded and the profile kept.
     let memoryEvent = mem && mem.event ? mem.event : null;
-    const extracting = mem && mem.on && !mem.explicit && allow.ok && allow.left > 0.01
-      ? extractMemory(env, who, { prompt: lastText, state: mem.state, source: chatId, base: cfg.base, charge: (u) => memoryCharge(env, who, usageUSD(modelOf(EXTRACT_MODEL), u), allow.bucket) })
+    if (mem && mem.usd && allow.ok) memoryCharge(env, who, mem.usd, allow.bucket); // the message's meaning vector (memoryForTurn)
+    const before = body.messages.slice(0, -1);
+    const prevReply = [...before].reverse().find((m) => m.role === 'assistant');
+    const prevAsk = [...before].reverse().find((m) => m.role === 'user');
+    const extracting = mem && mem.on && allow.ok && allow.left > 0.01
+      ? extractMemory(env, who, {
+        prompt: lastText, previous: prevAsk ? messageText(prevAsk) : '', reply: prevReply ? messageText(prevReply) : '', explicit: mem.explicit,
+        state: mem.state, source: chatId, base: cfg.base,
+        charge: (u, model) => memoryCharge(env, who, model === 'embed' ? u.usd : usageUSD(modelOf(model || EXTRACT_MODEL), u), allow.bucket),
+      })
       : null;
     if (extracting) ctx.waitUntil(extracting);
     try {
