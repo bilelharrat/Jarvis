@@ -32,6 +32,8 @@ struct SessionScreen: View {
     @State private var replyingTo: String?
     /// The iPhone's model, effort and mode sheet (its input box's label), open.
     @State private var choosingSettings = false
+    /// The held session's Switch account (and the iPad's model list's Claude account row).
+    @State private var choosingAccount = false
     /// The owner has scrolled the transcript, and it's within a screen of its top: the older
     /// pages load then (readBack).
     @State private var scrolled = false
@@ -147,6 +149,14 @@ struct SessionScreen: View {
                     .edenTextSize()
             }
         }
+        .sheet(isPresented: $choosingAccount) {
+            if let model {
+                ClaudeAccountSheet(model: model)
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                    .presentationBackground(.regularMaterial)
+                    .edenTextSize()
+            }
+        }
     }
 
     // MARK: - The three glass controls
@@ -180,6 +190,16 @@ struct SessionScreen: View {
     }
 
     private var title: String { model.map(\.title) ?? summary?.title ?? "Session" }
+    /// The title pill's word: "On hold" while the session's messages wait (and it isn't working
+    /// or waiting on the owner).
+    private var statusWord: String { onHold ? GStatus.heldWord : GStatus.word(status) }
+    private var onHold: Bool {
+        let held = model.map { $0.view.hold != nil } ?? summary?.held ?? false
+        return held && status != .working && status != .needsYou
+    }
+    /// The pill's dot and words: a held session's in the needs-you ink, as the list's row has it
+    /// (not the green of the "Done" it was before the hold).
+    private var pillStatus: CodeStatus { onHold ? .needsYou : status }
     private var project: String {
         let project = model?.view.project ?? ""
         return project.isEmpty ? summary?.project ?? "" : project
@@ -218,14 +238,14 @@ struct SessionScreen: View {
                     .fixedSize(horizontal: false, vertical: big)
                     .frame(maxWidth: big ? nil : 200)
                 HStack(spacing: 5) {
-                    Circle().fill(EdenTheme.dot(status)).frame(width: 6, height: 6)
-                    Text([GStatus.word(status), project].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Circle().fill(EdenTheme.dot(pillStatus)).frame(width: 6, height: 6)
+                    Text([statusWord, project].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.eden(size: 11))
                         .lineLimit(big ? 3 : 1)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: big)
                 }
-                .foregroundStyle(GStatus.ink(status))
+                .foregroundStyle(GStatus.ink(pillStatus))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, big ? 6 : 3)
@@ -236,7 +256,7 @@ struct SessionScreen: View {
         // (Its words' own height: at AX5 the pill was cut above and below its lines.)
         .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
         .modifier(TitlePillGlass(tall: typeSize.isAccessibilitySize))
-        .accessibilityLabel("\(title). \(GStatus.word(status))\(project.isEmpty ? "" : ", \(project)")")
+        .accessibilityLabel("\(title). \(statusWord)\(project.isEmpty ? "" : ", \(project)")")
         .accessibilityHint("Session actions")
         .accessibilityIdentifier("session-title")
     }
@@ -397,6 +417,7 @@ struct SessionScreen: View {
         // (Spaced as a reply in the chat: none under a work line, which keeps its own. Its glass's
         // rims grow for nothing: GlassRims.)
         LiveReply(model: model, inner: inner, top: SessionModel.spaceBeforeLiveReply(after: rows.last?.value.kind), layerRims: true)
+        if !model.view.queue.isEmpty { waiting(model, inner: inner).padding(.top, 18) }
         if let copy = model.view.copy { copyBar(copy).padding(.top, 18) }
         if !model.view.todos.isEmpty { plan(model.view.todos).padding(.top, 18) }
     }
@@ -413,6 +434,7 @@ struct SessionScreen: View {
             }
         }
         LiveReply(model: model, inner: inner)
+        if !model.view.queue.isEmpty { waiting(model, inner: inner) }
         if filesChanged > 0 {
             Button { if SwipeGuard.allowsTap() { store.showChanges(id) } } label: {
                 HStack(spacing: 8) {
@@ -443,6 +465,12 @@ struct SessionScreen: View {
             .accessibilityLabel(model.statusLine)
             .accessibilityAddTraits(.updatesFrequently)
         }
+    }
+
+    /// The messages that wait on the Mac for the session (sent while it works, or held): after
+    /// the chat, as the Mac window's queue shows them, until the session takes them.
+    private func waiting(_ model: SessionModel, inner: CGFloat) -> some View {
+        WaitingMessages(queue: model.view.queue, queued: model.view.queued, held: model.view.hold != nil, inner: inner)
     }
 
     /// The page before the first entry held, while the owner reads near the top (and the next
@@ -549,6 +577,7 @@ struct SessionScreen: View {
         let card = pendingCard
         return VStack(spacing: 8) {
             jobsBar(room: room)
+            holdBanner
             if let card {
                 // (At the largest text sizes the card's words scroll inside it past a share of
                 // the screen, so the card, the box and some transcript all fit. 28 %: a usual
@@ -593,6 +622,18 @@ struct SessionScreen: View {
         }
         .padding(.bottom, -4)
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: card?.id)
+        .animation(.easeOut(duration: 0.25), value: model?.view.hold)
+    }
+
+    /// While the session's messages wait: why, when it frees up, and Switch account.
+    @ViewBuilder private var holdBanner: some View {
+        if let model, let hold = model.view.hold {
+            HoldBanner(hold: hold, claude: model.view.claude) {
+                if SwipeGuard.allowsTap() { Keyboard.dismiss(); choosingAccount = true }
+            }
+            .padding(.horizontal, 12)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
     }
 
     /// The session's background jobs, on their line above the input bar.
@@ -626,6 +667,7 @@ struct SessionScreen: View {
         let view = model?.view
         return VStack(spacing: 6) {
             jobsBar(room: room)
+            holdBanner
             if let card = replyCard {
                 Button { replyingTo = nil } label: {
                     HStack(spacing: 6) {
@@ -670,11 +712,14 @@ struct SessionScreen: View {
                 onMode: { mode in Task { await model?.setMode(mode) } },
                 onModel: { chosen in Task { await model?.setModel(chosen) } },
                 onPictures: pick,
-                onFiles: pick
+                onFiles: pick,
+                account: view?.claude.map { AccountText.value($0, picking: model?.pickingAccount) },
+                onAccount: { choosingAccount = true }
             )
             .padding(.horizontal, 4)
         }
         .padding(.bottom, -4)
+        .animation(.easeOut(duration: 0.25), value: model?.view.hold)
     }
 
     /// Picked in Photos: pictures inline, as before; videos upload from now (BigFiles).

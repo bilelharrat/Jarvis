@@ -34,6 +34,10 @@ struct EdenComposer: View {
     var onPictures: ([PhotosPickerItem]) -> Void
     /// Picked in Files: documents, audio, video (AttachMenu).
     var onFiles: ([URL]) -> Void = { _ in }
+    /// The session's Claude account, when one runs it ("Automatic · Claude account 3"): a row
+    /// under the model list opens the accounts (onAccount). nil: no row.
+    var account: (words: String, stopped: Bool)? = nil
+    var onAccount: () -> Void = {}
 
     @FocusState private var focused: Bool
     @State private var expanded = false
@@ -67,7 +71,11 @@ struct EdenComposer: View {
         // The model list opens above the whole bar, pointing down at it: never over the text
         // or its buttons (it used to be a Menu that unfolded over the bar).
         .popover(isPresented: $choosingModel, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
-            ModelPicker(models: models, current: ModelMenu.current(models, ref: modelRef, label: modelLabel)) { model in
+            ModelPicker(models: models, current: ModelMenu.current(models, ref: modelRef, label: modelLabel), account: account,
+                        onAccount: {
+                            choosingModel = false
+                            onAccount()
+                        }) { model in
                 choosingModel = false
                 onModel(model)
             }
@@ -350,6 +358,9 @@ private struct ComposerField: View {
 struct ModelPicker: View {
     var models: [PhoneOptions.Model]
     var current: PhoneOptions.Model?
+    /// The session's Claude account (its row at the end opens the accounts), when one runs it.
+    var account: (words: String, stopped: Bool)? = nil
+    var onAccount: () -> Void = {}
     var onPick: (PhoneOptions.Model) -> Void
 
     private var sections: [ModelMenu.Section] { ModelMenu.sections(models) }
@@ -358,7 +369,7 @@ struct ModelPicker: View {
     private var height: CGFloat {
         let rows = models.reduce(CGFloat(0)) { $0 + (note($1).isEmpty ? 44 : 54) }
         let heads = CGFloat(sections.filter { !$0.title.isEmpty }.count) * 32
-        return min(440, max(120, rows + heads + 16))
+        return min(440, max(120, rows + heads + 16 + (account == nil ? 0 : 66)))
     }
 
     var body: some View {
@@ -380,6 +391,29 @@ struct ModelPicker: View {
                     if section.title.isEmpty && sections.count > 1 {
                         Divider().padding(.horizontal, 12).padding(.top, 4)
                     }
+                }
+                if let account {
+                    Divider().padding(.horizontal, 12).padding(.top, 4)
+                    Button(action: onAccount) {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Claude account").font(.eden(size: 16)).foregroundStyle(EdenTheme.ink)
+                                Text(account.words).font(.eden(size: 12))
+                                    .foregroundStyle(account.stopped ? EdenTheme.needsInk : EdenTheme.muted).lineLimit(2)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.eden(size: 12, weight: .semibold)).foregroundStyle(EdenTheme.chevron)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Claude account: \(account.words)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("claude-account-link")
                 }
             }
             .padding(.vertical, 8)

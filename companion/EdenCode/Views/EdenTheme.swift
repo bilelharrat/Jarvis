@@ -299,6 +299,9 @@ extension View {
 
 /// One word for where a session is, and its colour (G1's title pill, G2's drawer rows).
 enum GStatus {
+    /// A session whose messages wait (the weekly stop on its Claude account, a spending cap).
+    static let heldWord = "On hold"
+
     /// The title pill: "Working", "Needs your OK", "Done".
     static func word(_ status: CodeStatus) -> String {
         switch status {

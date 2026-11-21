@@ -264,8 +264,11 @@ struct DrawerRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var status: CodeStatus { waiting ? .needsYou : session.status }
+    /// Its messages wait (the weekly stop on its Claude account, a spending cap).
+    private var onHold: Bool { session.held && status != .working && status != .needsYou }
     private var word: String {
-        GStatus.showsIndicator(status) ? GStatus.drawerWord(status) : GStatus.restingLine(session.updatedAt)
+        if onHold { return GStatus.heldWord }
+        return GStatus.showsIndicator(status) ? GStatus.drawerWord(status) : GStatus.restingLine(session.updatedAt)
     }
 
     var body: some View {
@@ -278,7 +281,7 @@ struct DrawerRow: View {
                     Text(session.title).font(.eden(size: 16)).foregroundStyle(EdenTheme.ink)
                         .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                     if showsStatus {
-                        Text(word).font(.eden(size: 13)).foregroundStyle(GStatus.ink(status)).lineLimit(1)
+                        Text(word).font(.eden(size: 13)).foregroundStyle(GStatus.ink(onHold ? .needsYou : status)).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

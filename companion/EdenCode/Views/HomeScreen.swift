@@ -407,6 +407,8 @@ struct HomeRow: View, Equatable {
             if paused { return (Self.pausedWord, nil) }
             return (session.step.isEmpty ? GStatus.drawerWord(.working) : session.step, EdenTheme.accent)
         case .recent:
+            // Its messages wait (the weekly stop on its Claude account): orange, as needing the owner is.
+            if session.held { return (GStatus.heldWord, GStatus.ink(.needsYou)) }
             switch session.status {
             case .done:
                 let today = session.updatedAt.map { Calendar.current.isDateInToday($0) } ?? false

@@ -73,6 +73,11 @@ struct SessionSettingsSheet: View {
     var onModel: (PhoneOptions.Model) -> Void
     var onEffort: (String) -> Void
     var onMode: (String) -> Void
+    /// The session's Claude account, when one runs it (2026-11-20): a row under the models
+    /// opens the accounts. nil (another model, a new session, an older Mac): no row.
+    var claude: PhoneClaude? = nil
+    var accountPicking: String?? = nil
+    var onAccount: (String?) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -110,6 +115,9 @@ struct SessionSettingsSheet: View {
                         }
                         .listRowInsets(Self.rowInsets)
                         .accessibilityLabel("More models: \(SessionSettings.moreSummary(split.more))")
+                    }
+                    if let claude {
+                        ClaudeAccountLink(claude: claude, picking: accountPicking, onPick: onAccount)
                     }
                 } header: {
                     header("Model")
@@ -354,7 +362,10 @@ struct SessionSettingsFor: View {
             mode: view.mode,
             onModel: { picked in Task { await model.setModel(picked) } },
             onEffort: { picked in Task { await model.setEffort(picked) } },
-            onMode: { picked in Task { await model.setMode(picked) } }
+            onMode: { picked in Task { await model.setMode(picked) } },
+            claude: view.claude,
+            accountPicking: model.pickingAccount,
+            onAccount: { picked in Task { await model.setAccount(picked) } }
         )
     }
 }

@@ -301,6 +301,7 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
             }
             return v
         }
+        if id == Self.heldID { return held(v) }
         #endif
         if let asked = lock.withLock({ prompts[id] }) {
             // Started from the list's new-task bar: what was asked, when it was asked.
@@ -463,6 +464,91 @@ final class DemoBackend: CodeBackend, @unchecked Sendable {
 
     private func pick(_ key: String, _ value: String, session id: Int) {
         lock.withLock { picks[id, default: [:]][key] = value }
+    }
+
+    // MARK: - A session held by the weekly stop
+
+    /// -EDENCODEOpen session:98 (not in the demo's list): a session on "Claude account 3", which
+    /// is past the weekly stop, with three messages from the phone waiting, as the owner's was on
+    /// 2026-11-20. Switching account (or Automatic, while the Mac's Settings picks Claude Code's
+    /// own account) sends them; switching back holds the next ones again.
+    static let heldID = 98
+    static let accountThree = "6a9beaf2"
+    static let heldQueue = ["Also check the logout button.", "And keep me signed in for a week.", "Are you there?"]
+
+    /// When account 3's week starts over: two to three hours on, on the hour.
+    private func heldResets(_ now: Date) -> Date {
+        Calendar.current.nextDate(after: now.addingTimeInterval(2 * 3600), matching: DateComponents(minute: 0), matchingPolicy: .nextTime)
+            ?? now.addingTimeInterval(3 * 3600)
+    }
+
+    func heldClaude() -> PhoneClaude {
+        let (now, picked) = lock.withLock { (origin, picks[Self.heldID]?["account"]) }
+        let pinned: String? = picked == nil || picked == "auto" ? nil : picked
+        // (Automatic: the Mac's Settings names account 3 until the owner picks; once they have
+        // picked, Automatic stands for Claude Code's own account, under the stop.)
+        let account = pinned ?? (picked == "auto" ? "" : Self.accountThree)
+        return PhoneClaude(pinned: pinned, account: account, accounts: [
+            PhoneClaude.Account(id: "", name: Self.accounts[0], isDefault: true, weekUsed: 0.44,
+                                weekResets: now.addingTimeInterval(3.6 * 86400), fiveUsed: 0.12),
+            PhoneClaude.Account(id: Self.accountThree, name: Self.accounts[1], label: "Claude account 3", weekUsed: 1,
+                                weekResets: heldResets(now), fiveUsed: 0, stopped: true),
+        ])
+    }
+
+    private func held(_ base: PhoneView) -> PhoneView {
+        var v = base
+        let (now, mine) = lock.withLock { (origin, sent[Self.heldID] ?? []) }
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        v.title = "Fix the login"
+        v.project = "askeden"
+        v.status = .idle
+        v.doing = ""
+        v.background = []
+        v.todos = []
+        v.entries = [
+            PhoneEntry(i: 1, role: .user, text: "The login page signs me out after a minute. Find out why.", at: ago(48)),
+            PhoneEntry(i: 2, role: .assistant, text: "On it. I’ll read the session code and reproduce it first.", at: ago(47.5)),
+            PhoneEntry(i: 3, role: .tool, text: "Read auth.ts and session.ts", at: ago(47)),
+            PhoneEntry(i: 4, role: .tool, text: "Reproduced it in the browser", at: ago(44)),
+            PhoneEntry(i: 5, role: .assistant, text: "Found it: the session cookie is set to expire after 60 seconds instead of 60 minutes. Want me to fix it?", at: ago(42)),
+        ]
+        let claude = heldClaude()
+        v.claude = claude
+        let typed = mine.filter { $0.role == .user }.map(\.text)
+        let waiting = Self.heldQueue + typed
+        if claude.account == Self.accountThree {
+            v.queue = waiting.enumerated().map { PhoneView.Queued(id: "\($0.offset + 1)", text: $0.element) }
+            v.queued = waiting.count
+            let resets = claude.named(Self.accountThree)?.weekResets
+            v.hold = PhoneHold(why: "Stopped: \(Self.accounts[1]) is at 100% of its week (the stop is 85%). Settings › Models changes the stop.",
+                               kind: PhoneHold.claudeAccount, account: Self.accountThree, until: resets, waiting: waiting.count)
+        } else {
+            // Gone in on the other account, one after the other, and answered.
+            var next = 6
+            for text in waiting {
+                v.entries.append(PhoneEntry(i: next, role: .user, text: text, at: now))
+                next += 1
+            }
+            v.entries.append(PhoneEntry(i: next, role: .assistant, text: Self.demoReply, at: now))
+        }
+        applyPicks(&v)
+        v.next = v.entries.last?.i ?? 0
+        v.v = version
+        return v
+    }
+
+    func setAccount(id: Int, account: String?) async throws -> PhoneAccountReply {
+        pick("account", account ?? "auto", session: id)
+        let claude = heldClaude()
+        let name = claude.named(claude.account)?.name ?? AccountText.ownAccount
+        let said = account == nil ? "This session's Claude account is automatic again: \(name) for now." : "This session now runs on \(name)."
+        #if DEBUG
+        let hold = id == Self.heldID ? view(id).hold : nil
+        #else
+        let hold: PhoneHold? = nil
+        #endif
+        return PhoneAccountReply(ok: true, said: said, claude: claude, hold: hold)
     }
 
     /// "Resume after restart", as the redesign's mockups draw it (03-session-a): a turn of 12

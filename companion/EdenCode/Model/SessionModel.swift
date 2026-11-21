@@ -471,6 +471,34 @@ final class SessionModel {
         }
     }
 
+    /// A Claude account picked for the session (nil: Automatic) while the Mac hasn't answered:
+    /// the picker shows it checked at once.
+    private(set) var pickingAccount: String??
+
+    /// Sets the session's Claude account (an account's id, "" for Claude Code's own; nil:
+    /// Automatic), as the Mac's model menu does. Messages held by the weekly stop go on the
+    /// account picked; the Mac's account and hold come back with its answer, so the banner and
+    /// the picker change at once, before the next long poll.
+    @discardableResult
+    func setAccount(_ account: String?) async -> Bool {
+        pickingAccount = .some(account)
+        defer { pickingAccount = nil }
+        do {
+            let reply = try await backend.setAccount(id: id, account: account)
+            if let claude = reply.claude { view.claude = claude }
+            view.hold = reply.hold
+            if reply.ok {
+                if !reply.said.isEmpty { note(reply.said) }
+            } else {
+                problem = reply.said.isEmpty ? "Your Mac didn’t switch the account." : reply.said
+            }
+            return reply.ok
+        } catch {
+            problem = EdenCodeProblem.describe(error)
+            return false
+        }
+    }
+
     /// The effort it thinks at from its next step (the input box's sheet): the Mac window's
     /// own effort action (companion_code "effort", task_effort), as the iPad's Commands pane
     /// sends it.

@@ -22,10 +22,13 @@ struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
     var stepSince: Date?
     /// Archived in the Mac window's sidebar (or swiped away here): off the iPhone's list.
     var archived: Bool
+    /// Its messages wait (the weekly stop on its Claude account, a spending cap): the list
+    /// says "On hold" (2026-11-20).
+    var held: Bool
 
     init(id: Int, title: String, project: String, status: CodeStatus, mode: String = "ask", modeLabel: String = "Manual",
          model: String = "", costUSD: Double = 0, updatedAt: Date? = nil, step: String = "", stepSince: Date? = nil,
-         archived: Bool = false) {
+         archived: Bool = false, held: Bool = false) {
         self.id = id
         self.title = title
         self.project = project
@@ -38,10 +41,11 @@ struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
         self.step = step
         self.stepSince = stepSince
         self.archived = archived
+        self.held = held
     }
 
     private enum Key: String, CodingKey {
-        case id, title, project, status, mode, model, step, archived
+        case id, title, project, status, mode, model, step, archived, held
         case modeLabel = "mode_label"
         case costUSD = "cost_usd"
         case updatedAt = "updated_at"
@@ -65,6 +69,7 @@ struct PhoneSummary: Identifiable, Equatable, Hashable, Sendable, Decodable {
         step = c.text(.step)?.trimmed ?? ""
         stepSince = c.date(.stepSince)
         archived = c.flag(.archived) ?? false
+        held = c.flag(.held) ?? false
     }
 }
 
@@ -838,6 +843,27 @@ struct PhoneView: Equatable, Sendable, Decodable {
         }
     }
 
+    /// A message that waits on the Mac for the session to take it (its queue, oldest first).
+    struct Queued: Identifiable, Equatable, Hashable, Sendable, Decodable {
+        var id: String
+        var text: String
+        private enum Key: String, CodingKey { case id, text }
+
+        init(id: String, text: String) {
+            self.id = id
+            self.text = text
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            guard let id = c.text(.id), !id.isEmpty else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "a queued message without an id"))
+            }
+            self.id = id
+            text = c.text(.text) ?? ""
+        }
+    }
+
     var id: Int
     var title = ""
     var project = ""
@@ -868,11 +894,19 @@ struct PhoneView: Equatable, Sendable, Decodable {
     /// while older ones are left on the Mac, else 0. nil from a Mac that doesn't know tail
     /// (it sent the oldest page instead, as it always did).
     var before: Int?
+    /// The messages that wait for the session to take them (the first few), and how many wait
+    /// in all; why they wait while something holds them; its Claude account and every account's
+    /// use (nil: no Claude account runs it). A Mac before 2026-11-20 sends none of them.
+    var queue: [Queued] = []
+    var queued = 0
+    var hold: PhoneHold?
+    var claude: PhoneClaude?
 
     init(id: Int) { self.id = id }
 
     private enum Key: String, CodingKey {
         case id, title, project, status, doing, mode, model, live, todos, background, cards, copy, next, seen, v, entries, changed, more, before
+        case queue, queued, hold, claude
         case effort
         case modeLabel = "mode_label"
         case modelLabel = "model_label"
@@ -909,6 +943,10 @@ struct PhoneView: Equatable, Sendable, Decodable {
         changed = c.list(PhoneEntry.self, .changed)
         more = c.flag(.more) ?? false
         before = c.integer(.before)
+        queue = c.list(Queued.self, .queue)
+        queued = max(queue.count, c.integer(.queued) ?? 0)
+        hold = c.object(PhoneHold.self, .hold)
+        claude = c.object(PhoneClaude.self, .claude)
     }
 }
 

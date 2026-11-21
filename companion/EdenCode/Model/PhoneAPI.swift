@@ -27,6 +27,10 @@ protocol CodeBackend: Sendable {
     func answer(card: String, choice: String, feedback: String?) async throws -> PhoneOK
     func setMode(id: Int, mode: String) async throws -> PhoneOK
     func setModel(id: Int, ref: String) async throws -> PhoneOK
+    /// The session's Claude account, as the Mac's model menu sets it (POST /account): an
+    /// account's id ("" for Claude Code's own), or nil for Automatic. Messages held by the
+    /// weekly stop go on the account picked.
+    func setAccount(id: Int, account: String?) async throws -> PhoneAccountReply
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK
     /// The same at an effort (one of PhoneOptions.efforts; nil: the Mac's own default).
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?, effort: String?) async throws -> PhoneOK
@@ -184,6 +188,9 @@ extension CodeBackend {
 
     /// A backend without Live Activity states (an older Mac answers 404): none.
     func liveStates(ids: [Int]) async throws -> [String: PhoneLiveState] { [:] }
+
+    /// (A Mac from before 2026-11-20 has no /account: "not on your Mac yet".)
+    func setAccount(id: Int, account: String?) async throws -> PhoneAccountReply { throw JarvisError.unsupported }
 }
 
 /// Create PR from the phone: the Mac drafts the title and description (its pr_draft, the
@@ -265,6 +272,9 @@ struct LiveBackend: CodeBackend {
 
     func setMode(id: Int, mode: String) async throws -> PhoneOK { try await post("mode", ["id": .int(id), "mode": .string(mode)]) }
     func setModel(id: Int, ref: String) async throws -> PhoneOK { try await post("model", ["id": .int(id), "ref": .string(ref)], timeout: 30) }
+    func setAccount(id: Int, account: String?) async throws -> PhoneAccountReply {
+        try await post("account", ["id": .int(id), "account": account.map { .string($0) } ?? .null], timeout: 30)
+    }
 
     func newSession(directory: String, prompt: String, mode: String, model: String?, isolated: Bool?) async throws -> PhoneOK {
         try await newSession(directory: directory, prompt: prompt, mode: mode, model: model, isolated: isolated, effort: nil)
