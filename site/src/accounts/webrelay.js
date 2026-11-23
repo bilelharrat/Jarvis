@@ -28,6 +28,7 @@ export const WEB_RELAY = {
   response: 64 * 1024 * 1024, // a response's body, in all
   streams: 16, // requests in flight per account
   probeStreams: 4, // more, for the short Eden Secretary status checks only (askMacBy's probe never finds the limit reached)
+  hookStreams: 8, // webhook deliveries in flight per account (hooks.js), apart from the browsers' streams
   window: 256 * 1024, // response bytes the Mac may send ahead of acks
   headMs: 130_000, // for the Mac to answer: Eden Secretary may be waiting on its "Let Eden use Eden Secretary?" card (120 s)
   idleMs: 10 * 60_000, // between two pieces of an answer (a Code turn's events)
@@ -94,8 +95,9 @@ export const MAC_OFFLINE =
 // What a Mac app answers itself, said when it opens its line (`x-eden-serves`, comma-separated):
 // Eden Code answers Eden Crew's calls (crew_*) in Eden Code (eden_code/eden_link.py HERE_TOOLS), with
 // no Eden Secretary and no Eden's server in between. Such a call goes only to a line that serves it
-// (the newest); every other request to the newest line of all, as before.
-export const SERVES = new Set(['crew']);
+// (the newest); every other request to the newest line of all, as before. `hooks`: Eden Code takes
+// Slack, Linear, Sentry and GitHub deliveries on this line (hooks.js, hookForward below).
+export const SERVES = new Set(['crew', 'hooks']);
 export const CREW_NEEDS_EDEN_CODE =
   'Eden Crew runs in Eden Code on your Mac. Open Eden Code there, signed in to your account, and try again.';
 
@@ -281,8 +283,9 @@ async function forward(account, device, request) {
   // The short Eden Secretary status checks (askMacBy's probe) have room of their own, so a busy account still gets
   // its "waiting on the card" answer (R2C-14b); everything else shares WEB_RELAY.streams.
   const probe = method === 'GET' && target === '/api/chat/jarvis/status';
-  const busy = [...streams.values()].filter((x) => !x.probe).length;
-  if (probe ? streams.size - busy >= WEB_RELAY.probeStreams : busy >= WEB_RELAY.streams) {
+  const busy = [...streams.values()].filter((x) => !x.probe && !x.hook).length;
+  const probing = [...streams.values()].filter((x) => x.probe).length;
+  if (probe ? probing >= WEB_RELAY.probeStreams : busy >= WEB_RELAY.streams) {
     throw new ApiError(429, 'slow_down', 'Your Mac is answering too many requests at once; try again in a moment.', { 'retry-after': '5' });
   }
   // The browser let go while this was on its way here (R2C-14c): the Mac never hears of it.
@@ -393,9 +396,15 @@ function finish(account, s, error = null) {
         bytes.set(c, at);
         at += c.byteLength;
       }
-      const replays = replaysOf(account);
-      replays.set(s.key, { ask: s.ask, status: b.status, headers: b.headers, bytes, until: Date.now() + WEB_RELAY.replayMs });
-      prune(replays, Date.now(), WEB_RELAY.replays);
+      if (s.key) {
+        const replays = replaysOf(account);
+        replays.set(s.key, { ask: s.ask, status: b.status, headers: b.headers, bytes, until: Date.now() + WEB_RELAY.replayMs });
+        prune(replays, Date.now(), WEB_RELAY.replays);
+      }
+    }
+    if (s.hook) {
+      s.resolve(error ? relayError(error.status || 502, error.code || 'mac_error', error.error) : new Response(bytes, { status: b.status, headers: b.headers }));
+      return;
     }
     const answer = (again) =>
       error ? relayError(error.status || 502, error.code || 'mac_error', error.error) : new Response(bytes, { status: b.status, headers: again ? { ...b.headers, 'x-eden-replayed': '1' } : b.headers });
@@ -464,10 +473,11 @@ function startBody(account, s, m) {
   };
   if (/^text\/event-stream\b/i.test(headers['content-type'])) headers['x-accel-buffering'] = 'no';
   s.phase = 'body';
-  if (s.key) {
+  if (s.key || s.hook) {
     // A Eden Secretary call with a request id: gathered whole here (finish), so it can be kept for a retry.
+    // A webhook's answer (hooks.js): small, gathered whole for the provider, within the hook's own wait.
     s.buffered = { status, headers, chunks: [], size: 0 };
-    arm(account, s, WEB_RELAY.idleMs);
+    arm(account, s, s.hook ? s.wait : WEB_RELAY.idleMs);
     return;
   }
   const body = new ReadableStream(
@@ -541,7 +551,7 @@ export function webMessage(account, ws, message) {
     s.buffered.size += f.payload.byteLength;
     s.unacked += f.payload.byteLength;
     ack(s); // held here, not by a browser: the Mac may go on
-    arm(account, s, WEB_RELAY.idleMs);
+    if (!s.hook) arm(account, s, WEB_RELAY.idleMs); // a webhook's answer keeps its own short wait
     return;
   }
   // A copy: the frame's buffer isn't ours to keep.
@@ -562,6 +572,43 @@ export function webClosed(account, ws) {
   }
 }
 
+/**
+ * A webhook delivery (hooks.js) to one Mac's line, as a request to its door: the Mac's answer,
+ * gathered whole, or a relay error (x-eden-relay: error) when that Mac's line is down
+ * (mac_offline), its Eden Code doesn't take hooks yet (needs_update), it's busy (slow_down) or it
+ * didn't answer within `wait` ms (mac_timeout). `verified`: the provider whose signature the
+ * Worker checked for Eden's own app (the Mac can't: it doesn't have that app's secret); null
+ * for a hook of the owner's own, which the Mac checks again with its own copy of the secret.
+ */
+export function hookForward(account, macId, { hook, path, headers, body, verified = null, wait }) {
+  const lines = account.socketsTagged(`web:${macId}`);
+  const ws = lines.find((w) => account.tagsOf(w).includes('web-serves:hooks'));
+  if (!ws) {
+    return Promise.resolve(lines.length
+      ? relayError(503, 'needs_update', 'Update Eden Code on that Mac to take hooks through askeden.com.')
+      : relayError(503, 'mac_offline', 'That Mac is offline.'));
+  }
+  const streams = streamsOf(account);
+  if ([...streams.values()].filter((x) => x.hook).length >= WEB_RELAY.hookStreams) {
+    return Promise.resolve(relayError(429, 'slow_down', 'That Mac is taking too many hooks at once.'));
+  }
+  const id = newStreamId();
+  const s = { id, ws, from: 'hook', phase: 'head', received: 0, unacked: 0, timer: null, controller: null, resolve: null, probe: false, key: null, ask: null, waiters: [], hook: true, wait };
+  const head = new Promise((resolve) => {
+    s.resolve = resolve;
+  });
+  streams.set(id, s);
+  arm(account, s, wait);
+  try {
+    ws.send(JSON.stringify({ t: 'req', id, method: 'POST', path, headers, from: 'hook', hook, verified, size: body.byteLength }));
+    for (let i = 0; i < body.byteLength; i += WEB_RELAY.frame) ws.send(frame(id, body.subarray(i, i + WEB_RELAY.frame)));
+    ws.send(JSON.stringify({ t: 'end', id }));
+  } catch {
+    finish(account, s, { status: 503, code: 'mac_offline', error: 'That Mac is offline.' });
+  }
+  return head;
+}
+
 // ── in the Worker: hosted Eden's side (src/eden/chat.js) ──
 
 /**
@@ -580,7 +627,7 @@ export async function macStatus(env, who) {
 const stub = (env, who) => env.ACCOUNTS.get(env.ACCOUNTS.idFromName(who.account));
 const authHeaders = (who) => ({ 'content-type': 'application/json', 'x-jarvis-device': who.token.device, 'x-jarvis-secret': who.token.secret });
 
-async function readCapped(request, cap) {
+export async function readCapped(request, cap) {
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > cap) throw new ApiError(413, 'too_big', 'That request is too big for your Mac’s link.');
   const reader = request.body ? request.body.getReader() : null;

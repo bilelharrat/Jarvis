@@ -29,6 +29,7 @@ import { approvalOp } from './approvals.js';
 import { scopedOp } from './scoped.js';
 import { userKeysOp } from './user-keys.js';
 import { webClosed, webListen, webMessage, webOp } from './webrelay.js';
+import { hookOp } from './hooks.js';
 import { GRANT_CLIENTS } from './apple.js';
 import { publishedOp } from './published.js';
 import { sharedChatsOp, sharedIds } from './shared-chats.js';
@@ -172,6 +173,7 @@ export class Account {
       // Before the `web-` ops below (the Mac relay's): a browser's sign-in, made by the Worker.
       if (op === 'web-signin') return json(await this.webSignIn(await request.json().catch(() => ({}))));
       if (op.startsWith('web-')) return await webOp(this, op, request); // hosted Eden → the Mac (webrelay.js)
+      if (op.startsWith('hook-')) return await hookOp(this, op, request); // Eden Code's triggers through askeden.com (hooks.js)
       if (op.startsWith('pub-')) return await publishedOp(this, op, request); // published pages, /p/<id> (published.js)
       // Eden Travel's guest tracking links (travel/track.js): the link's code is the key; no device signs these
       // the accuracy counts' index (travel/accuracy.js, the object tacc:global): counts only, no account or place

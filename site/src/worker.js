@@ -30,6 +30,7 @@
 //   /api/chat/…, /api/route hosted Eden (eden/chat.js)
 //   /eden/connect, /api/eden/…   @Eden for Eden Messenger: connect, then ask (eden/ask.js)
 //   POST /api/stripe/webhook   Stripe's events for Plus bought on the web (eden/billing.js); nothing else under /api/stripe
+//   POST /api/hook/<id>, /api/hook/slack, /api/hook/linear   webhooks for Eden Code's triggers (accounts/hooks.js)
 //   /api/…                  Eden Secretary accounts (accounts/index.js, docs/accounts.md)
 //   anything else           back to /
 //
@@ -40,6 +41,7 @@
 // disk image is up, so a half-uploaded release is never offered.
 
 import { api, call } from './accounts/index.js';
+import { hookIn } from './accounts/hooks.js';
 import { PIXEL, openVia, readReceiptToken } from './accounts/receipts.js';
 import { ApiError, parseToken, tokenFrom } from './accounts/util.js';
 import { TEST_BLOCKED, isTestAccount, testLoginOn, testRouteAllowed } from './accounts/test-login.js';
@@ -320,6 +322,9 @@ async function route(request, env, ctx) {
     if (path === '/api/admin/router') return routerAdmin(request, env);
     // Eden Notes' Plus check: its Worker's server call, no session; the body's signature is the guard (eden/notes-handoff.js)
     if (path === '/api/hand/notes/plan') return notesPlanApi(request, env);
+    // Slack, Linear, Sentry and GitHub webhooks for Eden Code: servers, so no Origin and no session; each provider's
+    // signature is the guard (accounts/hooks.js). Its setup, /api/hooks/… (plural), is the Mac's, below.
+    if (path.startsWith('/api/hook/')) return hookIn(request, env, ctx, path);
     const refused = fromElsewhere(request, path);
     if (refused) return refused;
     if (path === BROWSER_PATH) return browserApi(request, env); // the cloud browser's socket (browser/api.js)

@@ -402,6 +402,12 @@ name = "USER_RATE"
 namespace_id = "1009"
 simple = { limit = 600, period = 60 }
 
+# Eden Code's webhooks (accounts/hooks.js): deliveries a minute per hook, and per Eden app (Slack's, Linear's).
+[[ratelimits]]
+name = "HOOK_RATE"
+namespace_id = "1010"
+simple = { limit = 120, period = 60 }
+
 # The cloud browser: connects a minute per account (a ceiling against scripts only).
 [[ratelimits]]
 name = "BROWSER_RATE"

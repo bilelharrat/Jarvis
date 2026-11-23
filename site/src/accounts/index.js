@@ -8,6 +8,7 @@ import { MAX_PAYLOAD, GONE, pushReady, sendPush } from './apns.js';
 import { takenWords } from './identity.js';
 import { cleanCode, newCode } from './link.js';
 import { edenSyncApi } from './eden-sync.js';
+import { hooksApi } from './hooks.js';
 import { chatSyncApi } from './chat-sync.js';
 import { essaySyncApi } from './essay-sync.js';
 import { CHARS_PER_TOKEN, anthropicError, costOf, forward } from './proxy.js';
@@ -107,6 +108,7 @@ export async function api(request, env, ctx) {
     if (!env.ACCOUNTS || !env.LINKS) throw new ApiError(503, 'not_set_up', 'Eden Secretary accounts are not set up here yet.');
     if (path.startsWith('/anthropic/')) return await anthropic(request, env, ctx, path.slice('/anthropic'.length));
     if (path.startsWith('/relay/')) return await relay(request, env, path.slice('/relay/'.length));
+    if (path === '/hooks' || path.startsWith('/hooks/')) return await hooksApi(request, env, ctx, path); // Eden Code's triggers (hooks.js)
     if (path === '/account/apple' && method === 'POST') return json(await signIn(request, env));
     if (path === '/account' && method === 'GET') return json(await callAs(env, request, 'get'));
     if (path === '/account' && method === 'DELETE') return await deleteAccount(request, env);

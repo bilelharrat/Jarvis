@@ -319,6 +319,48 @@ Mac linked: 503 `needs_mac`, as before. Eden on the Mac not running: 502 `eden_o
 Not end-to-end encrypted: askeden.com sees the requests and answers as they pass. Nothing is
 kept or logged (not bodies, not queries); the Mac logs only the method, the path and the status.
 
+### Hooks: Eden Code's triggers with no tunnel
+
+Slack, Linear, Sentry and GitHub webhooks reach Eden Code on the owner's Mac through askeden.com,
+on the web relay's line above (the Mac says `x-eden-serves: hooks` when it opens it). Code:
+`site/src/accounts/hooks.js` (and `hookForward` in `webrelay.js`); the Mac's side is Eden Code's
+`eden_link.py` and `features/code_hooks_relay.py`.
+
+A hook of the owner's own (any provider): a linked Mac asks for one, `POST /api/hooks
+{provider}` → `{hook: {id, url, has_secret, …}}` (one a provider a Mac; `fresh: true` makes a
+new address and keeps the secret; 16 an account), sets the provider's signing secret with
+`PUT /api/hooks/<id> {secret}` (kept sealed under `EDEN_TOKEN_KEY`), lists them with `GET
+/api/hooks` (`{hooks, slack, linear, apps}`; each hook's `last_at`, `last_status`, `missed`), and
+removes one with `DELETE /api/hooks/<id>`. The address is `https://askeden.com/api/hook/<id>`
+(128 random bits; found through an Identity object `hook:<hash>`, never the account's id). A
+delivery is checked here first: Slack's v0 signature and its timestamp (5 minutes), Linear's
+HMAC and `webhookTimestamp` (1 minute), Sentry's `Sentry-Hook-Signature`, GitHub's
+`X-Hub-Signature-256`. Before a secret is set, only Slack's `url_verification` is answered. Then
+it goes to the Mac's door (`/hooks/eden-slack`, `eden-linear`, `eden-sentry`, `eden-github`) as a
+`req` frame with `from: "hook"`, `hook: <id>`, `verified: null`, and only that provider's
+headers; the Mac checks the signature again with its own copy, and its answer is the
+provider's. 64 KB a delivery; 8 in flight an account; Slack's answer within 2.5 s, the others'
+within 4–8 s.
+
+Eden's own apps (when the owner has made them; see below): `POST /api/hooks/install {provider:
+slack | linear}` → `{state, url}` (the consent page; the Mac opens it), the provider sends the
+browser to `GET /api/hooks/<provider>/callback`, and the Mac takes the result once with `POST
+/api/hooks/install/take {state}`. Slack: the bot token goes to the Mac (it isn't kept here), and
+`POST /api/hooks/slack/channels {team, channels}` claims channels for the account and Mac (a
+channel belongs to one Eden account: `{channels, taken}`); Slack's events and `/eden` arrive at
+`POST /api/hook/slack`, checked with `SLACK_SIGNING_SECRET`, and go to the channel's Mac with
+`verified: "slack"`. Linear: the workspace is claimed for the account (one Eden account a Linear
+workspace); its tokens (a day, renewed with the refresh token) stay here, sealed, and the Mac
+asks `POST /api/hooks/linear/token` for a current one; `DELETE /api/hooks/linear` disconnects.
+Linear's app webhooks arrive at `POST /api/hook/linear`, checked with `LINEAR_WEBHOOK_SECRET`,
+and go to that Mac with `verified: "linear"`.
+
+A Mac that's offline (or an Eden Code without hooks, or one that doesn't answer in time): Slack
+hears 200 and `/eden` answers "Eden Code on that Mac is offline right now…" to the one who
+typed it; the others hear 503 with `retry-after` (Linear tries again). Each miss is counted on
+the hook. A hook whose Mac was unlinked answers 410. Rate: `HOOK_RATE` (120 a minute a hook).
+Nothing is kept or logged but the hook's last status and its count of misses.
+
 ### Chat through the Mac
 
 With no provider key on askeden.com (or `EDEN_CHAT_VIA_MAC = "1"`), hosted Eden's chat,
@@ -877,6 +919,12 @@ Worker secrets (`cd site && npx wrangler secret put NAME`):
   billing stays off; a live key also needs `STRIPE_LIVE = "1"`. Steps (product, webhook endpoint
   and its five events, Customer Portal, `wrangler secret put … -c wrangler.preview.toml`):
   docs/web-auth.md "Owner steps" › Stripe. Stripe Tax is a later decision.
+
+- optional, for Eden Code's own Slack and Linear apps (accounts/hooks.js; all three of a
+  provider's, or that app stays off and Eden Code offers only the owner's own app):
+  `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`, `SLACK_SIGNING_SECRET`; `LINEAR_CLIENT_ID`,
+  `LINEAR_CLIENT_SECRET`, `LINEAR_WEBHOOK_SECRET`. The apps' manifests and the steps: Eden Code's
+  `integrations/triggers-relay.md`.
 
 App Store Connect (team `8CV4X23Y2T`): the app record for `com.askeden.jarvis`, the subscription
 group "Jarvis Plus" with the two products, the Paid Applications agreement, and the server
