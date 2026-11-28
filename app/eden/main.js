@@ -14,7 +14,7 @@
 'use strict';
 
 const {
-  app, BrowserWindow, Menu, Notification, Tray, WebContentsView, autoUpdater, clipboard, globalShortcut, ipcMain, nativeImage, net, powerMonitor, protocol, screen, session, shell, utilityProcess,
+  app, BrowserWindow, Menu, Notification, dialog, Tray, WebContentsView, autoUpdater, clipboard, globalShortcut, ipcMain, nativeImage, net, powerMonitor, protocol, screen, session, shell, utilityProcess,
 } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -323,7 +323,19 @@ async function startEdenServer() {
 function dropApprovalWin() { // it holds the old engine's port and token: the next engine gets a fresh one
   if (approvalWin && !approvalWin.isDestroyed()) approvalWin.destroy();
   approvalWin = null;
+  sheets.reset();
 }
+// The engine's cards as native sheets (approval-sheets.js): Steer my Mac's, a browser task's, the
+// send card. Answered here, never in the page; only while the engine is Ask Eden's own.
+const sheets = require('./approval-sheets').createApprovalSheets({
+  dialog,
+  show: () => { showMain(); return win; },
+  hide: () => { if (process.platform === 'darwin') app.hide(); },
+  focused: () => Boolean(win && !win.isDestroyed() && win.isFocused() && win.isVisible()),
+  send: (obj) => sendEngine(obj),
+  enabled: () => Boolean(engine && !engine.shared),
+  log: (m) => console.log(m),
+});
 function watchApprovals() {
   if (!engine || approvalWin) return;
   const { port, token } = engine;
@@ -331,6 +343,10 @@ function watchApprovals() {
   approvalWin.webContents.on('console-message', (_e, _lvl, message) => {
     const a = /^eden-account:(.+)$/.exec(message);
     if (a) { try { onAccount(JSON.parse(a[1])); } catch { /* ignore */ } return; }
+    const card = /^eden-card(s?):(.+)$/.exec(message);
+    if (card) { try { const v = JSON.parse(card[2]); if (card[1]) sheets.sync(v); else sheets.add(v); } catch { /* ignore */ } return; }
+    const gone = /^eden-card-gone:([\w-]{1,64})$/.exec(message);
+    if (gone) { sheets.gone(gone[1]); return; }
     const m = /^eden-approvals:(\d+)$/.exec(message);
     if (!m) return;
     const n = Number(m[1]);
@@ -347,7 +363,10 @@ function watchApprovals() {
     (function open() {
       const ws = new WebSocket('ws://127.0.0.1:${port}/ws?token=${token}');
       window.__edenWs = ws;
-      ws.onmessage = (m) => { try { const d = JSON.parse(m.data); if (Array.isArray(d.approvals)) console.log('eden-approvals:' + d.approvals.length);
+      const card = (c) => ({ id: c.id, question: c.question, detail: c.detail || '', choices: c.choices || [] });
+      ws.onmessage = (m) => { try { const d = JSON.parse(m.data); if (Array.isArray(d.approvals)) { console.log('eden-approvals:' + d.approvals.length); console.log('eden-cards:' + JSON.stringify(d.approvals.map(card))); }
+        if (d.type === 'approval') console.log('eden-card:' + JSON.stringify(card(d)));
+        if (d.type === 'approval_resolved') console.log('eden-card-gone:' + d.id);
         if (d.type === 'account') console.log('eden-account:' + JSON.stringify({ linked: d.linked === true, server: d.server || '', link: d.link ? { state: d.link.state, code: d.link.code } : null })); } catch (e) {} };
       ws.onclose = () => setTimeout(open, 3000);
     })();`)).catch(() => {});

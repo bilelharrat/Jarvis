@@ -419,12 +419,14 @@ MEMORY_TOOLS: list[dict[str, Any]] = [
 TOOLS += MEMORY_TOOLS
 # Eden's meeting notes, browser tasks and undo (eden_meetings, eden_browser, eden_actions):
 # each module's tools and its handle(endpoint, tool, args, app).
-from . import eden_actions, eden_browser, eden_meetings  # noqa: E402
+from . import eden_actions, eden_browser, eden_mac_task, eden_meetings  # noqa: E402
 
 EDEN_HANDLERS = {
-    t["name"]: m.handle for m in (eden_meetings, eden_browser, eden_actions) for t in m.TOOLS
+    t["name"]: m.handle
+    for m in (eden_meetings, eden_browser, eden_mac_task, eden_actions)
+    for t in m.TOOLS
 }
-TOOLS += [*eden_meetings.TOOLS, *eden_browser.TOOLS, *eden_actions.TOOLS]
+TOOLS += [*eden_meetings.TOOLS, *eden_browser.TOOLS, *eden_mac_task.TOOLS, *eden_actions.TOOLS]
 # Eden's "Use my Mac": files, the screen and project knowledge, read only (eden_files,
 # eden_screen, eden_knowledge), each behind its own card.
 from . import eden_files, eden_knowledge, eden_screen  # noqa: E402

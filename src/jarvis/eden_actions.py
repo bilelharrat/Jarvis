@@ -61,6 +61,7 @@ KINDS = {
     "memory_toggle": "memory",
     "commitment_add": "promise",
     "browser_task": "browser",
+    "mac_task": "mac",
 }
 # action_log's line for each: what it was, with nothing private in it.
 LOG_LABELS = {
@@ -74,11 +75,13 @@ LOG_LABELS = {
     "memory_toggle": "switched a remembered fact",
     "commitment_add": "kept track of a promise",
     "browser_task": "ran a browser task",
+    "mac_task": "steered the Mac",
     "action_undo": "undid an action",
 }
 NEVER = {
     "mail_send": "A sent email can't be unsent.",
     "browser_task": "What a browser task did on a website can't be undone from here: check the site.",
+    "mac_task": "What a Mac task did in your apps can't be undone from here: check the apps.",
 }
 TOO_OLD = f"Too old to undo: Jarvis keeps what it needs for {KEEP_DAYS} days."
 
@@ -351,7 +354,8 @@ class EdenActions:
 
     async def before(self, tool: str, args: dict[str, Any]) -> Any:
         """What a change is about to touch, looked at before its card goes up."""
-        unconfirmed = args.get("confirm") is not True and tool not in ("mail_draft", "browser_task")
+        started = ("mail_draft", "browser_task", "mac_task")  # each behind its own card
+        unconfirmed = args.get("confirm") is not True and tool not in started
         if tool not in KINDS or unconfirmed:  # refused before any change anyway
             return None
         try:
@@ -436,7 +440,7 @@ class EdenActions:
                 {"id": str(item.get("id") or "")},
                 "",
             )
-        return None  # a browser task is kept once the owner said yes to it (eden_browser)
+        return None  # a browser or Mac task is kept once the owner said yes to it
 
     async def _calendar(self, tool: str, args: dict[str, Any], before: Any):
         cal = self._cal()

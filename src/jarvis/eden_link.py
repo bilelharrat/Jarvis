@@ -153,6 +153,12 @@ JARVIS_TOOLS = frozenset(
         "browser_task_status",
         "browser_task_stop",
         "browser_view",
+        # Steer my Mac (eden_mac_task): starting waits on the owner's card, then a card per
+        # app; status, steer and stop only follow or end a task the owner said yes to.
+        "mac_task",
+        "mac_task_status",
+        "mac_task_steer",
+        "mac_task_stop",
         "actions_list",
         "action_undo",
         # "Use my Mac" (eden_files, eden_screen, eden_knowledge): all read only; files ask once
